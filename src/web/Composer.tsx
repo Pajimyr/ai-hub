@@ -220,7 +220,7 @@ export function Composer({
               }
               const item = items[index]
               // A fully typed command without arguments is sent straight away.
-              const complete = commandOpen && item?.key === typed && !item.hint
+              const complete = commandOpen && item?.key === typed && !item?.hint
               if (item && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !complete))) {
                 event.preventDefault()
                 pick(item.key)
