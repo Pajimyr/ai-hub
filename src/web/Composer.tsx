@@ -3,7 +3,7 @@ import type { Attachment, IssueRef, ProviderId, Settings } from "../shared/schem
 import { AttachmentList } from "./AttachmentList.tsx"
 import { Icon } from "./Icon.tsx"
 import { SuggestMenu, type Suggestion } from "./SuggestMenu.tsx"
-import { issueTrigger, matchCommands, matchIssues, splitMentions } from "./triggers.ts"
+import { issueTrigger, matchCommands, matchIssues, replaceSlashCommand, slashTrigger, splitMentions } from "./triggers.ts"
 import { useCommands } from "./useCommands.ts"
 import { useIssues } from "./useIssues.ts"
 
@@ -69,16 +69,17 @@ export function Composer({
   const [plainHash, setPlainHash] = useState<number>()
   const [dragging, setDragging] = useState(false)
 
-  // "/" is a command only at the very start, while its name is being typed.
-  const typed = /^\/([\w:.-]*)$/.exec(value)?.[1]
-  const commandOpen = typed !== undefined && value !== dismissed
+  // "/" can introduce a command anywhere at the caret; dismissal only hides the menu.
+  const slash = slashTrigger(value, caret)
+  const typed = slash?.query
+  const commandOpen = slash !== undefined && value !== dismissed
   const hash = issueTrigger(value, caret)
   const issueOpen = issuesEnabled && !commandOpen && hash !== undefined && hash.start !== plainHash
   const menuOpen = commandOpen || issueOpen
 
   const commands = useCommands(provider, cwd, commandOpen, onError)
   const issueList = useIssues(cwd, issueOpen)
-  const commandMatches = commandOpen ? matchCommands(commands ?? [], typed) : []
+  const commandMatches = commandOpen ? matchCommands(commands ?? [], typed ?? "") : []
   const issueMatches = issueOpen ? matchIssues(issueList?.issues ?? [], hash.query) : []
 
   const items: ReadonlyArray<Suggestion> = commandOpen
@@ -108,9 +109,13 @@ export function Composer({
 
   const pick = (key: string) => {
     setSelected(0)
-    if (commandOpen) {
-      onChange(`/${key} `)
-      setCaret(key.length + 2)
+    if (commandOpen && slash) {
+      const completed = replaceSlashCommand(value, slash.start, caret, key)
+      onChange(completed.value)
+      setCaret(completed.caret)
+      setDismissed(undefined)
+      // The controlled value is applied first, then the caret can move behind the reference.
+      requestAnimationFrame(() => inputRef.current?.setSelectionRange(completed.caret, completed.caret))
     } else {
       const issue = issueMatches.find((i) => String(i.number) === key)
       if (!issue || !hash) return
