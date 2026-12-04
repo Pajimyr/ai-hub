@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "electron/main.cjs",
   "engines": {
     "node": ">=22.12"
   },
@@ -22,6 +23,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "oxlint": "1.94.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
@@ -37,6 +39,25 @@
     "lint": "oxlint --deny-warnings",
     "test": "vitest run --root .",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "electron": "node scripts/install-electron.mjs && vite build && electron electron/main.cjs"
+    "electron": "node scripts/install-electron.mjs && vite build && electron electron/main.cjs",
+    "dist:linux": "vite build && electron-builder --linux AppImage"
+  },
+  "build": {
+    "appId": "dev.ai-hub.app",
+    "productName": "ai-hub",
+    "files": [
+      "electron/**/*",
+      "src/**/*",
+      "dist/web/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    }
   }
 }

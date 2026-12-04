@@ -1,0 +1,93 @@
+name: CI
+
+# Běží na push a PR do devel a main. Volá ji i cd.yml přes workflow_call,
+# aby se před vydáním znovu nepsaly stejné kroky.
+on:
+  push:
+    branches: [devel, main]
+  pull_request:
+    branches: [devel, main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Nový push na stejnou větev zruší běžící build té samé větve.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: typecheck, lint, test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # npm ci instaluje přesně podle package-lock.json a selže, když lock nesouhlasí s package.json.
+      # Electron nepotřebuje binárku ke kontrole ani testům, proto ji přeskakujeme.
+      - name: Install dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+  audit:
+    name: npm audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Padá jen na high a critical. Dvě moderate zranitelnosti v závislostech (@stablelib/ed25519)
+      # tu jsou od začátku; až je opravíš (npm audit fix), můžeš práh vrátit na výchozí.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  build:
+    name: build
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Build
+        run: npm run build
+
+      # Výsledný build se uloží ke commitu a dá se stáhnout z karty Actions.
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist-${{ github.sha }}
+          path: dist/
+          retention-days: 14
