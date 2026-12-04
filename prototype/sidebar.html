@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="cs" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE – Sidebar ai-hub (zahodit)</title>
+<!--
+  PROTOTYP (zahodit). Odpovídá na ticket „Sidebar: sekce, řádek a interakce“.
+  Otevřená otázka: podoba řádku (úzký / dvouřádkový / karta). Přepíná se ve spodní liště.
+  Všechno ostatní je podle rozhodnutí z mapy: sekce Pinned, Active, Working, Snoozed, Settled,
+  settle/snooze/pin/drag & drop podle T3, tokeny z prototypů Vizuální směr a Nastavení (hranatější, hustší).
+  Stav je jen v paměti. Zkus: hover na řádku, pravý klik, tažení řádků, nový thread (+), hledání, mod+b, mod+z.
+-->
+<style>
+:root { --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif; --font-mono: ui-monospace, "SF Mono", Menlo, monospace; --radius: 4px; --r-card: 6px; --r-panel: 8px; --fs: 14px; --fs-s: 12px; --fs-xs: 11px; --sbw: 16rem; }
+html[data-theme="light"] { color-scheme: light; --bg: #fcfcfc; --sidebar: #f5f5f6; --card: #fff; --raised: #f4f4f5; --fg: #27272a; --muted: #71717b; --icon-muted: #8e8e98; --border: #e4e4e7; --input: #d4d4d8; --hover: rgba(0,0,0,.045); --selected: rgba(0,0,0,.07); --soft: #52525b; --accent: #18181b; --on-accent: #fff; --amber: #b45309; --indigo: #4f46e5; --red: #dc2626; --green: #059669; --pop: #fff; --shadow: 0 10px 30px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.05); }
+html[data-theme="dark"] { color-scheme: dark; --bg: #121214; --sidebar: #0e0e10; --card: #1a1a1d; --raised: #202024; --fg: #f5f5f5; --muted: #818181; --icon-muted: #6d6d6d; --border: rgba(255,255,255,.08); --input: rgba(255,255,255,.11); --hover: rgba(255,255,255,.05); --selected: rgba(255,255,255,.085); --soft: #a1a1a6; --accent: #e4e4e7; --on-accent: #000; --amber: #fbbf24; --indigo: #a5b4fc; --red: #fca5a5; --green: #6ee7b7; --pop: #1c1c20; --shadow: 0 10px 30px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 var(--fs)/1.4 var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.s { width: 14px; height: 14px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+.app { display: grid; grid-template-columns: var(--sbw) minmax(0, 1fr); height: 100dvh; position: relative; }
+.app.collapsed { grid-template-columns: 0 minmax(0, 1fr); } .app.collapsed .sidebar { visibility: hidden; overflow: hidden; }
+.sidebar { background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+.resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; } .resize:hover, .resize.on { background: var(--accent); opacity: .35; }
+.sb-head { height: 40px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 10px; }
+.brand { flex: 1; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+.icon-btn { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); }
+.icon-btn:hover { background: var(--hover); color: var(--fg); }
+.search { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 8px 4px; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius); color: var(--muted); }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font-size: var(--fs-s); } .search kbd { font: 11px var(--font-mono); padding: 0 5px; border-radius: 3px; background: var(--hover); }
+.scroll { flex: 1; overflow-y: auto; padding: 0 6px 12px; }
+
+.dock { flex: none; max-height: 55%; overflow-y: auto; border-top: 1px solid var(--border); padding: 4px 6px 8px; }
+.dock .sec, .calm .dock .sec, .calm .dock .sec.shelf.first, .dock .sec.shelf.first { margin-top: 0; }
+
+/* sekce */
+.sec { position: relative; margin-top: 8px; border-radius: var(--radius); }
+.sec-h { display: flex; align-items: center; gap: 4px; padding: 3px 8px; font-size: var(--fs-xs); font-weight: 500; letter-spacing: .02em; color: var(--muted); text-transform: uppercase; user-select: none; }
+button.sec-h { width: 100%; text-align: left; border-radius: var(--radius); } button.sec-h:hover { color: var(--fg); }
+.sec-h .n { margin-left: auto; font-variant-numeric: tabular-nums; } .sec-h .n + svg { margin-left: 2px; } .sec-h .dotw { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-left: 4px; }
+.sec.shelf { margin-top: 1px; } .sec.shelf.first { margin-top: 8px; } .sec.closed .rows { display: none; } .sec.closed svg.chev { transform: rotate(-90deg); }
+.verb { display: none; margin-left: auto; padding: 0 6px; border-radius: 3px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-transform: none; letter-spacing: 0; }
+.dragging .sec.can .sec-h { color: var(--fg); }
+.sec.over { background: var(--hover); outline: 1px dashed var(--accent); outline-offset: -1px; } .sec.over .verb { display: inline-block; } .sec.over .n { display: none; }
+.drop-ph { display: none; margin: 2px 4px; padding: 8px; text-align: center; font-size: var(--fs-s); color: var(--muted); border: 1px dashed var(--input); border-radius: var(--radius); }
+.dragging .drop-ph.show { display: block; }
+.empty { margin: 4px 8px; font-size: var(--fs-s); color: var(--muted); }
+.more { margin: 1px 8px; font-size: var(--fs-s); color: var(--muted); } .more:hover { color: var(--fg); }
+
+/* řádek: společné */
+.row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 0 6px 0 8px; border-radius: var(--radius); cursor: pointer; user-select: none; }
+.row:hover { background: var(--hover); } .row[aria-current="true"] { background: var(--selected); }
+.row[aria-current="true"]::before { content: ""; position: absolute; left: -2px; top: 6px; bottom: 6px; width: 2px; background: var(--accent); border-radius: 1px; }
+.row.drag { opacity: .4; } .row.ins { box-shadow: 0 -2px 0 var(--accent); }
+.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { display: flex; gap: 6px; align-items: center; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.sub .proj { display: inline-flex; gap: 3px; align-items: center; } .sub .proj svg { width: 11px; height: 11px; }
+.st-approval { color: var(--amber); } .st-input { color: var(--indigo); } .st-failed { color: var(--red); } .st-done { color: var(--green); } .st-woke { color: var(--fg); font-weight: 600; }
+.sub .st { font-weight: 500; }
+.slot { position: relative; display: flex; align-items: center; justify-content: flex-end; min-width: 16px; }
+.slot .acts { display: none; position: absolute; right: -4px; top: 50%; transform: translateY(-50%); background: var(--selected); border-radius: var(--radius); padding: 0 1px; z-index: 2; }
+.row:hover .slot .acts, .row.menuopen .slot .acts { display: flex; } .row:hover .slot .st-slot, .row.menuopen .slot .st-slot { visibility: hidden; }
+.acts .icon-btn { width: 22px; height: 22px; } .acts .icon-btn:hover { color: var(--fg); background: var(--hover); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: block; }
+.dot.approval { background: var(--amber); } .dot.input { background: var(--indigo); } .dot.failed { background: var(--red); } .dot.done { background: var(--green); } .dot.woke { background: var(--fg); }
+.pill { font-size: var(--fs-xs); padding: 0 5px; border-radius: 3px; font-weight: 600; background: var(--fg); color: var(--bg); }
+.ghost { width: 14px; height: 16px; animation: bob 1.6s ease-in-out infinite; } @keyframes bob { 50% { transform: translateY(-2px); } }
+.pinic { color: var(--icon-muted); }
+
+/* A: úzký řádek */
+.va .row { height: 28px; } .va .row .main { display: flex; gap: 8px; align-items: baseline; min-width: 0; } .va .row .sub { display: none; }
+.va .row .t { flex: 0 1 auto; } .va .row .pj { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 5.5rem; }
+/* B: dvouřádkový */
+.vb .row { height: 42px; } .vb .row .pj { display: none; }
+/* C: karta */
+.vc .row { height: 52px; margin: 3px 0; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); padding-left: 10px; } .vc .row:hover { border-color: var(--icon-muted); background: var(--card); } .vc .row[aria-current="true"] { border-color: var(--accent); background: var(--card); } .vc .row[aria-current="true"]::before { display: none; }
+.vc .row .pj { display: none; }
+
+/* ===== KLIDNÝ STYL (výchozí) ===== */
+.calm .brand { font-weight: 500; color: var(--soft); }
+.calm .search { border: 0; background: var(--hover); } .calm .search kbd { display: none; }
+.calm .sec { margin-top: 14px; } .calm .sec.shelf { margin-top: 2px; } .calm .sec.shelf.first { margin-top: 14px; }
+.calm .sec-h { text-transform: none; letter-spacing: 0; font-size: var(--fs-s); font-weight: 400; color: var(--icon-muted); padding: 2px 8px; }
+.calm .sec-h svg.chev { opacity: 0; transition: opacity .1s; } .calm button.sec-h:hover svg.chev, .calm .sec.closed svg.chev { opacity: 1; }
+.calm .sec-h .n { font-size: var(--fs-xs); }
+.calm .row .t { color: var(--soft); } .calm .row.attn .t, .calm .row[aria-current="true"] .t, .calm .row:hover .t { color: var(--fg); }
+.calm .row[aria-current="true"]::before { display: none; }
+.calm .row[aria-current="true"] { background: var(--selected); }
+.calm .sub, .calm .row .pj { opacity: .65; } .calm .row:hover .sub, .calm .row:hover .pj, .calm .row[aria-current="true"] .sub, .calm .row[aria-current="true"] .pj { opacity: 1; }
+.calm.va .row .pj { opacity: .55; max-width: 5rem; } .calm.va .row:hover .pj, .calm.va .row[aria-current="true"] .pj { opacity: .9; }
+.calm .pinic { display: none; }
+.calm .dot { width: 6px; height: 6px; opacity: .9; }
+.calm .pill { background: none; color: var(--fg); padding: 0; font-weight: 500; }
+.calm .ghost { width: 12px; height: 13px; opacity: .8; }
+.calm .vc .row, .calm.vc .row { background: transparent; border-color: var(--border); }
+.calm.vc .row:hover { background: var(--hover); border-color: var(--border); } .calm.vc .row[aria-current="true"] { background: var(--selected); border-color: var(--border); }
+
+.vb .row .main, .vc .row .main { display: flex; flex-direction: column-reverse; justify-content: center; gap: 0; }
+.vb .row .sub, .vc .row .sub { line-height: 1.25; }
+
+/* hlavní plocha (kulisa) */
+main { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.mhead { height: 40px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; padding: 0 10px; }
+.mhead .ttl { font-weight: 500; } .mhead .pr { color: var(--muted); }
+.mbody { flex: 1; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 24px; }
+.mbody kbd, .hint kbd { font: 11px var(--font-mono); padding: 1px 5px; border-radius: 3px; background: var(--hover); border: 1px solid var(--border); }
+
+/* popover / menu */
+.pop { position: fixed; z-index: 100; min-width: 200px; background: var(--pop); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 4px; font-size: var(--fs-s); }
+.pop .mi { display: flex; align-items: center; gap: 8px; width: 100%; height: 26px; padding: 0 8px; border-radius: var(--radius); text-align: left; } .pop .mi:hover { background: var(--hover); }
+.pop .mi .kb { margin-left: auto; color: var(--muted); font-family: var(--font-mono); font-size: 11px; } .pop .mi .when { margin-left: auto; color: var(--muted); }
+.pop hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; } .pop .ph { padding: 4px 8px 2px; color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .02em; }
+.pop .mi.danger { color: var(--red); }
+.pop .cust { display: flex; gap: 6px; padding: 4px 8px 6px; } .pop input[type="datetime-local"] { flex: 1; min-width: 0; background: transparent; border: 1px solid var(--input); border-radius: var(--radius); height: 24px; padding: 0 6px; color-scheme: inherit; }
+.pop .btn { height: 24px; padding: 0 10px; border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.toast { position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; background: var(--pop); border-radius: var(--r-card); box-shadow: var(--shadow); font-size: var(--fs-s); }
+.toast button { padding: 2px 8px; border-radius: var(--radius); font-weight: 600; color: var(--fg); background: var(--hover); } .toast button:hover { background: var(--selected); }
+.toast .bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); animation: shrink 5s linear forwards; } @keyframes shrink { from { width: 100%; } to { width: 0; } }
+
+/* prototypová lišta */
+.proto { position: fixed; right: 12px; bottom: 12px; z-index: 120; display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 999px; background: #18181b; color: #fafafa; box-shadow: 0 6px 24px rgba(0,0,0,.35); font: 500 12px/1 var(--font-sans); white-space: nowrap; }
+.proto .grp { display: flex; align-items: center; gap: 2px; padding: 0 4px; } .proto .grp + .grp { border-left: 1px solid rgba(255,255,255,.14); }
+.proto .lab { opacity: .5; padding: 0 6px 0 4px; } .proto button { padding: 6px 10px; border-radius: 999px; color: #d4d4d8; } .proto button:hover { background: rgba(255,255,255,.1); } .proto button[aria-pressed="true"] { background: #fafafa; color: #18181b; }
+@media (max-width: 800px) { .proto { max-width: 96vw; overflow-x: auto; } }
+@media (prefers-reduced-motion: reduce) { .ghost, .toast .bar { animation: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="ghost" viewBox="40 20 320 410"><path d="M50 180 A150 150 0 0 1 350 180 V410 Q350 420 340 420 H234 Q224 420 224 410 V350 Q224 340 214 340 H186 Q176 340 176 350 V410 Q176 420 166 420 H60 Q50 420 50 410 Z" fill="#2F8CFF"/><circle cx="140" cy="185" r="38" fill="#fff"/><circle cx="260" cy="185" r="38" fill="#fff"/><circle cx="150" cy="190" r="16" fill="#0b1b3a"/><circle cx="270" cy="190" r="16" fill="#0b1b3a"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-head"><div class="brand"><svg width="18" height="20"><use href="#ghost"/></svg>AI Hub</div>
+      <button class="icon-btn" id="newBtn" title="Nový thread (Ctrl+N)"><svg class="i"><use href="#i-edit"/></svg></button>
+      <button class="icon-btn" id="hideBtn" title="Skrýt sidebar (Ctrl+B)"><svg class="i"><use href="#i-panel"/></svg></button></div>
+    <label class="search"><svg class="i s"><use href="#i-search"/></svg><input id="q" placeholder="Hledat thready…"><kbd>Ctrl K</kbd></label>
+    <div class="scroll" id="list"></div>
+    <div class="dock" id="dock"></div>
+    <div class="resize" id="resize"></div>
+  </aside>
+  <main>
+    <div class="mhead"><button class="icon-btn" id="showBtn" title="Sidebar (Ctrl+B)"><svg class="i"><use href="#i-panel"/></svg></button><span class="pr" id="mproj"></span><span class="ttl" id="mtitle">Vyber thread</span></div>
+    <div class="mbody" id="mbody"><div>Hlavní plocha je jen kulisa.<br><span class="hint"><kbd>Ctrl B</kbd> sidebar · <kbd>Ctrl Shift S</kbd> settle · <kbd>Ctrl Z</kbd> zpět · <kbd>Ctrl N</kbd> nový thread</span></div></div>
+  </main>
+</div>
+
+<nav class="proto" aria-label="Přepínače prototypu">
+  <div class="grp"><span class="lab">Styl</span><button data-calm="true">Klidný</button><button data-calm="false">Výrazný</button></div>
+  <div class="grp"><span class="lab">Řádek</span><button data-vr="va">Úzký</button><button data-vr="vb">Dvouřádkový</button><button data-vr="vc">Karta</button></div>
+  <div class="grp"><span class="lab">Režim</span><button data-th="dark">Tmavý</button><button data-th="light">Světlý</button></div>
+  <div class="grp"><span class="lab">Simulace</span><button id="simWake">Probudit snoozed</button><button id="simApproval">Agent chce schválení</button><button id="simEmpty">Prázdný</button><button id="simReset">Reset</button></div>
+</nav>
+
+<script>
+const ic = (n, c = "i") => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
+const $ = id => document.getElementById(id);
+const H = 3600e3;
+const q0 = new URLSearchParams(location.search);
+const UI = { calm: q0.get("calm") !== "0", vr: q0.get("vr") || "va", theme: "dark", shelves: { working: false, snoozed: false, settled: false }, settledMore: false, q: "", cur: null, empty: false };
+let T, seq = 100;
+
+function seed() {
+  const t0 = Date.now(); let k = 0;
+  const mk = (title, project, o = {}) => ({ id: ++k, title, project, pinned: false, working: false, badge: null, woke: false, settledAt: null, snoozedUntil: null, backAt: t0 - k * 60e3, pinOrder: k, ...o });
+  const a = [
+    mk("Refaktor autentizace", "ai-hub", { pinned: true, pinOrder: 1 }),
+    mk("Návrh API pro webhooky", "workspaces", { pinned: true, pinOrder: 2, working: true }),
+    mk("Oprava paginace Quick Create", "ai-hub", { badge: "approval", backAt: t0 - 1 * 60e3 }),
+    mk("Návrh redesignu sidebaru", "ai-hub", { badge: "input", backAt: t0 - 2 * 60e3 }),
+    mk("Migrace na Effect v chatu", "ai-hub", { badge: "failed", backAt: t0 - 3 * 60e3 }),
+    mk("Rešerše T3 hlavní plochy", "ai-hub", { badge: "done", backAt: t0 - 4 * 60e3 }),
+    mk("Review PR – webhook pipeline", "workspaces", { badge: "woke", woke: true, backAt: t0 - 5 * 60e3 }),
+    mk("Jak nastavit nginx proxy", null, { backAt: t0 - 6 * 60e3 }),
+    mk("Testy pro QuickItemService", "ai-hub", { working: true }),
+    mk("Generování migrací pro členství", "workspaces", { working: true }),
+    mk("Optimalizace dotazů na issues", "ai-hub", { snoozedUntil: t0 + 3 * H }),
+  ];
+  ["Oprava CI pipeline", "Seznam skills v Nastavení", "Dark mode kontrasty", "Import konverzací", "Fix pagination URL", "Přejmenování souborů", "Úprava README", "Dotaz k Dockeru", "Migrace store.ts", "Příloha PDF náhled", "Scroll v timeline", "Otázka k regexu"].forEach((t, i) =>
+    a.push(mk(t, /^(Dotaz|Otázka)/.test(t) ? null : "ai-hub", { settledAt: t0 - (i + 1) * 3 * H })));
+  return a;
+}
+T = seed();
+
+const sec = t => t.snoozedUntil ? "snoozed" : t.settledAt ? "settled" : t.pinned ? "pinned" : "active";
+const isWorking = t => sec(t) === "active" && t.working && !["approval", "input"].includes(t.badge);
+const by = {
+  pinned: () => T.filter(t => sec(t) === "pinned").sort((a, b) => a.pinOrder - b.pinOrder),
+  active: () => T.filter(t => sec(t) === "active" && !isWorking(t)).sort((a, b) => b.backAt - a.backAt),
+  working: () => T.filter(isWorking).sort((a, b) => b.backAt - a.backAt),
+  snoozed: () => T.filter(t => sec(t) === "snoozed").sort((a, b) => a.snoozedUntil - b.snoozedUntil),
+  settled: () => T.filter(t => sec(t) === "settled").sort((a, b) => b.settledAt - a.settledAt),
+};
+const BL = { approval: "Čeká na schválení", input: "Otázka agenta", failed: "Selhalo", done: "Dokončeno", woke: "Woke" };
+const fmtWhen = ts => { const d = new Date(ts), n = new Date(), hm = d.toTimeString().slice(0, 5); const dd = Math.round((new Date(d).setHours(0,0,0,0) - new Date(n).setHours(0,0,0,0)) / 864e5); return dd === 0 ? `dnes ${hm}` : dd === 1 ? `zítra ${hm}` : d.toLocaleDateString("cs", { weekday: "short" }) + ` ${hm}`; };
+
+// ---------- undo ----------
+let toastT;
+function commit(label, fn) {
+  const snap = JSON.stringify(T); fn();
+  clearTimeout(toastT); document.querySelector(".toast")?.remove();
+  const el = document.createElement("div"); el.className = "toast"; el.innerHTML = `<span>${label}</span><button>Zpět</button><i class="bar"></i>`;
+  document.body.append(el); undo.fn = () => { T = JSON.parse(snap); el.remove(); render(); };
+  el.querySelector("button").onclick = () => undo.fn();
+  toastT = setTimeout(() => { el.remove(); undo.fn = null; }, 5000); render();
+}
+const undo = { fn: null };
+
+// ---------- akce ----------
+const topPin = () => Math.min(0, ...T.map(t => t.pinOrder)) - 1;
+const A = {
+  settle: t => commit("Thread settled", () => { t.pinned = false; t.snoozedUntil = null; t.woke = false; t.settledAt = Date.now(); }),
+  unsettle: t => commit("Thread un-settled", () => { t.settledAt = null; t.backAt = Date.now(); }),
+  pin: (t, before) => commit("Thread pinned", () => { t.settledAt = null; t.snoozedUntil = null; t.pinned = true; t.pinOrder = before ? before.pinOrder - .5 : topPin(); }),
+  unpin: t => commit("Thread unpinned", () => { t.pinned = false; }),
+  snooze: (t, until) => commit(`Snoozed do ${fmtWhen(until)}`, () => { t.pinned = false; t.settledAt = null; t.snoozedUntil = until; }),
+  wake: t => commit("Thread woken", () => { t.snoozedUntil = null; t.woke = false; if (t.badge === "woke") t.badge = null; }),
+  reorder: (t, before) => commit("Pořadí změněno", () => { t.pinOrder = before ? before.pinOrder - .5 : Math.max(...T.map(x => x.pinOrder)) + 1; }),
+};
+
+// ---------- render ----------
+function row(t) {
+  const sc = sec(t);
+  const badge = t.badge || (isWorking(t) ? "work" : null);
+  const slotSt = isWorking(t) ? `<svg class="ghost"><use href="#ghost"/></svg>` : t.badge === "woke" ? `<span class="pill">Woke</span>` : t.badge ? `<span class="dot ${t.badge}" title="${BL[t.badge]}"></span>` : sc === "pinned" ? `<span class="pinic">${ic("pin", "i s")}</span>` : "";
+  const acts = sc === "settled" ? `<button class="icon-btn" data-a="unsettle" title="Un-settle">${ic("up", "i s")}</button>`
+    : sc === "snoozed" ? `<button class="icon-btn" data-a="wake" title="Wake thread">${ic("bell", "i s")}</button><button class="icon-btn" data-a="settle" title="Settle (Ctrl+Shift+S)">${ic("check", "i s")}</button>`
+    : `<button class="icon-btn" data-a="snooze" title="Snooze">${ic("clock", "i s")}</button><button class="icon-btn" data-a="settle" title="Settle (Ctrl+Shift+S)">${ic("check", "i s")}</button>`;
+  const proj = t.project ? `<span class="proj">${ic("folder")}${t.project}</span>` : `<span>bez projektu</span>`;
+  const sub = [proj, t.badge && !UI.calm ? `<span class="st st-${t.badge}">${BL[t.badge]}</span>` : "", sc === "snoozed" ? `<span>do ${fmtWhen(t.snoozedUntil)}</span>` : ""].filter(Boolean).join('<span style="opacity:.4">·</span>');
+  return `<div class="row ${t.badge && t.badge !== "woke" || t.badge === "woke" ? "attn" : ""}" draggable="true" data-id="${t.id}" title="${(t.project || "bez projektu") + (t.badge ? " · " + BL[t.badge] : "")}" ${UI.cur === t.id ? 'aria-current="true"' : ""}>
+    <div class="main" style="min-width:0"><div class="t">${t.title}</div><div class="pj">${t.project || ""}</div><div class="sub">${sub}</div></div>
+    <div class="slot"><span class="st-slot">${slotSt}</span><span class="acts">${acts}</span></div></div>`;
+}
+function section(key, title, items, o = {}) {
+  const searching = !!UI.q.trim();
+  if (o.hideEmpty && !items.length) return "";
+  const open = searching ? true : o.shelf ? UI.shelves[key] : true;
+  let shown = items, more = "";
+  if (key === "settled" && !UI.settledMore && !searching && items.length > 10) { shown = items.slice(0, 10); more = `<button class="more" data-more>Zobrazit další (${items.length - 10})</button>`; }
+  const needsDot = key === "settled" ? "" : "";
+  const head = o.shelf
+    ? `<button class="sec-h" data-shelf="${key}">${title}<span class="verb"></span><span class="n">${items.length}</span>${ic("chev-d", "i s chev")}</button>`
+    : `<div class="sec-h">${title}<span class="verb"></span></div>`;
+  const body = shown.length ? shown.map(row).join("") : (o.emptyText && !searching ? `<div class="empty">${o.emptyText}</div>` : "");
+  const drop = key === "pinned" ? `<div class="drop-ph ${items.length ? "" : "show"}">Přetáhni sem pro připnutí</div>` : "";
+  return `<section class="sec ${o.shelf ? "shelf" : ""} ${o.first ? "first" : ""} ${open ? "" : "closed"} ${o.drop ? "can" : ""}" data-sec="${key}" ${o.drop ? `data-drop="${key}"` : ""}>${head}<div class="rows">${drop}${body}${more}</div></section>`;
+}
+function render() {
+  const f = t => { const q = UI.q.trim().toLowerCase(); return !q || (t.title + " " + (t.project || "")).toLowerCase().includes(q); };
+  const g = k => by[k]().filter(f);
+  const el = $("list"), dock = $("dock"); const st = el.scrollTop, dst = dock.scrollTop;
+  document.body.classList.remove("va", "vb", "vc"); document.body.classList.add(UI.vr); document.body.classList.toggle("calm", UI.calm);
+  if (UI.empty) {
+    el.innerHTML = `<div class="empty" style="margin:24px 12px;text-align:center;line-height:1.6">Zatím žádné thready.<br>Začni novým threadem <span class="hint"><kbd style="font:11px var(--font-mono);padding:1px 5px;border-radius:3px;background:var(--hover)">Ctrl N</kbd></span></div>`;
+    dock.innerHTML = "";
+  } else {
+    const p = g("pinned"), a = g("active"), w = g("working"), s = g("snoozed"), d = g("settled");
+    const searching = !!UI.q.trim();
+    el.innerHTML = section("pinned", "Připnuté", p, { drop: true, hideEmpty: !p.length && !searching && !document.body.classList.contains("dragging") }) +
+      section("active", "Aktivní", a, { drop: true, emptyText: "Nic nečeká. Klid." }) +
+      (searching && !p.length && !a.length && !w.length && !s.length && !d.length ? `<div class="empty" style="margin:16px 8px">Nic nenalezeno pro „${UI.q}“.</div>` : "");
+    dock.innerHTML = section("working", "Working", w, { shelf: true, hideEmpty: true }) +
+      section("snoozed", "Snoozed", s, { shelf: true, hideEmpty: true }) +
+      section("settled", "Settled", d, { shelf: true, drop: true, hideEmpty: !d.length });
+  }
+  el.scrollTop = st; dock.scrollTop = dst;
+  const cur = T.find(t => t.id === UI.cur);
+  $("mtitle").textContent = cur ? cur.title : "Vyber thread"; $("mproj").textContent = cur?.project ? cur.project + " / " : "";
+  document.documentElement.dataset.theme = UI.theme;
+  document.querySelectorAll(".proto [data-vr]").forEach(b => b.setAttribute("aria-pressed", String(UI.vr === b.dataset.vr)));
+  document.querySelectorAll(".proto [data-th]").forEach(b => b.setAttribute("aria-pressed", String(UI.theme === b.dataset.th)));
+  document.querySelectorAll(".proto [data-calm]").forEach(b => b.setAttribute("aria-pressed", String(String(UI.calm) === b.dataset.calm)));
+  document.documentElement.style.setProperty("--sbw", sbw + "px");
+}
+let sbw = 256;
+
+// ---------- popovery ----------
+function closePop() { document.querySelectorAll(".pop").forEach(p => p.remove()); document.querySelectorAll(".row.menuopen").forEach(r => r.classList.remove("menuopen")); }
+function pop(x, y, content, row) {
+  closePop(); const el = document.createElement("div"); el.className = "pop"; el.innerHTML = content; document.body.append(el);
+  const r = el.getBoundingClientRect(); el.style.left = Math.min(x, innerWidth - r.width - 8) + "px"; el.style.top = Math.min(y, innerHeight - r.height - 60) + "px";
+  row?.classList.add("menuopen"); return el;
+}
+function snoozeMenu(t, x, y, row) {
+  const n = new Date(), at = (d, h) => { const c = new Date(d); c.setHours(h, 0, 0, 0); return c.getTime(); };
+  const items = [["1 hodina", Date.now() + H], ["3 hodiny", Date.now() + 3 * H]];
+  if (n.getHours() < 18) items.push(["Dnes 18:00", at(n, 18)]);
+  const tm = new Date(n); tm.setDate(tm.getDate() + 1); items.push(["Zítra 09:00", at(tm, 9)]);
+  const mo = new Date(n); mo.setDate(mo.getDate() + ((8 - mo.getDay()) % 7 || 7)); items.push(["Pondělí 09:00", at(mo, 9)]);
+  const el = pop(x, y, `<div class="ph">Snooze do…</div>` + items.map(([l, ts], i) => `<button class="mi" data-s="${i}">${l}<span class="when">${fmtWhen(ts)}</span></button>`).join("") + `<hr><button class="mi" data-custom>Vlastní…</button><div class="cust" hidden><input type="datetime-local"><button class="btn" data-ok>OK</button></div>`, row);
+  el.onclick = e => {
+    const b = e.target.closest("[data-s]"); if (b) { closePop(); return A.snooze(t, items[+b.dataset.s][1]); }
+    if (e.target.closest("[data-custom]")) { el.querySelector(".cust").hidden = false; const inp = el.querySelector("input"); inp.value = new Date(Date.now() + 2 * H - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16); inp.focus(); }
+    if (e.target.closest("[data-ok]")) { const v = el.querySelector("input").value; if (v && new Date(v) > Date.now()) { closePop(); A.snooze(t, new Date(v).getTime()); } }
+  };
+}
+function ctxMenu(t, x, y, row) {
+  const sc = sec(t);
+  const el = pop(x, y, [
+    sc === "pinned" ? `<button class="mi" data-c="unpin">${ic("pin", "i s")}Odepnout</button>` : `<button class="mi" data-c="pin">${ic("pin", "i s")}Připnout</button>`,
+    sc === "snoozed" ? `<button class="mi" data-c="wake">${ic("bell", "i s")}Wake thread</button>` : `<button class="mi" data-c="snooze">${ic("clock", "i s")}Snooze…</button>`,
+    sc === "settled" ? `<button class="mi" data-c="unsettle">${ic("up", "i s")}Un-settle thread</button>` : `<button class="mi" data-c="settle">${ic("check", "i s")}Settle thread<span class="kb">Ctrl ⇧ S</span></button>`,
+  ].join(""), row);
+  el.onclick = e => { const c = e.target.closest("[data-c]")?.dataset.c; if (!c) return; const r = el.getBoundingClientRect(); closePop(); if (c === "snooze") return snoozeMenu(t, r.left, r.top, row); A[c](t); };
+}
+const PROJECTS = [["ai-hub", "~/projects/ai-hub", true], ["workspaces", "~/projects/workspaces", true], ["onyx-admin", "~/work/onyx/admin", false]];
+function newMenu(x, y) {
+  const el = pop(x, y, `<div class="ph">Nový thread v…</div>` + PROJECTS.map(([n, p], i) => `<button class="mi" data-p="${n}">${ic("folder", "i s")}${n}${PROJECTS[i][2] ? `<span class="when">${ic("pin", "i s")}</span>` : ""}</button>`).join("") + `<hr><button class="mi" data-p="">Bez projektu<span class="kb">Ctrl Alt N</span></button><button class="mi" data-add>${ic("plus", "i s")}Přidat projekt…</button>`);
+  el.onclick = e => { const b = e.target.closest("[data-p]"); if (!b) return; closePop(); newThread(b.dataset.p || null); };
+}
+function newThread(project) {
+  UI.empty = false; const t = { id: ++seq, title: "Nový thread", project, pinned: false, working: false, badge: null, woke: false, settledAt: null, snoozedUntil: null, backAt: Date.now() + 1, pinOrder: 0 };
+  T.unshift(t); UI.cur = t.id; render();
+}
+
+// ---------- události ----------
+const LISTS = [$("list"), $("dock")];
+const on = (ev, fn) => LISTS.forEach(l => l.addEventListener(ev, fn));
+on("click", e => {
+  const sh = e.target.closest("[data-shelf]")?.dataset.shelf; if (sh) { UI.shelves[sh] = !UI.shelves[sh]; return render(); }
+  if (e.target.closest("[data-more]")) { UI.settledMore = true; return render(); }
+  const r = e.target.closest(".row"); if (!r) return; const t = T.find(x => x.id === +r.dataset.id);
+  const a = e.target.closest("[data-a]")?.dataset.a;
+  if (a === "snooze") { const b = e.target.closest("[data-a]").getBoundingClientRect(); return snoozeMenu(t, b.left, b.bottom + 4, r); }
+  if (a) return A[a](t);
+  UI.cur = t.id; if (["done", "failed", "woke"].includes(t.badge)) { t.badge = null; t.woke = false; } render();
+});
+on("contextmenu", e => { const r = e.target.closest(".row"); if (!r) return; e.preventDefault(); ctxMenu(T.find(x => x.id === +r.dataset.id), e.clientX, e.clientY, r); });
+document.addEventListener("click", e => { if (!e.target.closest(".pop") && !e.target.closest('[data-a="snooze"]') && !e.target.closest("#newBtn")) closePop(); });
+$("newBtn").onclick = e => { const b = e.currentTarget.getBoundingClientRect(); newMenu(b.left, b.bottom + 4); };
+$("hideBtn").onclick = $("showBtn").onclick = () => $("app").classList.toggle("collapsed");
+$("q").addEventListener("input", e => { UI.q = e.target.value; render(); });
+
+// drag & drop
+let dragId = null;
+const VERB = (from, to) => to === "pinned" ? (from === "pinned" ? "" : "Pin") : to === "settled" ? "Settle" : to === "active" ? ({ pinned: "Unpin", settled: "Un-settle", snoozed: "Wake" }[from] || "") : "";
+on("dragstart", e => { const r = e.target.closest(".row"); if (!r) return; dragId = +r.dataset.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(dragId)); setTimeout(() => { document.body.classList.add("dragging"); r.classList.add("drag"); render(); }, 0); });
+on("dragend", () => { dragId = null; document.body.classList.remove("dragging"); render(); });
+on("dragover", e => {
+  if (dragId == null) return; const s = e.target.closest("[data-drop]"); document.querySelectorAll(".sec.over").forEach(x => x !== s && x.classList.remove("over"));
+  document.querySelectorAll(".row.ins").forEach(x => x.classList.remove("ins"));
+  if (!s) return; const t = T.find(x => x.id === dragId); const v = VERB(sec(t), s.dataset.drop);
+  if (!v && !(s.dataset.drop === "pinned" && sec(t) === "pinned")) return; e.preventDefault(); s.classList.add("over"); s.querySelector(".verb").textContent = v;
+  if (s.dataset.drop === "pinned") e.target.closest(".row")?.classList.add("ins");
+});
+on("drop", e => {
+  e.preventDefault(); const s = e.target.closest("[data-drop]"); if (!s || dragId == null) return; const t = T.find(x => x.id === dragId); const from = sec(t), to = s.dataset.drop;
+  const tr = e.target.closest(".row"); const tgt = tr && T.find(x => x.id === +tr.dataset.id);
+  dragId = null; document.body.classList.remove("dragging");
+  if (to === "pinned") return from === "pinned" ? A.reorder(t, tgt && tgt !== t && sec(tgt) === "pinned" ? tgt : null) : A.pin(t, tgt && sec(tgt) === "pinned" ? tgt : null);
+  if (to === "settled") return A.settle(t);
+  if (to === "active") { if (from === "pinned") return A.unpin(t); if (from === "settled") return A.unsettle(t); if (from === "snoozed") return A.wake(t); }
+  render();
+});
+// resize
+$("resize").addEventListener("pointerdown", e => { const r = $("resize"); r.classList.add("on"); r.setPointerCapture(e.pointerId); const mv = ev => { sbw = Math.max(208, Math.min(448, ev.clientX)); render(); }; r.addEventListener("pointermove", mv); r.addEventListener("pointerup", () => { r.classList.remove("on"); r.removeEventListener("pointermove", mv); }, { once: true }); });
+// klávesy
+addEventListener("keydown", e => {
+  const m = e.ctrlKey || e.metaKey; const k = e.key.toLowerCase();
+  if (e.key === "Escape") closePop();
+  if (m && k === "b") { e.preventDefault(); $("hideBtn").click(); }
+  if (m && k === "z" && undo.fn) { e.preventDefault(); undo.fn(); }
+  if (m && k === "k") { e.preventDefault(); $("q").focus(); }
+  if (m && k === "n") { e.preventDefault(); newThread(e.altKey ? null : "ai-hub"); }
+  if (m && e.shiftKey && k === "s") { e.preventDefault(); const t = T.find(x => x.id === UI.cur); if (t && sec(t) !== "settled") A.settle(t); }
+});
+// simulace
+document.querySelectorAll(".proto [data-vr]").forEach(b => b.onclick = () => { UI.vr = b.dataset.vr; render(); });
+document.querySelectorAll(".proto [data-calm]").forEach(b => b.onclick = () => { UI.calm = b.dataset.calm === "true"; render(); });
+document.querySelectorAll(".proto [data-th]").forEach(b => b.onclick = () => { UI.theme = b.dataset.th; render(); });
+$("simWake").onclick = () => { const t = by.snoozed()[0]; if (!t) return; t.snoozedUntil = null; t.woke = true; t.badge = "woke"; t.backAt = Date.now(); render(); };
+$("simApproval").onclick = () => { const t = by.working()[0]; if (!t) return; t.badge = "approval"; t.backAt = Date.now(); render(); };
+$("simEmpty").onclick = () => { UI.empty = !UI.empty; render(); };
+$("simReset").onclick = () => { T = seed(); UI.cur = null; UI.empty = false; UI.q = ""; $("q").value = ""; render(); };
+render();
+</script>
+</body>
+</html>
