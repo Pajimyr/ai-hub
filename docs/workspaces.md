@@ -1,0 +1,98 @@
+# Workspaces
+
+Implementace rozhodnutí z [mapy #3](https://github.com/Pajimyr/ai-hub/issues/3) a rozhodovacích ticketů #4, #5, #6, #8 a #9. Pro soubory platí uživatelem potvrzený výchozí režim k #27: adresář patří konkrétnímu workeru, přenos přes Git připravuje uživatel a automatická synchronizace souborů není zapnutá.
+
+## Použití
+
+Horní lišta přepíná workspace. Správa workspace obsahuje členy, vzdálené MCPs, katalog a instalované skills, workery, přehled práce a u serverové varianty také pipelines. Přepnutí zachová běžící práci v původním workspace. Projekty, thready, přílohy a nastavení jsou oddělené. Stávající data se objeví v původním lokálním workspace, bez přesouvání či přepisování historie.
+
+Lokální workspace má jediného vlastníka a agenty spouští v procesu lokální aplikace. Zavření Electronu ukončí jeho server i tyto agenty. Pokud byl server spuštěný samostatně, zůstává běžet do svého ukončení. Serverový workspace používá samostatné workery a pokračuje bez otevřeného klienta. Worker může obsluhovat více serverových workspace se společnou kapacitou.
+
+Thready si zachovávají sekce, snooze, settle, připínání a schvalování z původního rozhraní. Produktová issues se nezavádějí. Automaticky vytvořené thready se neslučují s prázdným ručním konceptem.
+
+## Server a přístup
+
+Výchozí spuštění zůstává `npm start` na `127.0.0.1:4317`. Server lze provozovat za HTTPS reverzní proxy:
+
+```sh
+AI_HUB_HOST=0.0.0.0 \
+AI_HUB_PUBLIC_ORIGIN=https://hub.example.com \
+AI_HUB_WORK_ROOT=/srv/ai-hub-work \
+npm start
+```
+
+`AI_HUB_PUBLIC_ORIGIN` určuje povolený Host a Origin. Proxy musí zachovat Host a podporovat SSE. Vzdáleně používej HTTPS. `AI_HUB_DATA` určuje datový adresář serveru. `AI_HUB_WORK_ROOT` je absolutní základ adresářů pro thready bez projektu **na workerech**, ne adresář synchronizovaný ze serveru. Na každém vybraném workeru musí být tento základ povolený a dostupný.
+
+První účet vlastní původní lokální workspace a používá dosavadní token. Další účet vytvoří vlastník v dialogu správy. Zobrazený přihlašovací odkaz předá konkrétnímu člověku. Přihlášení používá HttpOnly cookie, s HTTPS také Secure. Pozvánka na tento konkrétní účet se musí přijmout. Veřejná registrace není podporována.
+
+Vlastník jmenuje správce, schvaluje workery, maže workspace a navrhuje převod vlastnictví. Nový vlastník převod přijme. Správce spravuje členy, MCPs, skills a pipelines. Člen používá nástroje a zadává práci. Člen schvaluje a zastavuje vlastní běhy, správce a vlastník také cizí. Všichni členové vidí celou práci workspace. Odebrání člena ruší další API přístup i doručování SSE a zastavuje jeho běhy. Odpojený worker obdrží zastavení při dalším spojení.
+
+Limit režimu v konfiguraci workspace se kontroluje při změně režimu a při každém novém spuštění. Již běžící agent dokončuje zachycenou konfiguraci. Připojení workeru není sandbox: povolené adresáře vymezují pracovní adresáře, pravomoci samotných příkazů určuje režim CLI a systémový účet workeru.
+
+## Spuštění workeru
+
+1. V dialogu správy zaregistruj worker a bezpečně si přenes jeho jednorázově zobrazený token.
+2. Na zařízení workeru musí být tento checkout, Node 22.12+, `npm ci` a přihlášené požadované CLI.
+3. Nastav prostředí a spusť worker:
+
+```sh
+export AI_HUB_URL=https://hub.example.com
+export AI_HUB_WORKER_TOKEN='token-z-dialogu'
+export AI_HUB_WORKSPACES='id-workspace-a,id-workspace-b'
+export AI_HUB_WORKER_ROOTS='/srv/ai-hub-work:/home/me/projects'
+export AI_HUB_CAPACITY=2
+npm run worker
+```
+
+`AI_HUB_WORKER_DATA` je samostatný trvalý adresář workeru, výchozí `~/.local/share/ai-hub-worker`. Každý registrovaný worker musí mít vlastní token a vlastní datový adresář. Stejnou identitu workeru nespouštěj současně ve dvou procesech.
+
+Volitelně lze prostředky vymezit pro každý workspace zvlášť. `AI_HUB_WORKSPACE_ROOTS` je JSON objekt s ID workspace jako klíčem a seznamem absolutních adresářů jako hodnotou. Pokud klíč chybí, použije se `AI_HUB_WORKER_ROOTS`.
+
+4. Worker ohlásí seznam workspace, adresáře, dostupné agenty a modely. Vlastník každého workspace následně schválí jeho připojení. Samotné schválení nerozšiřuje souhlas provozovatele workeru.
+
+Automatický výběr bere nejstarší vykonatelnou práci napříč workspace. Ruční výběr offline workeru čeká, práce se automaticky nepřesune. Kapacita platí pro celý worker. Práce nad stejným pracovním adresářem na stejném workeru je postupná. Po prvním přiřazení pokračuje thread na stejném workeru kvůli adresáři a nativní session. Jiný worker lze výslovně vybrat po dokončení nebo opuštění původního běhu; nový pokus dostane historii místo cizí nativní session.
+
+U serverového projektu zadej absolutní cestu na workeru a předem tam připrav Git checkout. Soubory a změny přenášej přes commit/push/pull. Thread bez projektu dostane vlastní adresář pod `AI_HUB_WORK_ROOT`. Přílohy se přenesou samostatně a výsledný text i průběh se uloží do workspace. Arbitrární soubory vytvořené agentem zůstávají na workeru. Pro jejich sdílení použij Git nebo výslovný upload zvoleným nástrojem. Vzdálené procházení adresářů, nabídka GitHub issues z checkoutu a CLI slash příkazy z workeru nejsou v této verzi dostupné; zadání může obsahovat přímo odkazy.
+
+## MCPs a skills
+
+MCP konfigurace obsahuje pojmenované HTTP/HTTPS URL. Lokální MCP procesy se nepřidávají. Claude dostává striktní sadu MCPs workspace, Codex přepis konfigurace pro konkrétní thread. Každý nový běh dostane všechny MCPs a instalované skills daného workspace. Výpadek MCP se nepoužívá jako podmínka plánovače.
+
+Zdroje katalogu jsou veřejné HTTPS GitHub repozitáře. Procházení katalogu neinstaluje nic. Tlačítko instalace/aktualizace vytvoří samostatnou kopii, včetně podpůrných souborů, se zaznamenanou Git revizí. Zdroj se s instalovanou kopií nesynchronizuje. Kopírování mezi workspace je samostatná akce v dialogu. Běh používá zachycenou verzi a pracovní kopii pod `skill-snapshots`, takže nová instalace nemění jeho soubory.
+
+Katalog má limit 200 skills, hloubku hledání 8 adresářů, nejvýš 1000 souborů a 10 MB na skill. Symlinky se nekopírují. Soukromé repozitáře nejsou podporovány.
+
+## Webhook pipelines
+
+Pipeline je lineární seznam agentních, HTTP a schvalovacích kroků. Editor nabízí filtr nad cestou v události, konkrétní thread nebo klíč odvozený z události a odpovědného správce. Prázdný thread i klíč znamená nový thread pro každou událost. Šablony používají `{{event.issue.title}}` a `{{outputs.0}}`. Výraz se nevyhodnocuje jako kód. HTTP krok nejdřív načte JSON a potom mapuje hodnoty; text webhooku proto nemůže změnit strukturu požadavku. Samostatná šablona v hodnotě zachová také číslo či objekt.
+
+Agentní krok standardně žádá schválení podle režimu `ask` a respektuje limit workspace. HTTP krok obsahuje JSON objekt:
+
+```json
+{
+  "url": "https://example.com/result",
+  "method": "POST",
+  "headers": { "Content-Type": "application/json" },
+  "body": { "result": "{{outputs.0}}" }
+}
+```
+
+Doručení jde na `/api/webhooks/<workspace-id>/<pipeline-id>`. Odesílatel musí dodat jednoznačné `X-Event-ID`, pro GitHub se přijímá `X-GitHub-Delivery`. Opakované ID spustí danou pipeline jen jednou. Ruční opětovné spuštění vytvoří nové ID. Volitelné tajemství ověřuje buď `X-Webhook-Secret`, nebo GitHub HMAC SHA-256 v `X-Hub-Signature-256` nad původním tělem.
+
+Události stejného threadu nebo stejného klíče se zpracovávají v pořadí přijetí. Změna definice ovlivní nová spuštění, existující dokončí uloženou verzi. Historie obsahuje vstup, stav, chybu a výstupy. Správce/vlastník může schválit či zrušit čekající spuštění, opakovat selhaný krok nebo vědomě znovu spustit celou událost.
+
+## Výpadky a data
+
+Potvrzená fronta, události, verze konfigurace, průběh workerů, schválení a deduplikace se zapisují na disk. Po restartu serveru se běžící job znovu připojí ke stejnému ID a přehraje uložený průběh. Běh se při odpojení automaticky nestěhuje. Worker při výpadku pokračuje a průběh ukládá do lokálního spoolu, který po spojení doplní. Při pádu samotného workeru je běh přerušený a vyžaduje nový vědomý pokus.
+
+Nejasný HTTP výsledek po restartu nebo chybě spojení přejde do stavu `unknown`. Uživatel ověří účinek a potvrdí dokončení, nebo výslovně dovolí opakování s rizikem dvojího provedení. Úspěšné kroky se při opakování selhaného kroku neopakují. Pozdní výstup opuštěného agenta zůstává u původního běhu, dostupný přes „Průběh běhu“, a neposune pipeline.
+
+Diskové soubory pod `AI_HUB_DATA`:
+
+- původní `data.json`, přílohy a adresáře threadů pro původní lokální workspace;
+- `workspaces.json` pro účty, členství a konfiguraci;
+- `workspaces/<id>/` pro oddělená data dalších workspace;
+- `workers.json` pro identity workerů, frontu a průběh;
+- `pipelines.json` pro doručení, historii a vazby threadů.
+
+JSON soubory a spool jsou určené pro jeden proces řídicího serveru a jeden proces na identitu workeru. Horizontální replikace, automatické čištění historie, kvóty, účetní přehled nákladů a externí identity nejsou součástí tohoto prototypu. Testy používají Demo agenta; placené běhy Claude a Codex se při `npm run check` nespouštějí.

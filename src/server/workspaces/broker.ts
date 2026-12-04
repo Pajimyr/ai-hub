@@ -1,0 +1,295 @@
+import { randomBytes, randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import type { Decision, ProviderId, ProviderInfo } from "../../shared/schema.ts"
+import type { ResourceConfig, WorkerInfo, WorkRun } from "../../shared/workspaces.ts"
+import type { ApprovalRequest, Provider, ProviderEvent, TurnRequest } from "../providers/types.ts"
+import type { WorkerPoll } from "./protocol.ts"
+import { sameToken } from "../guard.ts"
+import { Disk } from "./disk.ts"
+
+export interface Job extends WorkRun {
+  request: Omit<TurnRequest, "signal" | "emit" | "ask" | "files"> & {
+    files: { originalPath?: string; id: string; name: string; mime: string; size: number; data: string }[]
+  }
+  resources: ResourceConfig
+  events: ProviderEvent[]
+  approval?: { id: string; request: ApprovalRequest; decision?: Decision }
+}
+interface Worker extends WorkerInfo {
+  token: string
+}
+interface BrokerData {
+  workers: Worker[]
+  jobs: Job[]
+}
+export class Broker {
+  readonly disk: Disk<BrokerData>
+  readonly listeners = new Map<
+    string,
+    { emit: TurnRequest["emit"]; ask: TurnRequest["ask"]; offset: number; signal?: AbortSignal }
+  >()
+  constructor(
+    dataDir: string,
+    readonly changed: () => void = () => {}
+  ) {
+    this.disk = new Disk(join(dataDir, "workers.json"), () => ({ workers: [], jobs: [] }))
+  }
+  register(ownerId: string, name: string) {
+    const worker: Worker = {
+      id: randomUUID(),
+      token: randomBytes(32).toString("hex"),
+      name,
+      ownerId,
+      capacity: 1,
+      workspaces: [],
+      approved: [],
+      roots: [],
+      providers: [],
+      lastSeen: 0
+    }
+    this.disk.value.workers.push(worker)
+    this.disk.save()
+    return worker
+  }
+  authenticate(token: string) {
+    return this.disk.value.workers.find((w) => sameToken(w.token, token))
+  }
+  view() {
+    return this.disk.value.workers.map(({ token: _token, ...w }) => w)
+  }
+  revoke(workerId: string, workspaceId: string) {
+    const worker = this.disk.value.workers.find((w) => w.id === workerId)
+    if (worker) worker.approved = worker.approved.filter((id) => id !== workspaceId)
+    for (const job of this.disk.value.jobs)
+      if (job.workspaceId === workspaceId && job.workerId === workerId && job.status === "running")
+        job.status = "cancelled"
+    this.disk.save()
+  }
+  cancel(id: string) {
+    const job = this.disk.value.jobs.find((j) => j.id === id)
+    if (job && ["running", "queued", "interrupted"].includes(job.status)) {
+      job.status = "cancelled"
+      this.disk.save()
+    }
+  }
+  poll(worker: Worker, input: typeof WorkerPoll.Type) {
+    if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 64)
+      throw new Error("Kapacita musí být 1 až 64")
+    Object.assign(worker, {
+      capacity: input.capacity,
+      workspaces: input.workspaces,
+      roots: input.roots,
+      workspaceRoots: input.workspaceRoots,
+      providers: input.providers,
+      os: input.os,
+      lastSeen: Date.now()
+    })
+    // A worker restarted without the agent. Its original job is never silently reassigned.
+    for (const job of this.disk.value.jobs)
+      if (job.workerId === worker.id && job.status === "running" && !input.active.includes(job.id)) {
+        job.status = "interrupted"
+        job.reason = "Worker nemůže navázat na původního agenta"
+      }
+    const cancel = this.disk.value.jobs
+      .filter(
+        (j) =>
+          j.workerId === worker.id &&
+          (j.status === "cancelled" ||
+            j.status === "abandoned" ||
+            !worker.workspaces.includes(j.workspaceId) ||
+            !worker.approved.includes(j.workspaceId))
+      )
+      .map((j) => j.id)
+    let free = Math.max(0, worker.capacity - input.active.length)
+    const jobs: Job[] = []
+    for (const job of this.disk.value.jobs.toSorted((a, b) => a.createdAt - b.createdAt)) {
+      if (
+        job.status !== "queued" ||
+        !worker.workspaces.includes(job.workspaceId) ||
+        !worker.approved.includes(job.workspaceId)
+      )
+        continue
+      if (job.requestedWorker && job.requestedWorker !== worker.id) continue
+      const provider = worker.providers.find(
+        (p) => p.id === job.provider && p.available && p.models.some((m) => m.id === job.request.model)
+      )
+      const cwd = job.request.cwd
+      if (
+        !provider ||
+        !(worker.workspaceRoots?.[job.workspaceId] ?? worker.roots).some(
+          (root) => cwd === root || cwd.startsWith(root.endsWith("/") ? root : `${root}/`)
+        )
+      )
+        continue
+      // A project directory and its native session have one writer at a time.
+      if (
+        this.disk.value.jobs.some(
+          (j) => j.status === "running" && j.workerId === worker.id && j.request.cwd === cwd
+        )
+      )
+        continue
+      if (free-- <= 0) break
+      job.workerId = worker.id
+      job.status = "running"
+      delete job.reason
+      jobs.push(job)
+    }
+    this.disk.save()
+    return {
+      jobs,
+      cancel,
+      decisions: this.disk.value.jobs
+        .filter((j) => j.workerId === worker.id && j.approval?.decision)
+        .map((j) => ({ jobId: j.id, ...j.approval }))
+    }
+  }
+  ingest(
+    worker: Worker,
+    id: string,
+    offset: number,
+    events: readonly ProviderEvent[],
+    approval?: Job["approval"],
+    done?: boolean
+  ) {
+    const job = this.disk.value.jobs.find((j) => j.id === id && j.workerId === worker.id)
+    if (!job) throw new Error("Běh nepatří workeru")
+    if (!Number.isInteger(offset) || offset < 0 || offset > job.events.length)
+      throw new Error("Neplatné pořadí událostí")
+    job.events.push(...events.slice(Math.max(0, job.events.length - offset)))
+    if (approval && job.approval?.id !== approval.id)
+      job.approval = { id: approval.id, request: approval.request }
+    if (done && job.status === "running") job.status = "done"
+    this.disk.save()
+    this.deliver(job)
+    return { offset: job.events.length }
+  }
+  deliver(job: Job) {
+    const listener = this.listeners.get(job.id)
+    if (!listener || job.status === "abandoned" || job.status === "cancelled") return
+    for (const event of job.events.slice(listener.offset)) listener.emit(event)
+    listener.offset = job.events.length
+    if (job.approval && !job.approval.decision && !this.asking.has(job.approval.id)) {
+      const approval = job.approval
+      this.asking.add(approval.id)
+      void listener
+        .ask(approval.request)
+        .then((decision) => {
+          if (job.approval?.id === approval.id && !listener.signal?.aborted) {
+            approval.decision = decision
+            this.disk.save()
+          }
+        })
+        .finally(() => this.asking.delete(approval.id))
+    }
+  }
+  readonly asking = new Set<string>()
+  provider(
+    workspaceId: string,
+    providerId: ProviderId,
+    info: ProviderInfo,
+    context: (threadId: string) => {
+      threadId: string
+      actorId: string
+      workerId?: string
+      resources: ResourceConfig
+    }
+  ): Provider {
+    const providerInfo = () => {
+      const models = new Map(info.models.map((m) => [m.id, m]))
+      for (const worker of this.disk.value.workers)
+        if (worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId)) {
+          for (const model of worker.providers.find((p) => p.id === providerId)?.models ?? [])
+            models.set(model.id, model)
+        }
+      if (models.size === 0 && providerId !== "demo")
+        models.set("default", { id: "default", label: "Podle nastavení workeru", efforts: [] })
+      return { ...info, available: true, models: [...models.values()] }
+    }
+    const previous = (threadId: string) =>
+      this.disk.value.jobs.findLast((j) => j.workspaceId === workspaceId && j.threadId === threadId)
+    return {
+      remote: true,
+      canResume: (threadId) => !["abandoned", "interrupted"].includes(previous(threadId)?.status ?? ""),
+      interrupt: (threadId) => {
+        const job = previous(threadId)
+        if (job) this.cancel(job.id)
+      },
+      get info() {
+        return providerInfo()
+      },
+      commands: async () => [],
+      run: async (request) => {
+        const ctx = context(request.threadId ?? "")
+        const prior = previous(ctx.threadId)
+        const requestedWorker = ctx.workerId ?? (prior?.status !== "abandoned" ? prior?.workerId : undefined)
+        if (
+          ctx.workerId &&
+          prior?.workerId &&
+          ctx.workerId !== prior.workerId &&
+          !["abandoned", "done"].includes(prior.status)
+        )
+          throw new Error("Před přesunem na jiný worker nejdřív výslovně opusťte původní běh")
+        const existing = this.disk.value.jobs.find(
+          (j) =>
+            j.workspaceId === workspaceId &&
+            j.threadId === ctx.threadId &&
+            j.request.replyId === request.replyId &&
+            request.replyId
+        )
+        const job: Job = existing ?? {
+          id: randomUUID(),
+          workspaceId,
+          threadId: ctx.threadId,
+          actorId: ctx.actorId,
+          provider: providerId,
+          createdAt: Date.now(),
+          status: "queued",
+          reason: "Čeká na dostupný schválený worker se správným agentem a adresářem",
+          ...(requestedWorker ? { requestedWorker } : {}),
+          resources: structuredClone(ctx.resources),
+          events: [],
+          request: {
+            replyId: request.replyId,
+            project: request.project,
+            threadId: request.threadId,
+            model: request.model,
+            effort: request.effort,
+            prompt: request.prompt,
+            instructions: request.instructions,
+            resume: request.resume,
+            cwd: request.cwd,
+            mode: request.mode,
+            files: request.files.map(({ path, ...file }) => ({
+              ...file,
+              originalPath: path,
+              data: readFileSync(path).toString("base64")
+            }))
+          }
+        }
+        if (!existing) {
+          this.disk.value.jobs.push(job)
+          this.disk.save()
+        }
+        this.listeners.set(job.id, {
+          emit: request.emit,
+          ask: request.ask,
+          offset: 0,
+          signal: request.signal
+        })
+        try {
+          while (!["done", "interrupted", "abandoned", "cancelled"].includes(job.status)) {
+            if (request.signal.aborted) break
+            this.deliver(job)
+            await new Promise((resolve) => setTimeout(resolve, 200))
+          }
+          this.deliver(job)
+          if (job.status !== "done" && !request.signal.aborted)
+            throw new Error(job.reason ?? "Běh byl přerušen. Nový pokus spusťte výslovně.")
+        } finally {
+          this.listeners.delete(job.id)
+        }
+      }
+    }
+  }
+}

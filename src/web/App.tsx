@@ -53,7 +53,7 @@ const readSidebar = (): { collapsed: boolean; width: number } => {
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
 
-export function App() {
+export function App({ remote = false }: { remote?: boolean }) {
   const state = useServerState()
   const [wanted, setSelectedId] = useState(() => location.hash.slice(1) || undefined)
   const [drafts, setDrafts] = useState<ByThread<string>>({})
@@ -94,7 +94,7 @@ export function App() {
   const select = useCallback((id: string | undefined) => {
     setSelectedId(id)
     setError(undefined)
-    history.replaceState(null, "", id ? `#${id}` : location.pathname)
+    history.replaceState(null, "", id ? `#${id}` : location.pathname + location.search)
     if (id && matchMedia(NARROW).matches) setSidebar((s) => ({ ...s, collapsed: true }))
   }, [])
 
@@ -536,6 +536,7 @@ export function App() {
       )}
       {folder && (
         <FolderDialog
+          remote={remote}
           title={folder === "add" ? "Přidat projekt" : "Najít adresář"}
           choose={folder === "add" ? "Vybrat tento adresář" : "Použít tento adresář"}
           onClose={() => setFolder(undefined)}

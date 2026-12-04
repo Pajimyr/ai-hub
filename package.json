@@ -40,7 +40,8 @@
     "test": "vitest run --root .",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
     "electron": "node scripts/install-electron.mjs && vite build && electron electron/main.cjs",
-    "dist:linux": "vite build && electron-builder --linux AppImage"
+    "dist:linux": "vite build && electron-builder --linux AppImage",
+    "worker": "tsx src/server/worker.ts"
   },
   "build": {
     "appId": "dev.ai-hub.app",

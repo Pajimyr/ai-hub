@@ -29,6 +29,11 @@ export type ApprovalRequest = Omit<Approval, "id"> & {
 }
 
 export interface TurnRequest {
+  readonly project?: boolean
+  readonly threadId?: string
+  readonly replyId?: string
+  readonly skillsRoot?: string
+  readonly resources?: import("../../shared/workspaces.ts").ResourceConfig
   readonly model: string
   readonly effort: string | undefined
   readonly prompt: string
@@ -46,6 +51,9 @@ export interface TurnRequest {
 }
 
 export interface Provider {
+  readonly remote?: boolean
+  readonly interrupt?: (threadId: string) => void
+  readonly canResume?: (threadId: string) => boolean
   readonly info: ProviderInfo
   readonly run: (request: TurnRequest) => Promise<void>
   /** Slash commands available in the given folder. */

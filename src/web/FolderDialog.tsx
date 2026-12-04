@@ -4,6 +4,7 @@ import { api } from "./api.ts"
 import { Icon } from "./Icon.tsx"
 
 interface Props {
+  readonly remote?: boolean
   readonly title: string
   readonly choose: string
   readonly onChoose: (path: string) => void
@@ -11,7 +12,7 @@ interface Props {
 }
 
 /** Folder picker. A web page cannot read real paths, so the server lists directories. */
-export function FolderDialog({ title, choose, onChoose, onClose }: Props) {
+export function FolderDialog({ remote = false, title, choose, onChoose, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [path, setPath] = useState("")
   const [typed, setTyped] = useState("")
@@ -26,6 +27,7 @@ export function FolderDialog({ title, choose, onChoose, onClose }: Props) {
 
   useEffect(() => {
     let current = true
+    if (remote) return
     api.folders(path, hidden).then(
       (next) => {
         if (!current) return
@@ -39,7 +41,7 @@ export function FolderDialog({ title, choose, onChoose, onClose }: Props) {
     return () => {
       current = false
     }
-  }, [path, hidden])
+  }, [path, hidden, remote])
 
   const folders = listing?.folders.filter((f) => f.toLowerCase().includes(filter.toLowerCase())) ?? []
   const inside = (name: string) => `${listing?.path.replace(/\/$/, "")}/${name}`
@@ -50,14 +52,16 @@ export function FolderDialog({ title, choose, onChoose, onClose }: Props) {
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          setPath(typed)
+          if (remote) onChoose(typed)
+          else setPath(typed)
         }}
       >
-        <input className="tx path" aria-label="Cesta" readOnly={!listing} value={typed} onChange={(event) => setTyped(event.target.value)} />
+        <input className="tx path" aria-label="Cesta" readOnly={!remote && !listing} value={typed} onChange={(event) => setTyped(event.target.value)} />
         <button type="submit" className="btn">
           Přejít
         </button>
       </form>
+      {remote && <p>Zadej absolutní cestu na workeru. Projekt a Git checkout připrav před spuštěním práce na daném zařízení.</p>}
       {error && <p className="error">{error}</p>}
       <input
         type="search"
@@ -94,7 +98,7 @@ export function FolderDialog({ title, choose, onChoose, onClose }: Props) {
         <button type="button" className="btn" onClick={onClose}>
           Zrušit
         </button>
-        <button type="button" className="btn pri" disabled={!listing} onClick={() => listing && onChoose(listing.path)}>
+        <button type="button" className="btn pri" disabled={remote ? !typed.startsWith("/") : !listing} onClick={() => remote ? onChoose(typed) : listing && onChoose(listing.path)}>
           {choose}
         </button>
       </div>

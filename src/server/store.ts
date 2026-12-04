@@ -68,7 +68,7 @@ export class Store extends Context.Service<Store, {
   readonly save: Effect.Effect<void>
 }>()("ai-hub/Store") {}
 
-export const StoreLive = (dataDir: string) =>
+export const StoreLive = (dataDir: string, preserveRunning = false) =>
   Layer.effect(
     Store,
     Effect.gen(function*() {
@@ -95,7 +95,7 @@ export const StoreLive = (dataDir: string) =>
 
       // A thread nobody wrote to is a leftover draft.
       const threads = new Map(
-        initial.threads.filter((t) => t.messages.length > 0).map((t) => [t.id, recover(t)])
+        initial.threads.filter((t) => t.messages.length > 0 || t.automation).map((t) => [t.id, preserveRunning ? t : recover(t)])
       )
       let settings = initial.settings
       let projects: ReadonlyArray<Project> = initial.projects
@@ -110,7 +110,7 @@ export const StoreLive = (dataDir: string) =>
           )
         })
       ).pipe(
-        Effect.catch((error) => Effect.logError(`Uložení selhalo: ${error.message}`))
+        Effect.orDie
       )
 
       return {
