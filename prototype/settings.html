@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="cs" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE – Nastavení a Projekty (zahodit)</title>
+<!--
+  PROTOTYP (zahodit). Odpovídá na ticket „Nastavení a Projekty“.
+  Velký modální panel podle T3 Code, tři stránky: Obecné, Vzhled, Projekty (seznam + detail + Danger).
+  Tokeny z prototypu Vizuální směr (měkké tmavé plátno, mono akcent, hustá varianta).
+  Vše je v paměti, nic se neukládá. Spodní lišta přepíná režim a stavy, o kterých se reaguje.
+-->
+<style>
+:root { --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif; --font-mono: ui-monospace, "SF Mono", Menlo, monospace; --radius: 4px; --r-card: 6px; --r-panel: 8px; --fs: 14px; --fs-s: 12px; --fs-xs: 11px; }
+html[data-theme="light"] { color-scheme: light; --bg: #fcfcfc; --sidebar: #f5f5f6; --card: #fff; --raised: #f4f4f5; --fg: #27272a; --muted: #71717b; --icon-muted: #8e8e98; --secondary-label: #52525b; --border: #e4e4e7; --input: #d4d4d8; --hover: rgba(0,0,0,.045); --selected: rgba(0,0,0,.07); --accent: #18181b; --on-accent: #fff; --amber: #b45309; --red: #dc2626; --red-bg: rgba(220,38,38,.08); --scrim: rgba(0,0,0,.32); --shadow: 0 24px 70px rgba(0,0,0,.22), 0 0 0 1px rgba(0,0,0,.04); }
+html[data-theme="dark"] { color-scheme: dark; --bg: #121214; --sidebar: #0e0e10; --card: #1a1a1d; --raised: #202024; --fg: #f5f5f5; --muted: #818181; --icon-muted: #6d6d6d; --secondary-label: #a1a1a1; --border: rgba(255,255,255,.08); --input: rgba(255,255,255,.11); --hover: rgba(255,255,255,.05); --selected: rgba(255,255,255,.085); --accent: #e4e4e7; --on-accent: #000; --amber: #fbbf24; --red: #fca5a5; --red-bg: rgba(248,113,113,.14); --scrim: rgba(0,0,0,.55); --shadow: 0 24px 70px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.07); }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 var(--fs)/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input, textarea, select { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.s { width: 14px; height: 14px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* pozadí aplikace (jen kulisa) */
+.backdrop { position: absolute; inset: 0; display: grid; grid-template-columns: 16rem 1fr; opacity: .9; }
+.backdrop .sb { background: var(--sidebar); border-right: 1px solid var(--border); padding: 16px 12px; color: var(--muted); }
+.backdrop .sb div { height: 34px; border-radius: var(--radius); margin-bottom: 6px; background: var(--hover); }
+.backdrop .mn { padding: 80px 20px; } .backdrop .mn div { height: 40px; width: min(60%, 520px); margin: 0 auto 14px; border-radius: var(--r-card); background: var(--hover); }
+.scrim { position: absolute; inset: 0; background: var(--scrim); backdrop-filter: blur(2px); display: grid; place-items: center; padding: 24px; }
+
+/* modální panel Nastavení */
+.panel { width: min(1040px, 100%); height: min(680px, 100%); background: var(--bg); border-radius: var(--r-panel); box-shadow: var(--shadow); display: flex; overflow: hidden; border: 1px solid var(--border); }
+.nav { width: 12rem; flex: none; background: var(--sidebar); border-right: 1px solid var(--border); padding: 8px 6px; display: flex; flex-direction: column; gap: 1px; }
+.nav h2 { margin: 2px 8px 6px; font-size: var(--fs-xs); font-weight: 500; letter-spacing: .02em; color: var(--muted); text-transform: uppercase; }
+.nav button { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: var(--radius); color: var(--secondary-label); text-align: left; }
+.nav button:hover { background: var(--hover); color: var(--fg); }
+.nav button[aria-current="page"] { background: var(--selected); color: var(--fg); font-weight: 500; }
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.head { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--border); }
+.crumb { display: flex; align-items: center; gap: 8px; font-weight: 500; flex: 1; min-width: 0; }
+.crumb .sep { color: var(--icon-muted); } .crumb .up { color: var(--muted); } .crumb .up:hover { color: var(--fg); }
+.icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); }
+.icon-btn:hover { background: var(--hover); color: var(--fg); }
+.page { flex: 1; overflow-y: auto; padding: 16px 20px 24px; }
+.page-in { max-width: 40rem; margin: 0 auto; }
+
+/* sekce a řádky */
+.sec { margin-bottom: 16px; }
+.sec > h3 { margin: 0 0 5px; font-size: var(--fs-s); font-weight: 500; color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); }
+.srow { display: flex; align-items: center; gap: 12px; padding: 7px 12px; min-height: 40px; }
+.srow + .srow { border-top: 1px solid var(--border); }
+.srow .txt { flex: 1; min-width: 0; } .srow .t { font-weight: 500; } .srow .d { color: var(--muted); font-size: var(--fs-s); line-height: 1.35; }
+.srow.col { flex-direction: column; align-items: stretch; gap: 6px; }
+.sel { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius); background: transparent; font-size: var(--fs-s); }
+.sel:hover { background: var(--hover); }
+.seg { display: inline-flex; padding: 1px; border: 1px solid var(--input); border-radius: var(--radius); gap: 2px; }
+.seg button { height: 20px; padding: 0 8px; border-radius: var(--radius); font-size: var(--fs-s); color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--selected); color: var(--fg); font-weight: 500; }
+textarea.ta, input.tx { width: 100%; background: transparent; border: 1px solid var(--input); border-radius: var(--radius); padding: 5px 8px; resize: vertical; }
+input.tx { height: 24px; padding: 0 8px; font-size: var(--fs-s); }
+.btn { height: 24px; padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--input); font-size: var(--fs-s); display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { background: var(--hover); }
+.btn.pri { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 500; }
+.btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, transparent); } .btn.danger:hover { background: var(--red-bg); }
+.btn.danger.fill { background: var(--red); color: #fff; border-color: transparent; }
+.toggle { width: 28px; height: 16px; border-radius: 4px; background: var(--input); position: relative; transition: background .12s; }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 2px; background: #fff; transition: transform .12s; }
+.toggle[aria-checked="true"] { background: var(--accent); } .toggle[aria-checked="true"]::after { transform: translateX(12px); background: var(--on-accent); }
+
+/* seznam projektů */
+.plist .prow { display: flex; align-items: center; gap: 10px; padding: 6px 12px; cursor: pointer; }
+.plist .prow:hover { background: var(--hover); } .plist .prow + .prow { border-top: 1px solid var(--border); }
+.prow .ico { color: var(--icon-muted); } .prow .nm { font-weight: 500; } .prow .pa { color: var(--muted); font-size: var(--fs-s); font-family: var(--font-mono); }
+.prow .main { flex: 1; min-width: 0; } .prow .main div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { font-size: var(--fs-xs); padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--muted); white-space: nowrap; }
+.pill.warn { background: color-mix(in srgb, var(--amber) 14%, transparent); color: var(--amber); }
+.prow.arch .nm { color: var(--muted); }
+.empty { padding: 20px; color: var(--muted); text-align: center; }
+.row-actions { display: flex; align-items: center; gap: 8px; }
+.pagehead { display: flex; align-items: center; margin-bottom: 8px; } .pagehead h1 { margin: 0; font-size: 16px; font-weight: 600; flex: 1; }
+.lead { color: var(--muted); margin: 0 0 10px; font-size: var(--fs-s); }
+
+/* potvrzovací dialog */
+.confirm { position: absolute; inset: 0; background: var(--scrim); display: none; place-items: center; z-index: 20; }
+.confirm.on { display: grid; }
+.confirm .box { width: 380px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-panel); box-shadow: var(--shadow); padding: 18px 20px; }
+.confirm h4 { margin: 0 0 6px; font-size: 15px; } .confirm p { margin: 0 0 16px; color: var(--secondary-label); }
+.confirm .bar { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* prototypová lišta */
+.proto { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 4px; background: #18181b; color: #fafafa; box-shadow: 0 6px 24px rgba(0,0,0,.35); font: 500 12px/1 var(--font-sans); white-space: nowrap; }
+.proto .grp { display: flex; align-items: center; gap: 2px; padding: 0 4px; } .proto .grp + .grp { border-left: 1px solid rgba(255,255,255,.14); }
+.proto .lab { opacity: .5; padding: 0 6px 0 4px; }
+.proto button { padding: 6px 10px; border-radius: 4px; color: #d4d4d8; } .proto button:hover { background: rgba(255,255,255,.1); }
+.proto button[aria-pressed="true"] { background: #fafafa; color: #18181b; }
+.search { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 2px 8px; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius); color: var(--muted); }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font-size: var(--fs-s); } .search kbd { font: 11px var(--font-mono); padding: 0 5px; border-radius: 4px; background: var(--hover); }
+.nosearch { padding: 28px 0; text-align: center; color: var(--muted); }
+/* avatar projektu */
+.av { width: 24px; height: 24px; border-radius: 4px; background: var(--raised); border: 1px solid var(--border); display: grid; place-items: center; font-weight: 600; font-size: 12px; color: var(--secondary-label); flex: none; text-transform: uppercase; }
+.av.lg { width: 36px; height: 36px; border-radius: 6px; font-size: 16px; }
+.av.pin { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--icon-muted); }
+.stat { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-s); color: var(--muted); white-space: nowrap; }
+.stat i { width: 7px; height: 7px; border-radius: 50%; background: var(--icon-muted); display: inline-block; }
+.stat.run i { background: #2f8cff; animation: pulse 1.4s ease-in-out infinite; } .stat.wait { color: var(--amber); } .stat.wait i { background: var(--amber); }
+@keyframes pulse { 50% { opacity: .35; } }
+.seg-b { height: 24px; padding: 0 10px; border-radius: var(--radius); font-size: var(--fs-s); color: var(--muted); } .seg-b[aria-pressed="true"] { background: var(--selected); color: var(--fg); font-weight: 500; }
+.pv { display: inline-flex; padding: 2px; border: 1px solid var(--input); border-radius: var(--radius); gap: 2px; }
+/* karty projektů */
+.pgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pcard { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); padding: 10px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; transition: border-color .12s, transform .12s; }
+.pcard:hover { border-color: var(--icon-muted); transform: translateY(-1px); }
+.pcard .top { display: flex; align-items: center; gap: 10px; } .pcard .nm { font-weight: 600; } .pcard .pa { color: var(--muted); font: 12px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard .stats { display: flex; flex-wrap: wrap; gap: 2px 12px; padding-top: 7px; border-top: 1px solid var(--border); }
+.pcard.arch { opacity: .6; } .pcard.add { border-style: dashed; align-items: center; justify-content: center; color: var(--muted); min-height: 70px; background: transparent; }
+/* dvě podokna */
+.page.splitmode { padding: 0; overflow: hidden; display: flex; } .page.splitmode .page-in { max-width: none; margin: 0; flex: 1; min-width: 0; }
+.split { display: grid; grid-template-columns: 14rem minmax(0, 1fr); height: 100%; }
+.split .l { border-right: 1px solid var(--border); padding: 6px; overflow-y: auto; } .split .r { padding: 16px 20px; overflow-y: auto; }
+.split .li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius); cursor: pointer; } .split .li:hover { background: var(--hover); } .split .li[aria-current="true"] { background: var(--selected); }
+.split .li .nm { font-weight: 500; } .split .li .sub { font-size: var(--fs-xs); color: var(--muted); } .split .li .main { flex: 1; min-width: 0; } .split .li.arch .nm { color: var(--muted); }
+.split .gl { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .02em; color: var(--muted); padding: 8px 6px 2px; }
+.hero { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; } .hero h1 { margin: 0; font-size: 16px; line-height: 1.2; } .hero .pa { color: var(--muted); font: 12px var(--font-mono); } .hero .stats { display: flex; gap: 12px; margin-top: 1px; }
+/* karty motivu a oprávnění */
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px; }
+.theme { text-align: left; border: 1px solid var(--border); border-radius: var(--r-card); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+.theme:hover { border-color: var(--icon-muted); } .theme[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.theme .lbl { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; font-weight: 500; } .theme .ck { width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--input); display: grid; place-items: center; } .theme[aria-pressed="true"] .ck { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.mini { height: 72px; border-radius: var(--radius); display: grid; grid-template-columns: 28px 1fr; overflow: hidden; border: 1px solid rgba(128,128,128,.25); position: relative; }
+.mini .sb { padding: 6px 4px; display: flex; flex-direction: column; gap: 4px; } .mini .sb i { height: 5px; border-radius: 3px; display: block; } .mini .mn { padding: 8px; display: flex; flex-direction: column; gap: 5px; } .mini .mn i { height: 8px; border-radius: 4px; display: block; }
+.mini.d { background: #121214; } .mini.d .sb { background: #0e0e10; } .mini.d .sb i { background: #2a2a2e; } .mini.d .mn .u { background: #26262a; width: 55%; align-self: flex-end; height: 12px; } .mini.d .mn .t { background: #3a3a3f; } .mini.d .mn .c { background: #e4e4e7; width: 30%; height: 10px; }
+.mini.l { background: #fcfcfc; } .mini.l .sb { background: #f5f5f6; } .mini.l .sb i { background: #dcdce0; } .mini.l .mn .u { background: #ebebed; width: 55%; align-self: flex-end; height: 12px; } .mini.l .mn .t { background: #d4d4d8; } .mini.l .mn .c { background: #18181b; width: 30%; height: 10px; }
+.mini.sys { background: none; } .mini.sys .half { position: absolute; inset: 0; display: grid; grid-template-columns: 28px 1fr; } .mini.sys .half.l2 { clip-path: polygon(0 0, 100% 0, 0 100%); } .mini.sys .half.d2 { clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.perms { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px; }
+.perm { text-align: left; border: 1px solid var(--border); border-radius: var(--r-card); padding: 8px 10px; display: flex; gap: 8px; align-items: flex-start; }
+.perm:hover { border-color: var(--icon-muted); } .perm[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--hover); }
+.perm .pi { width: 22px; height: 22px; border-radius: var(--radius); background: var(--raised); display: grid; place-items: center; color: var(--secondary-label); flex: none; } .perm .pt { font-weight: 500; } .perm .pd { color: var(--muted); font-size: var(--fs-s); line-height: 1.35; }
+.perm.risk .pi { color: var(--red); background: var(--red-bg); } .perm.risk[aria-pressed="true"] { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.foot { margin-top: 5px; color: var(--muted); font-size: var(--fs-s); display: flex; align-items: center; gap: 6px; }
+@media (max-width: 760px) { .nav { width: 3.2rem; } .nav button span, .nav h2 { display: none; } .proto { max-width: 96vw; overflow-x: auto; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
+
+<div class="backdrop"><div class="sb"><div></div><div></div><div></div><div></div></div><div class="mn"><div></div><div></div><div></div></div></div>
+
+<div class="scrim">
+  <div class="panel" role="dialog" aria-label="Nastavení" style="position:relative">
+    <nav class="nav" id="nav"></nav>
+    <div class="content">
+      <header class="head"><div class="crumb" id="crumb"></div><button class="icon-btn" title="Zavřít (Esc)"><svg class="i"><use href="#i-x"/></svg></button></header>
+      <div class="page"><div class="page-in" id="page"></div></div>
+    </div>
+    <div class="confirm" id="confirm"><div class="box" id="confirmBox"></div></div>
+  </div>
+</div>
+
+<nav class="proto" aria-label="Přepínače prototypu">
+  <div class="grp"><span class="lab">Režim</span><button data-theme="dark">Tmavý</button><button data-theme="light">Světlý</button></div>
+  <div class="grp"><span class="lab">Projekty</span><button data-pv="split">Dvě podokna</button><button data-pv="list">Seznam</button><button data-pv="cards">Karty</button></div>
+  <div class="grp"><span class="lab">Skok</span><button data-go="general">Obecné</button><button data-go="appearance">Vzhled</button><button data-go="projects">Projekty</button><button data-go="detail">Detail projektu</button><button data-go="danger">Odstranit…</button></div>
+</nav>
+
+<script>
+const ic = (n, c = "i") => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
+const $ = id => document.getElementById(id);
+const html = document.documentElement;
+const q0 = new URLSearchParams(location.search);
+
+const S = { page: q0.get("page") || "projects", detail: null, mode: "dark", send: "enter", effort: "Vysoký", perm: "ask", pv: q0.get("pv") || "split", q: "" };
+let projects = [
+  { id: 1, name: "ai-hub", path: "~/projects/ai-hub", threads: 14, run: 2, wait: 1, last: "před 3 min", pinned: true, archived: false },
+  { id: 2, name: "workspaces", path: "~/projects/workspaces", threads: 7, run: 1, wait: 0, last: "dnes 09:14", pinned: true, archived: false },
+  { id: 3, name: "onyx-admin", path: "~/work/onyx/admin", threads: 3, run: 0, wait: 2, last: "včera", pinned: false, archived: false },
+  { id: 4, name: "stary-projekt", path: "~/old/stary-projekt", threads: 2, run: 0, wait: 0, last: "před 3 týdny", pinned: false, archived: false, missing: true },
+  { id: 5, name: "pokusy", path: "~/tmp/pokusy", threads: 5, run: 0, wait: 0, last: "před 2 měsíci", pinned: false, archived: true },
+];
+const sorted = () => [...projects].sort((a, b) => (a.archived - b.archived) || (b.pinned - a.pinned) || a.name.localeCompare(b.name));
+const NAV = [["general", "sliders", "Obecné"], ["appearance", "palette", "Vzhled"], ["projects", "folder", "Projekty"]];
+const TITLES = { general: "Obecné", appearance: "Vzhled", projects: "Projekty" };
+const PERMS = [["plan", "eye", "Plánování", "Agent čte a navrhuje, nic nemění."], ["ask", "lock", "Ptát se", "Každá změna a příkaz čekají na tvoje schválení."], ["edit", "pen", "Auto-edit", "Úpravy souborů bez ptaní, příkazy se ptají."], ["full", "alert", "Plný přístup", "Bez ptaní. Agent může cokoli, použij jen tam, kde si věříš."]];
+
+const row = (t, d, ctl) => `<div class="srow"><div class="txt"><div class="t">${t}</div>${d ? `<div class="d">${d}</div>` : ""}</div>${ctl}</div>`;
+const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-v="${v}" aria-pressed="${S[key] === v}">${l}</button>`).join("")}</div>`;
+const sel = (txt, lead = "") => `<button class="sel">${lead}${txt}${ic("chev-d", "i s")}</button>`;
+const stats = p => [
+  p.run ? `<span class="stat run"><i></i>${p.run} běží</span>` : "",
+  p.wait ? `<span class="stat wait"><i></i>${p.wait} čeká na tebe</span>` : "",
+  `<span class="stat">${p.threads} threadů</span>`,
+  `<span class="stat">${p.last}</span>`,
+].join("");
+const av = (p, lg) => `<span class="av ${lg ? "lg" : ""} ${p.pinned ? "pin" : ""}">${p.name[0]}</span>`;
+
+function general() {
+  return `<div class="sec"><h3>Výchozí AI pro nový thread</h3><div class="card">
+    ${row("Model", "Použije se, když v pickeru nic nezměníš", sel("Claude Opus 5.5", ic("spark", "i s")))}
+    ${row("Effort", "Hloubka uvažování. Vyšší = pomalejší a dražší.", seg("effort", [["Nízký", "Nízký"], ["Střední", "Střední"], ["Vysoký", "Vysoký"], ["Max", "Max"]]))}
+  </div></div>
+  <div class="sec"><h3>Výchozí oprávnění</h3><div class="card"><div class="perms">${PERMS.map(([k, i, t, d]) => `<button class="perm ${k === "full" ? "risk" : ""}" data-set="perm" data-v="${k}" aria-pressed="${S.perm === k}"><span class="pi">${ic(i)}</span><span><div class="pt">${t}</div><div class="pd">${d}</div></span></button>`).join("")}</div></div></div>
+  <div class="sec"><h3>Psaní</h3><div class="card">
+    ${row("Odeslání zprávy", "Druhá možnost vloží nový řádek", seg("send", [["enter", "Enter"], ["mod", "Ctrl + Enter"]]))}
+    <div class="srow col"><div class="txt"><div class="t">Vlastní instrukce</div><div class="d">Přidají se k systémovému promptu CLI. Platí pro všechny thready.</div></div><textarea class="ta" rows="4" placeholder="Např. odpovídej česky a stručně"></textarea></div>
+  </div><div class="foot">${ic("check", "i s")}Změny se ukládají hned.</div></div>`;
+}
+const mini = (k) => k === "sys"
+  ? `<div class="mini sys"><div class="half l2" style="background:#fcfcfc"><div class="mini l" style="border:0;position:absolute;inset:0"><div class="sb"><i></i><i></i><i></i></div><div class="mn"><i class="u"></i><i class="t" style="width:70%"></i><i class="c"></i></div></div></div><div class="half d2"><div class="mini d" style="border:0;position:absolute;inset:0"><div class="sb"><i></i><i></i><i></i></div><div class="mn"><i class="u"></i><i class="t" style="width:70%"></i><i class="c"></i></div></div></div></div>`
+  : `<div class="mini ${k}"><div class="sb"><i></i><i></i><i></i></div><div class="mn"><i class="u"></i><i class="t" style="width:70%"></i><i class="t" style="width:45%"></i><i class="c"></i></div></div>`;
+function appearance() {
+  const T = [["system", "Podle systému", "sys"], ["dark", "Tmavý", "d"], ["light", "Světlý", "l"]];
+  return `<div class="sec"><h3>Motiv</h3><div class="card"><div class="themes">${T.map(([v, l, m]) => `<button class="theme" data-set="mode" data-v="${v}" aria-pressed="${S.mode === v}">${mini(m)}<span class="lbl">${l}<span class="ck">${S.mode === v ? ic("check", "i s") : ""}</span></span></button>`).join("")}</div></div>
+  <div class="foot">Výchozí je tmavý. Světlý má stejné rozložení a barvy jen pro stavy.</div></div>`;
+}
+
+function listRow(p) {
+  return `<div class="prow ${p.archived ? "arch" : ""}" data-open="${p.id}">${av(p)}
+    <div class="main"><div class="nm">${p.name}</div><div class="pa">${p.path}</div></div>
+    ${p.missing ? `<span class="pill warn">Adresář nenalezen</span>` : ""}${p.archived ? `<span class="pill">Archivovaný</span>` : ""}
+    <span style="display:flex;gap:12px;align-items:center">${stats(p)}</span><span style="color:var(--icon-muted)">${ic("chev-r", "i s")}</span></div>`;
+}
+function projectsList() {
+  return `<div class="card plist">${sorted().map(listRow).join("")}</div>`;
+}
+function projectsCards() {
+  return `<div class="pgrid">${sorted().map(p => `<div class="pcard ${p.archived ? "arch" : ""}" data-open="${p.id}">
+    <div class="top">${av(p, true)}<div style="min-width:0;flex:1"><div class="nm">${p.name}</div><div class="pa">${p.path}</div></div>${p.missing ? `<span class="pill warn">nenalezen</span>` : p.archived ? `<span class="pill">Archiv</span>` : ""}</div>
+    <div class="stats">${stats(p)}</div></div>`).join("")}
+    <button class="pcard add" data-act="add">${ic("plus")}<span>Přidat projekt…</span></button></div>`;
+}
+function detailBody(p) {
+  return `<div class="sec"><h3>Projekt</h3><div class="card">
+    ${row("Název", "Ve výchozím stavu název adresáře", `<div class="row-actions"><input class="tx" id="pname" value="${p.name}" style="width:200px"><button class="btn" data-act="rename">Uložit</button></div>`)}
+    ${row("Adresář", p.missing ? "Adresář na disku už není. Čtení konverzací funguje, odesílání je zablokované." : "Pracovní adresář agenta, po založení se nemění", `<div class="row-actions"><span style="font-family:var(--font-mono);font-size:12px;color:var(--muted)">${p.path}</span>${p.missing ? `<button class="btn pri" data-act="find">Najít adresář…</button>` : ""}</div>`)}
+    ${row("Připnout", "Připnutý projekt je v pickerech nahoře", `<button class="toggle" role="switch" aria-checked="${p.pinned}" data-act="pin"></button>`)}
+    ${row(p.archived ? "Obnovit z archivu" : "Archivovat", "Zmizí z pickerů. Thready a soubory zůstanou.", `<button class="btn" data-act="archive">${p.archived ? "Obnovit" : "Archivovat"}</button>`)}
+  </div></div>
+  <div class="sec"><h3>Danger</h3><div class="card">
+    ${row("Odstranit projekt", `Smaže záznam projektu a ${p.threads} threadů. Soubory na disku se nedotknou.`, `<button class="btn danger" data-act="remove">Odstranit projekt</button>`)}
+  </div></div>`;
+}
+const hero = p => `<div class="hero">${av(p, true)}<div><h1>${p.name}</h1><div class="pa">${p.path}</div><div class="stats">${stats(p)}</div></div></div>`;
+function projectsSplit() {
+  const cur = projects.find(x => x.id === S.detail) || sorted()[0];
+  const groups = [["Připnuté", p => p.pinned && !p.archived], ["Projekty", p => !p.pinned && !p.archived], ["Archivované", p => p.archived]];
+  const l = groups.map(([t, f]) => { const items = sorted().filter(f); return items.length ? `<div class="gl">${t}</div>` + items.map(p => `<div class="li ${p.archived ? "arch" : ""}" data-open="${p.id}" ${p.id === cur.id ? 'aria-current="true"' : ""}>${av(p)}<div class="main"><div class="nm">${p.name}</div><div class="sub">${p.missing ? "Adresář nenalezen" : p.run ? p.run + " běží" : p.wait ? p.wait + " čeká na tebe" : p.last}</div></div></div>` ).join("") : ""; }).join("");
+  return `<div class="split"><div class="l">${l}<div style="padding:8px"><button class="btn" data-act="add" style="width:100%;justify-content:center">${ic("plus", "i s")}Přidat projekt…</button></div></div><div class="r">${hero(cur)}${(S.detail = cur.id, "")}${detailBody(cur)}</div></div>`;
+}
+function projectsPage() {
+  const p = S.detail && projects.find(x => x.id === S.detail);
+  const head = `<div class="pagehead"><h1>Projekty</h1><div class="pv">${[["split", "Dvě podokna"], ["list", "Seznam"], ["cards", "Karty"]].map(([v, l]) => `<button class="seg-b" data-pv="${v}" aria-pressed="${S.pv === v}">${l}</button>`).join("")}</div>${S.pv !== "cards" ? `<button class="btn pri" data-act="add" style="margin-left:10px">${ic("plus", "i s")}Přidat</button>` : ""}</div>`;
+  if (S.pv === "split") return projectsSplit();
+  if (p) return hero(p) + detailBody(p);
+  return head + `<p class="lead">Projekt je pojmenovaný odkaz na adresář. Thread v něm pracuje po celý život.</p>` + (S.pv === "cards" ? projectsCards() : projectsList());
+}
+
+function render() {
+  const split = S.page === "projects" && S.pv === "split";
+  $("nav").innerHTML = `<div class="search">${ic("search", "i s")}<input id="q" placeholder="Hledat…" value="${S.q}"><kbd>/</kbd></div><h2>Nastavení</h2>` + NAV.map(([k, i, l]) => `<button data-go="${k}" ${S.page === k ? 'aria-current="page"' : ""}>${ic(i)}<span>${l}</span></button>`).join("");
+  const p = S.detail && projects.find(x => x.id === S.detail);
+  $("crumb").innerHTML = S.page === "projects" && p && S.pv !== "split"
+    ? `<button class="up" data-go="projects">Projekty</button><span class="sep">/</span><span>${p.name}</span>`
+    : `<span>${TITLES[S.page]}</span>`;
+  const pg = $("page"); pg.parentElement.classList.toggle("splitmode", split);
+  pg.innerHTML = S.page === "general" ? general() : S.page === "appearance" ? appearance() : projectsPage();
+  html.dataset.theme = S.mode === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : S.mode;
+  document.querySelectorAll(".proto [data-theme]").forEach(b => b.setAttribute("aria-pressed", String(html.dataset.theme === b.dataset.theme)));
+  document.querySelectorAll(".proto [data-pv]").forEach(b => b.setAttribute("aria-pressed", String(S.pv === b.dataset.pv)));
+  applySearch();
+}
+function applySearch() {
+  const q = S.q.trim().toLowerCase(); if (!q) return;
+  let any = false;
+  document.querySelectorAll("#page .srow, #page .perm, #page .theme").forEach(r => { const hit = r.textContent.toLowerCase().includes(q); r.style.display = hit ? "" : "none"; any ||= hit; });
+  if (!any) $("page").insertAdjacentHTML("beforeend", `<div class="nosearch">Nic nenalezeno pro „${S.q}“.</div>`);
+}
+function ask(title, text, okLabel, onOk) {
+  $("confirmBox").innerHTML = `<h4>${title}</h4><p>${text}</p><div class="bar"><button class="btn" data-c="no">Zrušit</button><button class="btn danger fill" data-c="ok">${okLabel}</button></div>`;
+  $("confirm").classList.add("on");
+  $("confirmBox").onclick = e => { const c = e.target.closest("[data-c]")?.dataset.c; if (!c) return; $("confirm").classList.remove("on"); if (c === "ok") onOk(); };
+}
+document.addEventListener("input", e => { if (e.target.id === "q") { S.q = e.target.value; const v = e.target.value; render(); const n = $("q"); n.focus(); n.setSelectionRange(v.length, v.length); } });
+document.addEventListener("click", e => {
+  const t = e.target;
+  const go = t.closest("[data-go]")?.dataset.go;
+  if (go) { if (go === "detail") { S.page = "projects"; S.detail = 1; } else if (go === "danger") { S.page = "projects"; S.detail = 3; render(); const b = document.querySelector('[data-act="remove"]'); b && b.click(); return; } else { S.page = go; S.detail = null; } return render(); }
+  const th = t.closest("[data-theme]")?.dataset.theme; if (th) { S.mode = th; return render(); }
+  const pv = t.closest("[data-pv]")?.dataset.pv; if (pv) { S.pv = pv; S.detail = null; return render(); }
+  const set = t.closest("[data-set]"); if (set) { S[set.dataset.set] = set.dataset.v; return render(); }
+  const open = t.closest("[data-open]")?.dataset.open; if (open) { S.detail = +open; return render(); }
+  const act = t.closest("[data-act]")?.dataset.act; if (!act) return;
+  const p = projects.find(x => x.id === S.detail);
+  if (act === "add") { const n = projects.length + 1; projects.push({ id: n + 10, name: "novy-projekt-" + n, path: "~/projects/novy-projekt-" + n, threads: 0, run: 0, wait: 0, last: "právě teď", pinned: false, archived: false }); S.detail = n + 10; }
+  if (act === "rename" && p) p.name = $("pname").value.trim() || p.name;
+  if (act === "find" && p) p.missing = false;
+  if (act === "pin" && p) p.pinned = !p.pinned;
+  if (act === "archive" && p) { p.archived = !p.archived; if (p.archived) p.pinned = false; }
+  if (act === "remove" && p) return ask("Odstranit projekt „" + p.name + "“?", `Smaže záznam projektu a ${p.threads} threadů. Soubory na disku zůstanou. Tohle nejde vrátit.`, "Odstranit", () => { projects = projects.filter(x => x.id !== p.id); S.detail = null; render(); });
+  render();
+});
+addEventListener("keydown", e => { if (e.key === "Escape") $("confirm").classList.remove("on"); if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") { e.preventDefault(); $("q").focus(); } });
+render();
+</script>
+</body>
+</html>
