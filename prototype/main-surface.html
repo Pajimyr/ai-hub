@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="cs" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE – Hlavní plocha a composer (zahodit)</title>
+<!--
+  PROTOTYP (zahodit). Odpovídá na ticket „Hlavní plocha a composer“.
+  Tokeny z předchozích prototypů: měkké tmavé plátno, mono akcent, hranatější (4/6/8 px), hustý klidný styl.
+  Otevřené otázky jsou ve spodní liště: kde žije ovládání agenta, kde se schvaluje, jak sedí composer.
+  Stavy konverzace se přepínají tamtéž. V composeru zkus napsat „/“ nebo „#“.
+-->
+<style>
+:root { --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif; --font-mono: ui-monospace, "SF Mono", Menlo, monospace; --radius: 4px; --r-card: 6px; --r-panel: 8px; --fs: 14px; --fs-s: 12px; --fs-xs: 11px; --col: 46rem; }
+html[data-theme="light"] { color-scheme: light; --bg: #fcfcfc; --sidebar: #f5f5f6; --card: #fff; --raised: #f4f4f5; --fg: #27272a; --muted: #71717b; --icon-muted: #8e8e98; --soft: #52525b; --border: #e4e4e7; --input: #d4d4d8; --hover: rgba(0,0,0,.045); --selected: rgba(0,0,0,.07); --bubble: #ebebed; --code-bg: rgba(0,0,0,.05); --accent: #18181b; --on-accent: #fff; --amber: #b45309; --amber-bg: rgba(217,119,6,.09); --indigo: #4f46e5; --indigo-bg: rgba(79,70,229,.08); --red: #dc2626; --green: #059669; --pop: #fff; --glass: rgba(255,255,255,.82); --shadow: 0 10px 30px rgba(0,0,0,.12), 0 0 0 1px rgba(0,0,0,.05); }
+html[data-theme="dark"] { color-scheme: dark; --bg: #121214; --sidebar: #0e0e10; --card: #1a1a1d; --raised: #202024; --fg: #f5f5f5; --muted: #818181; --icon-muted: #6d6d6d; --soft: #a1a1a6; --border: rgba(255,255,255,.08); --input: rgba(255,255,255,.11); --hover: rgba(255,255,255,.05); --selected: rgba(255,255,255,.085); --bubble: #26262a; --code-bg: rgba(255,255,255,.08); --accent: #e4e4e7; --on-accent: #000; --amber: #fbbf24; --amber-bg: rgba(251,191,36,.10); --indigo: #a5b4fc; --indigo-bg: rgba(129,140,248,.12); --red: #fca5a5; --green: #6ee7b7; --pop: #1c1c20; --glass: rgba(26,26,29,.82); --shadow: 0 10px 30px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08); }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 var(--fs)/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+input, textarea { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.s { width: 14px; height: 14px; } svg.i.x { width: 12px; height: 12px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
+::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.icon-btn { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--radius); color: var(--muted); } .icon-btn:hover { background: var(--hover); color: var(--fg); }
+
+.app { display: grid; grid-template-columns: 14rem minmax(0, 1fr); height: 100dvh; }
+/* kulisa sidebaru */
+.sb { background: var(--sidebar); border-right: 1px solid var(--border); padding: 0 6px; color: var(--soft); overflow: hidden; }
+.sb .h { height: 40px; display: flex; align-items: center; padding: 0 6px; font-weight: 500; } .sb .g { font-size: var(--fs-s); color: var(--icon-muted); padding: 12px 8px 2px; }
+.sb .r { height: 28px; display: flex; align-items: center; padding: 0 8px; border-radius: var(--radius); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sb .r.cur { background: var(--selected); color: var(--fg); }
+@media (max-width: 860px) { .app { grid-template-columns: minmax(0, 1fr); } .sb { display: none; } }
+
+main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.top { height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid var(--border); }
+.crumb { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 500; }
+.crumb .pr { color: var(--muted); display: inline-flex; gap: 4px; align-items: center; font-weight: 400; } .crumb .sep { color: var(--icon-muted); }
+.crumb .ttl { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; margin: 0 -6px; border-radius: var(--radius); overflow: hidden; } .crumb .ttl:hover { background: var(--hover); } .crumb .ttl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .crumb .ttl svg { opacity: 0; } .crumb .ttl:hover svg { opacity: .7; }
+.top .grow { flex: 1; }
+.badge-state { font-size: var(--fs-xs); padding: 1px 6px; border-radius: 3px; font-weight: 500; }
+.bs-approval { color: var(--amber); background: var(--amber-bg); } .bs-input { color: var(--indigo); background: var(--indigo-bg); } .bs-work { color: var(--muted); background: var(--hover); }
+
+.tl { flex: 1; overflow-y: auto; padding: 20px 16px 24px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 1.2rem); mask-image: linear-gradient(to bottom, transparent 0, #000 1.2rem); }
+.lane { max-width: var(--col); margin: 0 auto; }
+.msg { margin-bottom: 14px; } .msg.user { display: flex; justify-content: flex-end; }
+.bubble { max-width: 80%; background: var(--bubble); padding: 8px 12px; border-radius: var(--r-card); white-space: pre-wrap; }
+.msg.asst { padding: 0 2px; } .msg.asst p { margin: 0 0 8px; } .msg.asst p:last-of-type { margin: 0; }
+code { font-family: var(--font-mono); font-size: .85em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+pre.block { margin: 8px 0; padding: 8px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-card); font: 400 12.5px/1.55 var(--font-mono); overflow-x: auto; }
+.meta { display: flex; gap: 12px; color: var(--muted); font-size: var(--fs-s); opacity: 0; transition: opacity .1s; margin-top: 2px; } .msg:hover .meta { opacity: 1; }
+/* nástroje */
+.group { margin: 2px 0 12px; }
+.gh { display: flex; align-items: center; gap: 6px; min-height: 24px; color: var(--soft); width: 100%; text-align: left; border-radius: var(--radius); padding: 0 2px; } .gh:hover { background: var(--hover); }
+.gh .t { flex: 1; } .gh .time { color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; } .gh svg.chev { width: 12px; height: 12px; transition: transform .1s; } .group.open svg.chev { transform: rotate(90deg); }
+.gb { display: none; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--border); } .group.open .gb { display: block; }
+.tool { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 2px; color: var(--soft); border-radius: var(--radius); } .tool:hover { background: var(--hover); }
+.tool svg { color: var(--icon-muted); } .tool .l { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tool .l b { font-weight: 500; color: var(--fg); } .tool .l span { font-family: var(--font-mono); font-size: .88em; }
+.tool .time { color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; } .tool.err .l, .tool.err svg { color: var(--red); }
+/* stav práce */
+.status { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--soft); border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.status .gh2 { width: 14px; height: 16px; animation: bob 1.6s ease-in-out infinite; } @keyframes bob { 50% { transform: translateY(-2px); } }
+.shimmer { background: linear-gradient(90deg, var(--soft) 40%, var(--fg) 50%, var(--soft) 60%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 2.2s linear infinite; } @keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.status .time { margin-left: auto; color: var(--muted); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+/* schválení */
+.appr { margin: 2px 0 12px; } .appr .cmd { display: flex; align-items: center; gap: 8px; min-height: 24px; color: var(--soft); }
+.appr code { display: block; padding: 6px 10px; margin: 2px 0 6px 24px; font-size: 12px; max-height: 8rem; overflow: auto; }
+.appr .act { display: flex; align-items: center; gap: 8px; margin-left: 24px; font-size: var(--fs-s); }
+.waiting { display: inline-flex; align-items: center; gap: 5px; color: var(--amber); font-weight: 500; }
+.btn { height: 24px; padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--input); font-size: var(--fs-s); display: inline-flex; align-items: center; gap: 6px; } .btn:hover { background: var(--hover); }
+.btn.pri { background: var(--accent); color: var(--on-accent); border-color: transparent; font-weight: 500; } .btn.pri:hover { filter: brightness(1.1); }
+.lnk { color: var(--muted); font-size: var(--fs-s); } .lnk:hover { color: var(--fg); }
+/* bannery nad composerem */
+.dock { max-width: var(--col); margin: 0 auto; width: 100%; padding: 0 16px; }
+.banner { background: var(--card); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--r-card) var(--r-card) 0 0; margin: 0 8px; padding: 10px 12px; }
+.banner.amber { border-color: color-mix(in srgb, var(--amber) 35%, var(--border)); background: color-mix(in srgb, var(--amber) 7%, var(--card)); }
+.banner.indigo { border-color: color-mix(in srgb, var(--indigo) 35%, var(--border)); background: color-mix(in srgb, var(--indigo) 7%, var(--card)); }
+.banner .q { font-weight: 500; margin-bottom: 6px; } .banner .qn { color: var(--muted); font-size: var(--fs-s); float: right; font-weight: 400; }
+.opt { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; padding: 5px 6px; border-radius: var(--radius); } .opt:hover { background: var(--hover); }
+.opt .rd { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--input); margin-top: 3px; flex: none; display: grid; place-items: center; } .opt[aria-pressed="true"] .rd { border-color: var(--accent); } .opt[aria-pressed="true"] .rd::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.opt .ot { font-weight: 500; } .opt .od { color: var(--muted); font-size: var(--fs-s); }
+/* composer */
+.cwrap { position: relative; flex: none; padding: 0 16px 14px; }
+[data-comp="float"] .cwrap { position: absolute; left: 0; right: 0; bottom: 0; padding-top: 28px; pointer-events: none; background: linear-gradient(to top, var(--bg) 45%, transparent); }
+[data-comp="float"] .cwrap > * { pointer-events: auto; }
+.composer textarea:disabled { cursor: not-allowed; }
+[data-comp="docked"] .cwrap { border-top: 1px solid var(--border); padding-top: 12px; background: var(--bg); }
+.composer { max-width: var(--col); margin: 0 auto; border: 1px solid var(--border); border-radius: var(--r-panel); padding: 8px 10px 6px; background: var(--card); position: relative; }
+[data-comp="float"] .composer { background: var(--glass); backdrop-filter: blur(14px) saturate(1.3); box-shadow: var(--shadow); }
+.composer:focus-within { border-color: var(--input); }
+.composer textarea { width: 100%; border: 0; outline: 0; background: transparent; resize: none; min-height: 40px; max-height: 12rem; display: block; }
+.composer textarea::placeholder { color: var(--muted); } .composer.locked textarea { opacity: .6; }
+.atts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.att { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--fs-s); color: var(--soft); background: var(--raised); } .att .x { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 3px; color: var(--muted); } .att .x:hover { background: var(--hover); color: var(--fg); }
+.att.img::before { content: ""; width: 14px; height: 14px; border-radius: 2px; background: linear-gradient(135deg, #2f8cff, #7c3aed); }
+.cf { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 6px; border-radius: var(--radius); color: var(--muted); font-size: var(--fs-s); } .chip:hover, .chip[aria-expanded="true"] { background: var(--hover); color: var(--fg); }
+.chip.warn { color: var(--red); } .cf .grow { flex: 1; }
+.send { width: 26px; height: 26px; border-radius: var(--radius); background: var(--accent); color: var(--on-accent); display: grid; place-items: center; } .send.off { background: var(--hover); color: var(--muted); }
+.hero { flex: 1; display: grid; place-content: center; text-align: center; padding-bottom: 8vh; } .hero h1 { margin: 0 0 4px; font-size: 24px; font-weight: 400; letter-spacing: -.01em; } .hero p { color: var(--muted); margin: 0; }
+.pr-pick { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; height: 26px; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius); color: var(--soft); font-size: var(--fs-s); } .pr-pick:hover { background: var(--hover); color: var(--fg); }
+/* popovery */
+.pop { position: fixed; z-index: 100; background: var(--pop); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 4px; font-size: var(--fs-s); }
+.pop .mi { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 3px 8px; border-radius: var(--radius); text-align: left; } .pop .mi:hover, .pop .mi.act { background: var(--hover); }
+.pop .mi .d { color: var(--muted); } .pop .mi .kb { margin-left: auto; color: var(--muted); font-family: var(--font-mono); font-size: 11px; } .pop hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; } .pop .ph { padding: 4px 8px 2px; color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .02em; }
+.pop .mi[aria-pressed="true"] { font-weight: 600; } .pop .mi.risk { color: var(--red); }
+.mm { display: grid; grid-template-columns: 8.5rem 14rem; min-width: 22.5rem; } .mm .col + .col { border-left: 1px solid var(--border); padding-left: 4px; margin-left: 4px; }
+.seg { display: flex; gap: 2px; padding: 4px 4px 2px; } .seg button { flex: 1; height: 22px; border-radius: var(--radius); color: var(--muted); border: 1px solid var(--input); } .seg button[aria-pressed="true"] { background: var(--selected); color: var(--fg); font-weight: 600; }
+.toast { position: fixed; left: 50%; bottom: 66px; transform: translateX(-50%); z-index: 90; padding: 8px 14px; background: var(--pop); border-radius: var(--r-card); box-shadow: var(--shadow); font-size: var(--fs-s); }
+/* lišta */
+.proto { position: fixed; left: 8px; bottom: 8px; z-index: 120; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 8px; background: #18181b; color: #fafafa; box-shadow: 0 6px 24px rgba(0,0,0,.35); font: 500 12px/1 var(--font-sans); width: 13.4rem; }
+.proto .row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; } .proto .lab { width: 100%; opacity: .5; padding-left: 4px; font-size: 11px; }
+.proto button { padding: 4px 7px; border-radius: 5px; color: #d4d4d8; white-space: nowrap; } .proto button:hover { background: rgba(255,255,255,.1); } .proto button[aria-pressed="true"] { background: #fafafa; color: #18181b; }
+.proto .tg { align-self: flex-end; opacity: .6; padding: 2px 6px; } .proto.min .row { display: none; }
+@media (prefers-reduced-motion: reduce) { .status .gh2, .shimmer { animation: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-chev-d" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7M12 19V5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect width="12" height="12" x="6" y="6" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="ghost" viewBox="40 20 320 410"><path d="M50 180 A150 150 0 0 1 350 180 V410 Q350 420 340 420 H234 Q224 420 224 410 V350 Q224 340 214 340 H186 Q176 340 176 350 V410 Q176 420 166 420 H60 Q50 420 50 410 Z" fill="#2F8CFF"/><circle cx="140" cy="185" r="38" fill="#fff"/><circle cx="260" cy="185" r="38" fill="#fff"/><circle cx="150" cy="190" r="16" fill="#0b1b3a"/><circle cx="270" cy="190" r="16" fill="#0b1b3a"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <aside class="sb"><div class="h">AI Hub</div><div class="g">Připnuté</div><div class="r">Refaktor autentizace</div><div class="g">Aktivní</div><div class="r cur">Oprava paginace Quick Create</div><div class="r">Návrh redesignu sidebaru</div><div class="r">Migrace na Effect v chatu</div><div class="r">Jak nastavit nginx proxy</div></aside>
+  <main id="main"></main>
+</div>
+
+<nav class="proto" id="proto" aria-label="Přepínače prototypu">
+  <div class="row"><span class="lab">Stav</span><button data-k="st" data-v="approval">Schválení</button><button data-k="st" data-v="question">Otázka</button><button data-k="st" data-v="working">Pracuje</button><button data-k="st" data-v="done">Hotovo</button><button data-k="st" data-v="new">Nový</button><button data-k="st" data-v="missing">Bez adresáře</button></div>
+  <div class="row"><span class="lab">Ovládání</span><button data-k="ctl" data-v="composer">V composeru</button><button data-k="ctl" data-v="topbar">V topbaru</button></div>
+  <div class="row"><span class="lab">Schválení</span><button data-k="appr" data-v="inline">V timeline</button><button data-k="appr" data-v="panel">Panel nad composerem</button></div>
+  <div class="row"><span class="lab">Composer</span><button data-k="comp" data-v="float">Plovoucí</button><button data-k="comp" data-v="docked">Přilepený</button></div>
+  <div class="row"><span class="lab">Režim</span><button data-k="th" data-v="dark">Tmavý</button><button data-k="th" data-v="light">Světlý</button></div>
+  <button class="tg" id="tg">skrýt lištu</button>
+</nav>
+
+<script>
+const ic = (n, c = "i") => `<svg class="${c}"><use href="#i-${n}"/></svg>`;
+const $ = id => document.getElementById(id);
+const q0 = new URLSearchParams(location.search);
+const S = { st: q0.get("st") || "approval", ctl: q0.get("ctl") || "composer", appr: q0.get("appr") || "inline", comp: q0.get("comp") || "float", th: "dark",
+  model: "Claude Opus 5.5", effort: "Vysoký", perm: "ask", opt: 1, atts: [{ n: "styles.css", k: "4 kB" }, { n: "screenshot.png", k: "212 kB", img: true }], text: "", gOpen: true, hmenu: false };
+const PERMS = { plan: ["eye", "Plánování", "Agent čte a navrhuje, nic nemění."], ask: ["lock", "Ptát se", "Každá změna a příkaz čekají na schválení."], edit: ["pen", "Auto-edit", "Úpravy souborů bez ptaní, příkazy se ptají."], full: ["alert", "Plný přístup", "Bez ptaní. Jen tam, kde si věříš."] };
+const MODELS = { Claude: ["Claude Opus 5.5", "Claude Sonnet 5.5", "Claude Haiku 5.5"], Codex: ["GPT-5.5 Codex", "GPT-5.5 mini"] };
+const EFFORTS = ["Nízký", "Střední", "Vysoký", "Max"];
+const CMDS = [["/compact", "Zhustit konverzaci"], ["/review", "Zkontrolovat změny"], ["/init", "Vytvořit CLAUDE.md"], ["/wayfinder", "Skill: mapa rozhodnutí"], ["/tdd", "Skill: test-first vývoj"], ["/diagnosing-bugs", "Skill: diagnostika chyb"]];
+const ISSUES = [["#10", "Redesign ai-hub"], ["#12", "Bez složek: kde pracuje agent?"], ["#13", "Stavy a přechody threadu"], ["#17", "Nastavení a Projekty"]];
+
+const approvalCmd = "npm run build && npm run typecheck -- --pretty false";
+function tools(open) {
+  return `<div class="group ${open ? "open" : ""}"><button class="gh" data-act="grp">${ic("chev-r", "chev")}<span class="t">Prošel 5 souborů a spustil 1 příkaz</span><span class="time">14 s</span></button><div class="gb">
+    <div class="tool">${ic("eye")}<span class="l"><b>Přečetl</b> <span>QuickItemService.php</span></span><span class="time">0,2 s</span></div>
+    <div class="tool">${ic("eye")}<span class="l"><b>Přečetl</b> <span>QuickCreateIndexTableStore.ts</span></span><span class="time">0,1 s</span></div>
+    <div class="tool">${ic("search")}<span class="l"><b>Hledal</b> <span>"lazy" v resources/js/Admin</span></span><span class="time">0,4 s</span></div>
+    <div class="tool">${ic("edit")}<span class="l"><b>Upravil</b> <span>QuickCreateIndexTable.vue</span></span><span class="time">0,1 s</span></div>
+    <div class="tool err">${ic("term")}<span class="l"><b>Spustil</b> <span>npm run typecheck</span> – selhalo, 2 chyby</span><span class="time">11 s</span></div></div></div>`;
+}
+const conv = () => `<div class="msg user"><div class="bubble">Paginace v Quick Create Managementu nefunguje, page se neaktualizuje v URL. Mrkni na to a oprav to.</div></div>
+  ${tools(S.gOpen)}
+  <div class="msg asst"><p>Příčina je v tom, že <code>DataTable</code> posílá <code>@lazy</code> s hodnotami <code>first</code> a <code>rows</code>, ale store je bral jako číslo stránky. Opravil jsem převod:</p>
+  <pre class="block">const page = Math.floor(event.first / event.rows) + 1
+router.replace({ query: { ...route.query, page } })</pre>
+  <p>Typecheck ještě hlásí dvě chyby v testech.${S.st === "done" ? " Opravil jsem je a build i typecheck projdou bez chyb. Paginace teď aktualizuje <code>page</code> v URL při každém kliknutí." : ""}</p>
+  <div class="meta"><span>Zkopírovat</span><span>Rozvětvit</span><span>14:02</span></div></div>`;
+const apprInline = () => `<div class="appr"><div class="cmd">${ic("term")}<span>Chce spustit příkaz</span></div><code>${approvalCmd}</code><div class="act"><span class="waiting">${ic("shield", "i s")}Čeká na schválení</span><span style="color:var(--icon-muted)">·</span><button class="btn">Zamítnout</button><button class="btn pri">Povolit</button><button class="lnk">Další…</button></div></div>`;
+const apprPanel = () => `<div class="banner amber"><div class="q">Chce spustit příkaz</div><code style="display:block;margin-bottom:8px;font-size:12px">${approvalCmd}</code><div style="display:flex;gap:8px;align-items:center"><button class="btn">Zamítnout</button><button class="btn pri">Povolit</button><button class="lnk">Povolit pro tento chat</button></div></div>`;
+const OPTS = [["Opravit i testy", "Upraví dva testy a znovu spustí typecheck."], ["Nechat testy být", "Dokončí jen paginaci, testy opravíš sám."], ["Nejdřív ukázat diff", "Zobrazí změny a počká na tvůj pokyn."]];
+const questionBanner = () => `<div class="banner indigo"><div class="q">Co s chybami v testech?<span class="qn">1 z 1</span></div>${OPTS.map(([t, d], i) => `<button class="opt" data-opt="${i}" aria-pressed="${S.opt === i}"><span class="rd"></span><span><div class="ot">${t}</div><div class="od">${d}</div></span></button>`).join("")}<div style="margin-top:6px;display:flex;gap:8px;align-items:center"><button class="btn pri">Odeslat odpověď</button><button class="lnk">Neodpovídat</button><span style="color:var(--muted);font-size:var(--fs-s);margin-left:auto">Nebo napiš vlastní odpověď níže</span></div></div>`;
+const statusRow = () => `<div class="status"><svg class="gh2" width="14" height="16"><use href="#ghost"/></svg><span class="shimmer">Pracuje…</span><span class="time">12 s</span></div>`;
+
+function chips() {
+  const m = `<button class="chip" data-pop="model">${ic("spark", "i s")}${S.model}${ic("chev-d", "i x")}</button>`;
+  const e = `<button class="chip" data-pop="effort">${S.effort}${ic("chev-d", "i x")}</button>`;
+  const p = `<button class="chip ${S.perm === "full" ? "warn" : ""}" data-pop="perm">${ic(PERMS[S.perm][0], "i s")}${PERMS[S.perm][1]}${ic("chev-d", "i x")}</button>`;
+  return m + e + p;
+}
+function composer() {
+  const locked = S.st === "question" || S.st === "missing", working = S.st === "working";
+  const ph = S.st === "approval" ? "Napiš zprávu pro zamítnutí a přesměrování agenta…" : S.st === "missing" ? "Odesílání je zablokované, dokud nenajdeš adresář projektu…" : locked ? "Vyber možnost výše, nebo napiš vlastní odpověď…" : S.st === "new" ? "Zadej úkol. / příkazy, # issues, přilož soubory." : "Napiš zprávu…  (/ příkazy, # issues)";
+  const atts = S.atts.length && S.st !== "new" ? `<div class="atts">${S.atts.map((a, i) => `<span class="att ${a.img ? "img" : ""}">${a.n}<span style="color:var(--muted)">${a.k}</span><button class="x" data-rm="${i}" title="Odebrat">${ic("x", "i x")}</button></span>`).join("")}</div>` : "";
+  return `<div class="composer ${locked ? "locked" : ""}" id="composer">${atts}<textarea id="ta" rows="2" ${S.st === "missing" ? "disabled" : ""} placeholder="${ph}">${S.text}</textarea>
+    <div class="cf">${S.ctl === "composer" ? chips() : ""}<span class="grow"></span><button class="icon-btn" data-act="attach" title="Příloha">${ic("clip")}</button>${working ? `<button class="send" title="Zastavit">${ic("stop")}</button>` : `<button class="send ${S.text.trim() || S.st === "question" ? "" : "off"}" title="Odeslat">${ic("up")}</button>`}</div></div>`;
+}
+function topbar() {
+  const badge = { approval: `<span class="badge-state bs-approval">Čeká na schválení</span>`, question: `<span class="badge-state bs-input">Otázka agenta</span>`, missing: `<span class="badge-state bs-approval">Adresář nenalezen</span>`, working: `<span class="badge-state bs-work">Pracuje</span>` }[S.st] || "";
+  const proj = S.st === "new" ? "" : `<span class="pr">${ic("folder", "i s")}${S.st === "missing" ? "stary-projekt" : "ai-hub"}</span><span class="sep">/</span>`;
+  const ttl = S.st === "new" ? `<span class="ttl"><span style="color:var(--muted)">Nový thread</span></span>` : `<button class="ttl" data-act="hmenu"><span>Oprava paginace Quick Create</span>${ic("chev-d", "i x")}</button>`;
+  return `<header class="top"><button class="icon-btn" title="Sidebar (Ctrl+B)">${ic("panel")}</button><div class="crumb">${proj}${ttl}</div>${badge}<span class="grow"></span>${S.ctl === "topbar" ? chips() : ""}</header>`;
+}
+function render() {
+  const b = document.body; b.dataset.ctl = S.ctl; b.dataset.appr = S.appr; b.dataset.comp = S.comp; document.documentElement.dataset.theme = S.th;
+  const inlineAppr = S.st === "approval" && S.appr === "inline", panelAppr = S.st === "approval" && S.appr === "panel";
+  const body = S.st === "new"
+    ? `<div class="hero"><div><h1>Na čem budeme pracovat?</h1><p>Zadej úkol, nebo vyber projekt.</p><button class="pr-pick" data-act="projpick">${ic("folder", "i s")}ai-hub${ic("chev-d", "i x")}</button></div></div>`
+    : `<div class="tl" id="tl"><div class="lane">${conv()}${inlineAppr ? apprInline() : ""}${S.st === "working" ? statusRow() : ""}</div></div>`;
+  const missingBanner = `<div class="banner amber"><div class="q">Adresář projektu nenalezen</div><div style="color:var(--soft);margin-bottom:8px"><code>~/old/stary-projekt</code> na disku už není. Konverzaci si můžeš číst, ale agent v ní nemůže pracovat.</div><div style="display:flex;gap:8px;align-items:center"><button class="btn pri">Najít adresář…</button><span style="color:var(--muted);font-size:var(--fs-s)">Nová cesta platí pro všechny thready projektu.</span></div></div>`;
+  const banner = panelAppr ? apprPanel() : S.st === "question" ? questionBanner() : S.st === "missing" ? missingBanner : "";
+  $("main").innerHTML = topbar() + body + `<div class="cwrap"><div class="dock">${banner}</div>${composer()}</div>`;
+  document.querySelectorAll(".proto [data-k]").forEach(x => x.setAttribute("aria-pressed", String(S[x.dataset.k] === x.dataset.v)));
+  fit(); const ta = $("ta"); if (ta && S.keep) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); S.keep = false; }
+}
+
+function fit() {
+  const tl = $("tl"), cw = document.querySelector(".cwrap"); if (!tl || !cw) return;
+  tl.style.paddingBottom = S.comp === "float" ? (cw.offsetHeight + 16) + "px" : "";
+  tl.scrollTop = tl.scrollHeight;
+}
+addEventListener("resize", () => { closePop(); fit(); });
+new ResizeObserver(() => fit()).observe(document.body);
+
+// ----- popovery -----
+function closePop() { document.querySelectorAll(".pop").forEach(p => p.remove()); document.querySelectorAll("[aria-expanded]").forEach(x => x.removeAttribute("aria-expanded")); }
+function pop(anchor, html, up = true, w) {
+  closePop(); anchor.setAttribute("aria-expanded", "true"); const el = document.createElement("div"); el.className = "pop"; el.innerHTML = html; document.body.append(el);
+  const a = anchor.getBoundingClientRect(), r = el.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + "px"; el.style.top = (up ? Math.max(8, a.top - r.height - 6) : a.bottom + 6) + "px"; if (w) el.style.width = w + "px"; return el;
+}
+function modelPop(a) {
+  let prov = Object.keys(MODELS).find(k => MODELS[k].includes(S.model));
+  const draw = () => `<div class="mm"><div class="col"><div class="ph">Poskytovatel</div>${Object.keys(MODELS).map(k => `<button class="mi" data-prov="${k}" aria-pressed="${k === prov}">${k}</button>`).join("")}</div><div class="col"><div class="ph">Model</div>${MODELS[prov].map(m => `<button class="mi" data-m="${m}" aria-pressed="${m === S.model}">${m}</button>`).join("")}<div class="ph">Effort</div><div class="seg">${EFFORTS.map(x => `<button data-e="${x}" aria-pressed="${x === S.effort}">${x}</button>`).join("")}</div></div></div>`;
+  const el = pop(a, draw(), S.ctl === "composer");
+  el.onclick = e => { const p = e.target.closest("[data-prov]"); if (p) { prov = p.dataset.prov; el.innerHTML = draw(); return; } const m = e.target.closest("[data-m]"); if (m) { S.model = m.dataset.m; closePop(); render(); return; } const f = e.target.closest("[data-e]"); if (f) { S.effort = f.dataset.e; closePop(); render(); } };
+}
+function permPop(a) {
+  const el = pop(a, `<div class="ph">Oprávnění</div>` + Object.entries(PERMS).map(([k, [i, t, d]]) => `<button class="mi ${k === "full" ? "risk" : ""}" data-p="${k}" aria-pressed="${k === S.perm}">${ic(i, "i s")}<span><div>${t}</div><div class="d">${d}</div></span></button>`).join(""), S.ctl === "composer");
+  el.onclick = e => { const p = e.target.closest("[data-p]"); if (p) { S.perm = p.dataset.p; closePop(); render(); } };
+}
+function effortPop(a) { const el = pop(a, `<div class="ph">Effort</div>` + EFFORTS.map(x => `<button class="mi" data-e="${x}" aria-pressed="${x === S.effort}">${x}</button>`).join(""), S.ctl === "composer"); el.onclick = e => { const f = e.target.closest("[data-e]"); if (f) { S.effort = f.dataset.e; closePop(); render(); } }; }
+function hmenu(a) {
+  const el = pop(a, `<button class="mi">${ic("pin", "i s")}Připnout</button><button class="mi">${ic("clock", "i s")}Snooze…</button><button class="mi">${ic("check", "i s")}Settle thread<span class="kb">Ctrl ⇧ S</span></button><hr><button class="mi">${ic("edit", "i s")}Přejmenovat</button><button class="mi">Zkopírovat odkaz</button><hr><div class="mi" style="color:var(--muted);cursor:default">Σ ↑ 12,4k · ↓ 3,1k tokenů</div>`, false);
+}
+function projPick(a) { pop(a, `<div class="ph">Projekt</div><button class="mi" aria-pressed="true">${ic("folder", "i s")}ai-hub</button><button class="mi">${ic("folder", "i s")}workspaces</button><button class="mi">${ic("folder", "i s")}onyx-admin</button><hr><button class="mi">Bez projektu<span class="kb">Ctrl Alt N</span></button><button class="mi">+ Přidat projekt…</button>`, false); }
+function suggest() {
+  const t = $("ta"), v = t.value; document.querySelectorAll(".pop.sg").forEach(p => p.remove());
+  let items = null, tok = "";
+  const m = v.match(/(^|\s)([\/#][^\s]*)$/); if (!m) return; tok = m[2];
+  items = (tok[0] === "/" ? CMDS : ISSUES).filter(([k, d]) => (k + d).toLowerCase().includes(tok.toLowerCase()));
+  if (!items.length) return;
+  const el = pop(t, items.map(([k, d], i) => `<button class="mi ${i === 0 ? "act" : ""}" data-ins="${k}"><b style="font-family:var(--font-mono);font-weight:500">${k}</b><span class="d">${d}</span></button>`).join(""), S.comp === "float" || true); el.classList.add("sg"); el.style.width = Math.min(t.getBoundingClientRect().width, 420) + "px";
+  el.onmousedown = e => e.preventDefault();
+  el.onclick = e => { const b = e.target.closest("[data-ins]"); if (!b) return; S.text = v.slice(0, v.length - tok.length) + b.dataset.ins + " "; S.keep = true; closePop(); render(); };
+}
+
+document.addEventListener("click", e => {
+  const t = e.target;
+  const k = t.closest(".proto [data-k]"); if (k) { S[k.dataset.k] = k.dataset.v; if (k.dataset.k === "st") S.text = ""; closePop(); return render(); }
+  if (t.closest("#tg")) { $("proto").classList.toggle("min"); $("tg").textContent = $("proto").classList.contains("min") ? "ukázat lištu" : "skrýt lištu"; return; }
+  const pp = t.closest("[data-pop]"); if (pp) { const a = pp; ({ model: modelPop, effort: effortPop, perm: permPop })[pp.dataset.pop](a); return; }
+  const act = t.closest("[data-act]")?.dataset.act;
+  if (act === "grp") { S.gOpen = !S.gOpen; return render(); }
+  if (act === "hmenu") return hmenu(t.closest("[data-act]"));
+  if (act === "projpick") return projPick(t.closest("[data-act]"));
+  if (act === "attach") { S.atts.push({ n: "notes-" + (S.atts.length + 1) + ".md", k: "2 kB" }); return render(); }
+  const rm = t.closest("[data-rm]"); if (rm) { S.atts.splice(+rm.dataset.rm, 1); return render(); }
+  const o = t.closest("[data-opt]"); if (o) { S.opt = +o.dataset.opt; return render(); }
+  if (!t.closest(".pop")) closePop();
+});
+document.addEventListener("input", e => { if (e.target.id === "ta") { S.text = e.target.value; const s = document.querySelector(".send"); if (s) s.classList.toggle("off", !S.text.trim() && S.st !== "question"); suggest(); } });
+addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
+render();
+</script>
+</body>
+</html>
