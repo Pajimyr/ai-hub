@@ -1,3 +1,4 @@
+import { WorkspaceWorkerAssignments } from "./Assignments.tsx"
 import { useState } from "react"
 import type { PermissionMode } from "../../shared/schema.ts"
 import type { Workspace } from "../../shared/workspaces.ts"
@@ -29,6 +30,7 @@ export function WorkspaceGeneral() {
             <code>{workspace.id}</code>
           </dd>
         </dl>
+        <WorkspaceWorkerAssignments />
         {manager && (
           <form
             onSubmit={(event) => {

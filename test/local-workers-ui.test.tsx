@@ -146,7 +146,7 @@ it("stops and starts a local worker from its header and reports unsaved edits", 
     await click(/^Local/)
     await click("Zastavit")
     await click("Zastavit worker")
-    expect(requests).toEqual([{ op: "local-worker", enabled: false, providers: ["codex"], roots: ["/home/user"], capacity: 2 }])
+    expect(requests).toEqual([{ op: "local-worker", workerId: "worker", enabled: false, providers: ["codex"], roots: ["/home/user"], capacity: 2 }])
     // Editing marks the page dirty so the settings dialog can protect it; discarding clears it again.
     expect(dirty).toHaveBeenLastCalledWith(false)
     await setValue(host.querySelector<HTMLInputElement>('[aria-label="Kapacita"]')!, "4")
@@ -158,7 +158,7 @@ it("stops and starts a local worker from its header and reports unsaved edits", 
     await click("Přidat adresář")
     await setValue(host.querySelector<HTMLInputElement>('[aria-label="Povolený adresář 2"]')!, "/srv/work")
     await act(async () => button("Uložit worker").click())
-    expect(requests[1]).toEqual({ op: "local-worker", enabled: true, providers: ["codex"], roots: ["/home/user", "/srv/work"], capacity: 2 })
+    expect(requests[1]).toEqual({ op: "local-worker", workerId: "worker", enabled: true, providers: ["codex"], roots: ["/home/user", "/srv/work"], capacity: 2 })
   } finally { Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); await close() }
 })
 
@@ -206,4 +206,20 @@ it("protects unsaved provider edits when returning to its worker", async () => {
     await click("Zrušit")
     expect(host.querySelector<HTMLInputElement>('input[placeholder="codex"]')!.value).toBe("/custom/codex")
   } finally { Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); await close() }
+})
+
+it("assigns an existing worker from another workspace instead of creating a duplicate", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const requests: Record<string, unknown>[] = []
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body)))
+    return new Response(JSON.stringify({ ok: true }))
+  }))
+  const { host, click, close } = await mount(baseView([localWorker({ workspaces: ["another"], approved: ["another"] })]))
+  try {
+    await click("+ Přiřadit existující worker")
+    expect(host.textContent).toContain("Workspace nemá přiřazený worker")
+    await click("Přiřadit k workspace")
+    expect(requests).toEqual([{ op: "assign-worker", workerId: "worker" }])
+  } finally { await close() }
 })

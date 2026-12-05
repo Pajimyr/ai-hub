@@ -80,7 +80,7 @@ export class Broker {
       throw new Error("Kapacita musí být 1 až 64")
     Object.assign(worker, {
       capacity: input.capacity,
-      workspaces: input.workspaces,
+      workspaces: [...new Set([...input.workspaces, ...(worker.configuredWorkspaces ?? [])])],
       roots: input.roots,
       workspaceRoots: input.workspaceRoots,
       ...(input.providerHealth ? { providerHealth: input.providerHealth } : {}),
@@ -141,6 +141,7 @@ export class Broker {
     this.disk.save()
     return {
       jobs,
+      workspaces: worker.workspaces,
       providerSettings: worker.providerSettings,
       cancel,
       decisions: this.disk.value.jobs
@@ -219,8 +220,12 @@ export class Broker {
       commands: async () => [],
       execute: async (providerId, request) => {
         const ctx = context(request.threadId ?? "")
+        const approved = this.disk.value.workers.filter(worker => worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId))
+        if (!approved.length) throw new Error("Workspace nemá přiřazený worker. Otevřete Nastavení → Workery.")
         const prior = previous(ctx.threadId)
+        if (request.resume && !prior && approved.length > 1 && !ctx.workerId) throw new Error("Nativní session nemá jednoznačný worker. Vyberte původní worker nebo začněte novou konverzaci.")
         const requestedWorker = ctx.workerId ?? (prior?.status !== "abandoned" ? prior?.workerId : undefined)
+        if (requestedWorker && !approved.some(worker => worker.id === requestedWorker)) throw new Error("Zvolený nebo původní worker není přiřazený k tomuto workspace. Vyberte přiřazený worker pro nový běh.")
         if (
           ctx.workerId &&
           prior?.workerId &&

@@ -17,7 +17,8 @@ const token = process.env.AI_HUB_WORKER_TOKEN
 if (!token) throw new Error("Nastavte AI_HUB_WORKER_TOKEN a AI_HUB_URL")
 const dir = process.env.AI_HUB_WORKER_DATA ?? join(homedir(), ".local", "share", "ai-hub-worker")
 const roots = (process.env.AI_HUB_WORKER_ROOTS ?? homedir()).split(":").map((p) => resolve(p))
-const workspaces = (process.env.AI_HUB_WORKSPACES ?? "").split(",").filter(Boolean)
+const advertisedWorkspaces = (process.env.AI_HUB_WORKSPACES ?? "").split(",").filter(Boolean)
+let workspaces = advertisedWorkspaces
 const workspaceRoots = Object.fromEntries(
   Object.entries(JSON.parse(process.env.AI_HUB_WORKSPACE_ROOTS ?? "{}") as Record<string, string[]>).map(
     ([id, paths]) => [id, paths.map((path) => resolve(path))]
@@ -132,19 +133,21 @@ while (true) {
     }
     const result = await post<{
       jobs: Job[]
+      workspaces?: string[]
       providerSettings?: typeof providerSettings
       cancel: string[]
       decisions: { jobId: string; id: string; decision: Decision }[]
     }>("/api/worker/poll", {
       capacity,
       os: process.platform,
-      workspaces,
+      workspaces: advertisedWorkspaces,
       roots,
       workspaceRoots,
       providerHealth,
       providers: providers.infos.map(info => ({ ...configuredProviderInfo(info, providerSettings[info.id]), available: providerHealth[info.id]?.available ?? info.available })),
       active: [...active.keys()]
     })
+    workspaces = result.workspaces ?? advertisedWorkspaces
     const nextSettings = result.providerSettings ?? {}
     if (JSON.stringify(nextSettings) !== JSON.stringify(providerSettings) || Date.now() - healthAt > 60_000) {
       providerHealth = Object.fromEntries(await Promise.all(Object.entries(nextSettings).map(async ([id, settings]) => [id, await checkProvider(Schema.decodeUnknownSync(HarnessId)(id), settings)])))

@@ -8,7 +8,7 @@ Přepínač v horní liště nabízí dostupné workspaces a odkaz do nastavení
 
 Záložka Workspace dělí správu na Přehled, Členové, Nástroje, Workery, Automatizace a Historii. Nový workspace lze založit i z nabídky přepínače.
 
-Lokální workspace má jediného vlastníka a používá spravovaný lokální worker v procesu aplikace. Existující lokální workspaces jej dostanou automaticky, aby mohly pokračovat v práci. V Nastavení → Workery lze worker zapnout nebo vypnout a nastavit jeho providery, povolené adresáře a kapacitu. Zavření Electronu ukončí server i lokální worker. Serverový workspace může používat lokální worker na zařízení serveru i samostatné vzdálené workery a pokračuje bez otevřeného klienta.
+Lokální workspace má jediného vlastníka a práci zadává přiřazeným workerům. Spravovaný lokální worker běží v procesu aplikace. Existující lokální workspaces jej dostanou automaticky, aby mohly pokračovat v práci. V Nastavení → Workery lze worker zapnout nebo vypnout a nastavit jeho providery, povolené adresáře a kapacitu. Zavření Electronu ukončí server i lokální worker. Serverový workspace může používat lokální worker na zařízení serveru i samostatné vzdálené workery a pokračuje bez otevřeného klienta.
 
 Vlastník workspace, který zároveň provozuje zařízení AI Hubu, vytvoří worker tlačítkem **+ Lokální worker**, vybere providery a adresáře a klikne na **Vytvořit a spustit lokální worker**. Není potřeba kopírovat token ani spouštět terminál. V desktopové aplikaci běží na tomto počítači, při připojení vzdáleným prohlížečem běží na serveru. Ostatní vlastníci serverových workspace tím nezískávají možnost spouštět procesy na zařízení provozovatele.
 
@@ -116,3 +116,13 @@ Konfigurace se používá při skutečném volání oficiálních SDK. Prázdné
 Proměnné se ukládají do souboru workerů s oprávněním 0600. Klient dostává jen jejich názvy a maskované hodnoty. Nezměněná maskovaná hodnota při uložení zachová původní hodnotu. Odebrání proměnné obnoví její dědění z prostředí zařízení. Kontrola lokálního CLI ověřuje verzi a stav nativního přihlášení, nespouští AI tah.
 
 Návrh vychází z T3 Code, zejména `packages/contracts/src/settings.ts` a `apps/web/src/components/settings/ProviderInstanceCard.tsx`. Nejde o úplnou kopii T3 Code: konfigurace je jedna pro každý typ providera na workeru, nemá více instancí stejného typu na jediném workeru, T3 shadow-home se sdíleným stavem, instalační/aktualizační a přihlašovací průvodce ani plánovač idle kompakce. Codex SDK neposkytuje obecné argumenty procesu app-serveru. Claude SDK nepřijímá vlastní config directory v pomocných filesystem funkcích pro seznam/historii/větvení sessions a čtení konfigurace; při vlastním home jsou tyto funkce vypnuté. Samotné SDK běhy a resume vlastní home používají.
+
+## Přiřazení workerů k workspace
+
+Nový workspace nemá automaticky vytvořený worker. V Nastavení → Workspace → Obecné → **Workery workspace**, nebo v Nastavení → Workery → **Přiřadit existující worker**, vyber existující zařízení. Vytvoření nového workeru jej také přiřadí k aktuálnímu workspace. Původní přiřazení existujících lokálních workspace se při migraci zachovají.
+
+Přiřazení je vazba více ku více. Stejný worker může obsluhovat více lokálních i serverových workspace, aniž by se kopírovala jeho konfigurace, providery nebo kapacita. Je-li přiřazených více workerů, automatický výběr bere jen přiřazené zařízení s požadovaným providerem, modelem, povolenou cestou a volnou kapacitou. V horní liště lze konkrétní přiřazený worker vybrat ručně. Po prvním přiřazení běhu zůstává thread na stejném workeru kvůli adresáři a nativní session.
+
+Všechny běhy, včetně lokálních, procházejí společnou frontou workerů. Workspace bez přiřazeného workeru nemůže spustit práci. Zadané ID workeru mimo workspace server odmítne. Odebrání přiřazení zastaví práci tohoto workspace na daném workeru; přiřazení k ostatním workspace a konfigurace zařízení zůstanou zachované. Čekající běh ani nativní session se po odebrání automaticky nepřestěhují na jiné zařízení.
+
+Přiřazení spravuje vlastník workspace. Vlastní worker lze nabídnout dalšímu vlastnímu workspace přímo z UI, vzdálený worker se o změně dozví při příštím spojení. Worker cizího provozovatele lze přiřadit pouze tehdy, když tento provozovatel daný workspace zpřístupnil. Prostředí `AI_HUB_WORKSPACES` nadále funguje pro zpřístupnění na vzdáleném zařízení. Lokální pomocné SDK funkce pro čtení sessions a konfigurace se nabízejí pouze tam, kde existuje jednoznačný lokální worker; vzdálený nebo nejednoznačný výběr neposílá tyto dotazy na jiné zařízení.

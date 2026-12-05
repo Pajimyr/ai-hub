@@ -228,6 +228,19 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
       "pipeline resumed next step"
     )
     expect(((await request("/api/workspaces")).data as WorkspacesView).runs).toHaveLength(3)
+    // A worker registered for the first workspace can be assigned from the client to a second one.
+    const sharedWorkspace = (await request("/api/workspaces", "POST", { name: "Shared remote execution", kind: "local" })).data as Workspace
+    expect((await request(`/api/workspaces/action?workspace=${sharedWorkspace.id}`, "POST", { op: "assign-worker", workerId: registered.id })).status).toBe(200)
+    const sharedThread = (await request(`/api/threads?workspace=${sharedWorkspace.id}`, "POST", { provider: "claude", model: "demo-fast" })).data as Thread
+    expect((await request(`/api/threads/${sharedThread.id}/messages?workspace=${sharedWorkspace.id}`, "POST", { text: "Run on the assigned worker", workerId: registered.id })).status).toBe(200)
+    try {
+      await wait(async () => (await snapshot(sharedWorkspace.id)).threads.find(item => item.id === sharedThread.id)?.messages.at(-1)?.status === "done", "shared worker reply in second workspace")
+    } catch (error) {
+      const diagnostics = (await request("/api/workspaces")).data as WorkspacesView
+      throw new Error(`${String(error)}\n${JSON.stringify({ runs: diagnostics.runs, worker: diagnostics.workers.map(({ id, capacity, workspaces, approved, roots }) => ({ id, capacity, workspaces, approved, roots })), thread: (await snapshot(sharedWorkspace.id)).threads })}`, { cause: error })
+    }
+    const sharedRun = ((await request("/api/workspaces")).data as WorkspacesView).runs.find(run => run.workspaceId === sharedWorkspace.id)
+    expect(sharedRun?.workerId).toBe(registered.id)
     await action("member", { accountId: account.id, role: "remove" })
     expect(
       (await request(`/api/events?workspace=${workspace.id}`, "GET", undefined, account.token)).status

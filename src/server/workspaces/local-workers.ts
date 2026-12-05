@@ -17,7 +17,7 @@ export class LocalWorkers {
   readonly active = new Map<string, { workerId: string; workspaceId: string; cwd: string; controller: AbortController; done: Promise<void> }>()
   constructor(readonly broker: Broker, readonly runtime: HarnessRuntime["Service"], readonly dataDir: string) {}
 
-  configure(workspaceId: string, ownerId: string, config: LocalWorkerConfig): WorkerInfo {
+  configure(workspaceId: string, ownerId: string, config: LocalWorkerConfig, workerId?: string): WorkerInfo {
     if (!Number.isInteger(config.capacity) || config.capacity < 1 || config.capacity > 64)
       throw new Error("Kapacita musí být 1 až 64")
     if (!config.roots.length || config.roots.some(root => !isAbsolute(root)))
@@ -25,11 +25,12 @@ export class LocalWorkers {
     for (const root of config.roots) workerDirectory(root, [root])
     if (config.providers.some(id => !this.runtime.infos.some(info => info.id === id)))
       throw new Error("Neznámý provider")
-    let worker = this.broker.disk.value.workers.find(w => w.local && w.workspaces.includes(workspaceId))
+    let worker = this.broker.disk.value.workers.find(w => w.local && (workerId ? w.id === workerId : w.workspaces.includes(workspaceId)))
+    if (workerId && !worker) throw new Error("Lokální worker neexistuje")
     if (worker && worker.ownerId !== ownerId) throw new Error("Worker patří jinému provozovateli")
     if (!worker) worker = this.broker.register(ownerId, "Lokální worker")
     Object.assign(worker, config, {
-      local: true, workspaces: [workspaceId], approved: [workspaceId],
+      local: true, workspaces: [...new Set([...worker.workspaces, workspaceId])], approved: [...new Set([...worker.approved, workspaceId])],
       providerIds: config.providers,
       providers: this.runtime.infos.filter(info => config.providers.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker!.providerSettings?.[info.id]), available: worker!.providerHealth?.[info.id]?.available ?? info.available })),
       os: process.platform, lastSeen: config.enabled ? Date.now() : 0
@@ -47,23 +48,18 @@ export class LocalWorkers {
         roots: [...new Set([homedir(), this.dataDir, process.env.AI_HUB_WORK_ROOT].filter((p): p is string => !!p))], capacity: 1 })
   }
 
-  infos(workspaceId: string) {
-    return this.broker.disk.value.workers.filter(w => w.local && w.enabled && w.approved.includes(workspaceId) && w.workspaces.includes(workspaceId))
-      .flatMap(w => w.providers)
-  }
-
-  async execute(workspaceId: string, id: HarnessId, request: TurnRequest) {
+  async execute(workspaceId: string, id: HarnessId, request: TurnRequest, workerId?: string) {
     if (this.stopped) throw new Error("Lokální worker je zastavený")
-    const worker = this.broker.disk.value.workers.find(w => w.local && w.enabled && w.workspaces.includes(workspaceId) && w.approved.includes(workspaceId) && w.providers.some(p => p.id === id && p.available))
+    const worker = this.broker.disk.value.workers.find(w => (!workerId || w.id === workerId) && w.local && w.enabled && w.workspaces.includes(workspaceId) && w.approved.includes(workspaceId) && w.providers.some(p => p.id === id && p.available))
     if (!worker) throw new Error("Zapněte lokální worker a povolte na něm vybraného providera v Nastavení → Workery")
     const cwd = workerDirectory(request.cwd, worker.roots)
     while ([...this.active.values()].filter(r => r.workerId === worker.id).length >= worker.capacity || [...this.active.values()].some(r => r.workerId === worker.id && r.cwd === cwd)) {
       if (request.signal.aborted) return
-      if (this.stopped || !worker.enabled) throw new Error("Lokální worker je vypnutý")
+      if (this.stopped || !worker.enabled || !worker.approved.includes(workspaceId) || !worker.workspaces.includes(workspaceId)) throw new Error("Worker je vypnutý nebo už není přiřazený k workspace")
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     if (request.signal.aborted) return
-    if (this.stopped || !worker.enabled || !worker.providers.some(p => p.id === id && p.available)) throw new Error("Provider na lokálním workeru není povolený")
+    if (this.stopped || !worker.enabled || !worker.approved.includes(workspaceId) || !worker.workspaces.includes(workspaceId) || !worker.providers.some(p => p.id === id && p.available)) throw new Error("Provider na lokálním workeru není povolený")
     workerDirectory(request.cwd, worker.roots)
     const controller = new AbortController()
     const signal = AbortSignal.any([request.signal, controller.signal])
@@ -93,7 +89,7 @@ export class LocalWorkers {
           emit: event => { this.broker.ingest(worker, job.id, events.length, [event]) },
           ask: approval => this.broker.listeners.get(job.id)?.ask(approval) ?? Promise.resolve({ behavior: "deny" }) }
         // The reply ID is also the active job key for cancellation and polling.
-        const promise = this.execute(job.workspaceId, job.provider as HarnessId, { ...request, replyId: job.id })
+        const promise = this.execute(job.workspaceId, job.provider as HarnessId, { ...request, replyId: job.id }, worker.id)
         void promise.catch(error => {
           if (job.status === "running") { job.status = "interrupted"; job.reason = String(error) }
           this.broker.ingest(worker, job.id, events.length, [{ type: "error", message: String(error) }])
@@ -101,6 +97,10 @@ export class LocalWorkers {
           .finally(() => this.broker.ingest(worker, job.id, events.length, [], undefined, true))
       }
     }
+  }
+
+  detach(workspaceId: string, workerId: string) {
+    for (const [id, run] of this.active) if (run.workspaceId === workspaceId && run.workerId === workerId) { this.broker.cancel(id); run.controller.abort() }
   }
 
   async close() {

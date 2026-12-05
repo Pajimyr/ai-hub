@@ -131,6 +131,13 @@ export const workspaceRoutes = Layer.mergeAll(
               throw new HubError(409, "Poslední workspace nelze smazat")
             for (const job of hub.broker.disk.value.jobs)
               if (job.workspaceId === id) hub.broker.cancel(job.id)
+            for (const worker of hub.broker.disk.value.workers) {
+              hub.broker.revoke(worker.id, id)
+              hub.localWorkers.detach(id, worker.id)
+              worker.workspaces = worker.workspaces.filter(workspaceId => workspaceId !== id)
+              worker.configuredWorkspaces = worker.configuredWorkspaces?.filter(workspaceId => workspaceId !== id)
+            }
+            hub.broker.disk.save()
             await hub.runtimes.get(id)?.dispose()
             hub.runtimes.delete(id)
             hub.disk.value.workspaces = hub.disk.value.workspaces.filter((w) => w.id !== id)
@@ -188,7 +195,7 @@ export const workspaceRoutes = Layer.mergeAll(
             return result
           }
           case "local-worker": {
-            const worker = hub.configureLocalWorker(id, who, { enabled: input.enabled ?? true, providers: input.providers ?? [], roots: [...(input.roots ?? [])], capacity: input.capacity ?? 1 })
+            const worker = hub.configureLocalWorker(id, who, { enabled: input.enabled ?? true, providers: input.providers ?? [], roots: [...(input.roots ?? [])], capacity: input.capacity ?? 1 }, input.workerId)
             await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
             return worker
           }
@@ -204,6 +211,8 @@ export const workspaceRoutes = Layer.mergeAll(
           }
           case "worker":
             return hub.broker.register(who, input.name ?? "Worker")
+          case "assign-worker":
+            return hub.assignWorker(id, who, input.workerId ?? "", input.enabled !== false)
           case "approve-worker": {
             hub.manage(id, who, true)
             const worker = hub.broker.disk.value.workers.find((w) => w.id === input.workerId)

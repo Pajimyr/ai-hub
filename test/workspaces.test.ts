@@ -72,6 +72,7 @@ describe("workspace boundaries and membership", () => {
     const h = hub(),
       a = h.create("owner", "A", "local"),
       b = h.create("owner", "B", "local")
+    await h.assignWorker(a.id, "owner", h.view("owner").workers.find(worker => worker.local)!.id)
     const chat = await h.chat(a.id)
     const thread = await h.runtime(a.id).runPromise(chat.createThread(undefined, "claude", "demo-fast"))
     await h.runtime(a.id).runPromise(chat.createProject(dir()))
@@ -211,13 +212,16 @@ describe("worker scheduling and durable recovery", () => {
     expect(broker.poll(worker, pollInput(["a"], ["x"])).cancel).toContain("x")
     expect(broker.disk.value.jobs[0]?.status).toBe("cancelled")
   })
-  it("recovers queued and running thread jobs without creating a duplicate", async () => {
+  it.each(["local", "server"] as const)("recovers queued and running %s workspace jobs without creating a duplicate", async (kind) => {
     const path = dir(),
       first = hub(path),
-      w = first.create("owner", "Server", "server")
-    const worker = first.broker.register("owner", "Remote")
-    worker.approved = [w.id]
-    first.broker.poll(worker, pollInput([w.id]))
+      w = first.create("owner", "Recovery", kind)
+    if (kind === "local") await first.assignWorker(w.id, "owner", first.view("owner").workers.find(item => item.local)!.id)
+    else {
+      const worker = first.broker.register("owner", "Remote")
+      worker.approved = [w.id]
+      first.broker.poll(worker, pollInput([w.id]))
+    }
     const chat = await first.chat(w.id),
       runtime = first.runtime(w.id)
     const thread = await runtime.runPromise(chat.createThread(undefined, "claude", "demo-fast"))
@@ -336,6 +340,7 @@ describe("pipelines and resources", () => {
     const h = new WorkspaceHub(path, "test", capture)
     hubs.push(h)
     const w = h.create("owner", "Local", "local")
+    await h.assignWorker(w.id, "owner", h.view("owner").workers.find(worker => worker.local)!.id)
     const chat = await h.chat(w.id)
     w.resources = {
       ...w.resources,
@@ -344,7 +349,7 @@ describe("pipelines and resources", () => {
     const thread = await h.runtime(w.id).runPromise(chat.createThread(undefined, "claude", "demo-fast"))
     await h.runtime(w.id).runPromise(chat.send(thread.id, "hi", [], []))
     w.resources = emptyResources()
-    await wait(() => !!seen)
+    await wait(async () => { await h.tickLocalWorkers(); return !!seen })
     expect(seen).toMatchObject({ skills: [{ name: "one", revision: "1" }] })
   })
 })
@@ -437,4 +442,69 @@ it("stops a managed local worker and never starts its waiting execution", async 
   expect(await first).toBeInstanceOf(Error)
   expect(await waiting).toBeInstanceOf(Error)
   expect(starts).toBe(1)
+})
+
+it("assigns one worker to multiple workspaces and routes both through that worker", async () => {
+  const h = hub(), a = h.create("owner", "A", "local"), b = h.create("owner", "B", "server")
+  const shared = h.view("owner").workers.find(worker => worker.local)!
+  await h.assignWorker(a.id, "owner", shared.id)
+  await h.assignWorker(b.id, "owner", shared.id)
+  h.configureLocalWorker(a.id, "owner", { enabled: true, providers: ["claude"], roots: ["/"], capacity: 1 }, shared.id)
+  expect(h.broker.view().find(worker => worker.id === shared.id)?.approved).toEqual(expect.arrayContaining([a.id, b.id]))
+  for (const workspace of [a, b]) {
+    const chat = await h.chat(workspace.id), runtime = h.runtime(workspace.id)
+    const thread = await runtime.runPromise(chat.createThread(undefined, "claude", "demo-fast"))
+    await runtime.runPromise(chat.send(thread.id, "shared worker", [], [], () => h.noteActor(workspace.id, thread.id, "owner")))
+  }
+  await wait(async () => { await h.tickLocalWorkers(); return h.broker.disk.value.jobs.filter(run => [a.id, b.id].includes(run.workspaceId) && run.status === "done").length === 2 })
+  expect(h.broker.disk.value.jobs.filter(run => [a.id, b.id].includes(run.workspaceId)).every(run => run.workerId === shared.id)).toBe(true)
+  await h.assignWorker(a.id, "owner", shared.id, false)
+  expect(h.broker.view().find(worker => worker.id === shared.id)?.approved).toContain(b.id)
+  expect(h.broker.view().find(worker => worker.id === shared.id)?.approved).not.toContain(a.id)
+})
+
+it("does not create implicit workers for new workspaces or grant access to another operator's worker", async () => {
+  const h = hub(), w = h.create("owner", "Unassigned", "local")
+  expect(h.view("owner").workers).toHaveLength(1)
+  await expect(h.runtime(w.id).runPromise((await h.chat(w.id)).createThread(undefined, "claude", "demo-fast"))).rejects.toThrow("worker")
+  const other = newAccount("Other")
+  h.disk.value.accounts.push(other)
+  const foreign = h.broker.register(other.id, "Private device")
+  await expect(h.assignWorker(w.id, "owner", foreign.id)).rejects.toThrow("nezpřístupnil")
+  expect(() => h.noteActor(w.id, "thread", "owner", foreign.id)).toThrow("není přiřazený")
+  const path = h.dataDir
+  await h.close()
+  const reopened = hub(path)
+  expect(reopened.broker.view().some(worker => worker.approved.includes(w.id))).toBe(false)
+})
+
+it("retains worker-side consent granted in the UI across remote heartbeats", async () => {
+  const h = hub(), w = h.create("owner", "Server", "server")
+  const worker = h.broker.register("owner", "Remote")
+  await h.assignWorker(w.id, "owner", worker.id)
+  expect(h.broker.poll(worker, pollInput([])).workspaces).toContain(w.id)
+  expect(worker.approved).toContain(w.id)
+  await h.assignWorker(w.id, "owner", worker.id, false)
+  expect(h.broker.poll(worker, pollInput([])).workspaces).not.toContain(w.id)
+  expect(worker.approved).not.toContain(w.id)
+})
+
+it("cancels a waiting execution when detached without stopping another workspace on the shared worker", async () => {
+  let starts = 0
+  let finish: (() => void) | undefined
+  const h = new WorkspaceHub(dir(), "token", { ...providers, execute: async () => { starts++; await new Promise<void>(resolve => { finish = resolve }) } })
+  hubs.push(h)
+  const a = h.create("owner", "A", "local"), b = h.create("owner", "B", "local")
+  const worker = h.view("owner").workers.find(item => item.local)!
+  await h.assignWorker(a.id, "owner", worker.id)
+  await h.assignWorker(b.id, "owner", worker.id)
+  const request = { cwd: h.dataDir, model: "demo-fast", effort: undefined, prompt: "test", instructions: "", mode: "ask" as const, resume: undefined, files: [], signal: new AbortController().signal, emit: () => {}, ask: async () => ({ behavior: "deny" as const }) }
+  const first = h.localWorkers.execute(a.id, "claude", { ...request, replyId: "first" }, worker.id)
+  await wait(() => starts === 1)
+  const waiting = h.localWorkers.execute(b.id, "claude", { ...request, replyId: "waiting" }, worker.id).catch(error => error)
+  await h.assignWorker(b.id, "owner", worker.id, false)
+  expect(await waiting).toBeInstanceOf(Error)
+  expect(starts).toBe(1)
+  finish!()
+  await first
 })

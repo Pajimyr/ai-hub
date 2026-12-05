@@ -169,6 +169,37 @@ test("retains the missing-token message", async ({ page, context }) => {
   await expect(page.getByText("Chybí přístup.", { exact: false })).toBeVisible()
 })
 
+test("assigns an existing worker to a new workspace from settings and executes there", async ({ page, request }) => {
+  const view = await (await request.get("/api/workspaces")).json()
+  const worker = view.workers.find((item: { local?: boolean }) => item.local)
+  const created = await (await request.post("/api/workspaces", { data: { name: "Assigned workspace", kind: "local" } })).json()
+  try {
+    await page.goto(`/?workspace=${created.id}`)
+    await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Workery", exact: true }).click()
+    await page.getByRole("button", { name: "+ Přiřadit existující worker", exact: true }).click()
+    await expect(page.getByText("Workspace nemá přiřazený worker.", { exact: false })).toBeVisible()
+    await page.getByRole("button", { name: "Přiřadit k workspace", exact: true }).click()
+    await expect(page.getByText("Worker přiřazen", { exact: true })).toBeVisible()
+    const next = await (await request.get("/api/workspaces")).json()
+    expect(next.workers.find((item: { id: string }) => item.id === worker.id).approved).toContain(created.id)
+    await page.keyboard.press("Escape")
+    await page.keyboard.press("Control+n")
+    const composer = page.getByRole("textbox", { name: "Zpráva", exact: true })
+    await composer.fill("Run on shared worker")
+    await composer.press("Enter")
+    await expect(page.locator(".markdown").last()).toContainText("demo odpověď")
+    const finished = await (await request.get("/api/workspaces")).json()
+    expect(finished.runs.find((run: { workspaceId: string }) => run.workspaceId === created.id).workerId).toBe(worker.id)
+  } finally {
+    await request.post(`/api/workspaces/action?workspace=${created.id}`, { data: { op: "delete" } })
+    const remaining = await (await request.get("/api/workspaces")).json()
+    const shared = remaining.workers.find((item: { id: string }) => item.id === worker.id)
+    expect(shared.approved).not.toContain(created.id)
+    expect(shared.approved).toContain("local")
+  }
+})
+
 for (const theme of ["dark", "light"] as const) {
   for (const scene of ["desktop", "mobile", "settings", "model"] as const) {
     test(`preserves the original ${scene} appearance in ${theme} mode`, async ({ page }) => {

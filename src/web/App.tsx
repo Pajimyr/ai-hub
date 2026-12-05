@@ -123,7 +123,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
 
   const newThread = (projectId: string | undefined) => {
     const chosen = defaults()
-    if (!chosen) { report(new Error("Nejdřív zapni worker a povol providery v Nastavení → Workery.")); return }
+    if (!chosen) { report(new Error("Nejdřív přiřaď workspace zapnutý worker v Nastavení → Workery.")); return }
     try {
       localStorage.setItem("ai-hub.lastProject", projectId ?? "")
     } catch {

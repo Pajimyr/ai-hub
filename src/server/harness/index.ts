@@ -12,6 +12,8 @@ import { runClaude, listClaudeCommands, readClaudeModels } from "./claude.ts"
 /** Application boundary: SDK events become chat events without another provider abstraction. */
 export class HarnessRuntime extends Context.Service<HarnessRuntime, {
   readonly providerSettings?: (id: HarnessId) => import("../../shared/provider-settings.ts").ProviderSettings | undefined
+  readonly native?: boolean
+  readonly queued?: boolean
   readonly remote?: boolean
   readonly interrupt?: (threadId: string) => void
   readonly canResume?: (threadId: string) => boolean
