@@ -234,8 +234,8 @@ export const listClaudeCommands = (cwd: string, settings?: import("../../shared/
 /** Used when the CLI cannot be asked. */
 const fallbackModels: ReadonlyArray<ModelInfo> = [{ id: "default", label: "Podle nastavení CLI", efforts: [] }]
 
-export const readClaudeModels = (): Promise<ReadonlyArray<ModelInfo>> =>
-  new ClaudeHarness().commands.listModels.run({ cwd: homedir() }).then((models) =>
+export const readClaudeModels = (settings?: import("../../shared/provider-settings.ts").ProviderSettings): Promise<ReadonlyArray<ModelInfo>> =>
+  new ClaudeHarness().commands.listModels.run({ cwd: homedir(), options: claudeProviderOptions(settings) }).then((models) =>
     models.map((model) => {
       const extra = model as typeof model & { overflow?: boolean; resolvedModel?: string }
       // "Default" says nothing, so name the model it stands for.

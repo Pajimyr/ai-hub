@@ -150,6 +150,11 @@ const openWindow = async () => {
   window.webContents.on("will-navigate", (event, url) => {
     if (!local(url)) event.preventDefault()
   })
+  ipcMain.on("view:zoom", (event, direction) => {
+    if (event.sender !== window.webContents || !trustedUpdateSender(event, origin) || (direction !== 1 && direction !== -1)) return
+    const factor = window.webContents.getZoomFactor() * (direction > 0 ? 1.1 : 1 / 1.1)
+    window.webContents.setZoomFactor(Math.min(3, Math.max(0.5, factor)))
+  })
   setupUpdates()
   const tokenFile = join(dataDir, "token")
   const token = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : undefined
