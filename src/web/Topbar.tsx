@@ -7,6 +7,7 @@ import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { SnoozeMenu, when } from "./SnoozeMenu.tsx"
 
 interface Props {
+  readonly threadCount?: number
   /** Absent in a new thread that is still a draft. */
   readonly thread: Thread | undefined
   readonly project: ProjectInfo | undefined
@@ -18,7 +19,7 @@ interface Props {
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, onOrganize, onDelete, onAgent }: Props) {
+export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, onOrganize, onDelete, onAgent, threadCount }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -52,6 +53,7 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
       <button type="button" className="icon-btn" title="Sidebar (Ctrl+B)" aria-label="Sidebar" onClick={onToggleSidebar}>
         <Icon name="panel" />
       </button>
+      <div className="section-tabs"><span className="section-current"><Icon name="term" size="s" />Implementer{threadCount !== undefined && <span className="section-count">{threadCount}</span>}</span></div>
       <div className="crumb">
         {thread && (
           <>
@@ -106,6 +108,10 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
           Σ ↑ {formatTokens(total.input)} · ↓ {formatTokens(total.output)}
         </span>
       )}
+      {thread && <>
+        <button type="button" className="btn top-action" onClick={event => setMenu({ kind: "snooze", anchor: anchorOf(event.currentTarget) })}><Icon name="clock" size="s" />Odložit</button>
+        <button type="button" className="btn top-action" onClick={() => run({ settled: section !== "settled" }, section === "settled" ? "Thread un-settled" : "Thread settled")}><Icon name="check" size="s" />{section === "settled" ? "Obnovit" : "Settle"}</button>
+      </>}
       {onAgent && <button type="button" className="btn agent-open" aria-label="Správa agenta" onClick={onAgent}><Icon name="sliders" size="s" />Agent</button>}
       {thread && menu?.kind === "thread" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(undefined)} label="Thread">

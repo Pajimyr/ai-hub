@@ -1,6 +1,9 @@
-import { useEffect, useState, type DragEvent, type RefObject } from "react"
+import { useContext, useEffect, useState, type DragEvent, type RefObject, type ReactNode } from "react"
 import type { Activity, Approval, ProjectInfo, Thread, UpdateThreadBody } from "../shared/schema.ts"
 import { badgeOf, groupThreads, sectionOf, type Badge, type Section } from "../shared/threads.ts"
+import { formatRelativeTime } from "./format.ts"
+import { WorkspaceContext } from "./workspace-context.ts"
+import { roleLabel } from "./workspace/shared.tsx"
 import { DuchIcon } from "./DuchIcon.tsx"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, pointAnchor, type Anchor } from "./Popover.tsx"
@@ -23,6 +26,7 @@ const badgeLabel: Record<Badge, string> = {
 type Organize = (thread: Thread, patch: UpdateThreadBody, label: string) => void
 
 interface Props {
+  readonly workspaceFooter?: ReactNode
   readonly threads: ReadonlyArray<Thread>
   readonly projects: ReadonlyArray<ProjectInfo>
   readonly activity: Readonly<Record<string, Activity>>
@@ -121,6 +125,7 @@ function ThreadRow({
       onDragOver={() => section === "pinned" && onDragOverRow()}
       onDrop={onDropBefore}
     >
+      <span className={`thread-status ${badge ?? "idle"}`} aria-hidden="true" />
       <div className="main">
         <span className="t">{thread.title}</span>
         <span className="pj">{project}</span>
@@ -128,6 +133,7 @@ function ThreadRow({
       </div>
       <div className="slot">
         <span className="st-slot">{slot}</span>
+        <time className="thread-age">{formatRelativeTime(thread.updatedAt)}</time>
         <span className="acts">
           {section === "settled" ? (
             <button
@@ -219,6 +225,7 @@ const trackPointer = (onMove: (x: number) => void) => {
 }
 
 export function Sidebar({
+  workspaceFooter,
   threads,
   projects,
   activity,
@@ -232,6 +239,7 @@ export function Sidebar({
   onSettings,
   onResize
 }: Props) {
+  const ui = useContext(WorkspaceContext)
   const [query, setQuery] = useState("")
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves)
   const [moreSettled, setMoreSettled] = useState(false)
@@ -383,7 +391,7 @@ export function Sidebar({
     <aside className="sidebar" aria-label="Thready">
       <div className="sb-head">
         <div className="brand">
-          <DuchIcon fast={false} size={18} />
+          <DuchIcon fast={false} size={22} />
           AI Hub
         </div>
         <button type="button" className="icon-btn" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}>
@@ -399,7 +407,7 @@ export function Sidebar({
           ref={searchRef}
           type="search"
           aria-label="Hledat v threadech"
-          placeholder="Hledat thready… (Ctrl+K)"
+          placeholder="Hledat thready"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -448,11 +456,12 @@ export function Sidebar({
         {shelf("working", "Working", sections.working, "active")}
         {shelf("snoozed", "Snoozed", sections.snoozed, "snoozed")}
         {shelf("settled", "Settled", sections.settled, "settled")}
-        <button type="button" className="sb-foot" onClick={onSettings}>
+        <button type="button" className="sb-foot" aria-label="Nastavení" onClick={onSettings}>
+          <span>{ui?.workspace ? roleLabel[ui.workspace.members[ui.view.account.id]!] : "Nastavení"}</span>
           <Icon name="settings" size="s" />
-          Nastavení
         </button>
       </div>
+      {workspaceFooter}
       <div
         className="resize"
         role="separator"

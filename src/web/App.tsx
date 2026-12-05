@@ -1,8 +1,10 @@
 "use client"
 
+import { formatTokens, sumUsage } from "./format.ts"
+import { NewThread } from "./NewThread.tsx"
 import { HarnessDialog } from "./HarnessDialog.tsx"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../shared/limits.ts"
 import type { Attachment, IssueRef, Thread, UpdateThreadBody } from "../shared/schema.ts"
 import { badgeOf, organizing, sectionOf, isDraft as isDraftThread } from "../shared/threads.ts"
@@ -47,17 +49,17 @@ const readSidebar = (): { collapsed: boolean; width: number } => {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "{}") as { collapsed?: boolean; width?: number }
     return {
       collapsed: narrow || saved.collapsed === true,
-      width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, saved.width ?? 256))
+      width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, saved.width ?? 248))
     }
   } catch {
-    return { collapsed: narrow, width: 256 }
+    return { collapsed: narrow, width: 248 }
   }
 }
 
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
 
-export function App({ remote = false, workspaceSettingsRequested = false, onWorkspaceSettingsClose }: { remote?: boolean; workspaceSettingsRequested?: boolean; onWorkspaceSettingsClose?: () => void }) {
+export function App({ remote = false, workspaceSettingsRequested = false, onWorkspaceSettingsClose, workspaceFooter }: { remote?: boolean; workspaceSettingsRequested?: boolean; onWorkspaceSettingsClose?: () => void; workspaceFooter?: ReactNode }) {
   const state = useServerState()
   const [wanted, setSelectedId] = useState(() => location.hash.slice(1) || undefined)
   const [drafts, setDrafts] = useState<ByThread<string>>({})
@@ -326,7 +328,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
 
   useEffect(() => {
     const root = document.documentElement
-    if (!settings || settings.theme === "system") delete root.dataset.theme
+    root.dataset.palette = settings?.palette ?? "A"
+    if (!settings || settings.theme === "system") root.dataset.theme = "system"
     else root.dataset.theme = settings.theme
   }, [settings])
 
@@ -343,7 +346,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     ? "Vyber možnost výše, nebo napiš vlastní odpověď…"
     : permissionRequests.length > 0
     ? "Napiš zprávu pro zamítnutí a přesměrování agenta…"
-    : "Napiš prompt, / pro příkazy, # pro issues…"
+    : "Zeptej se na cokoli, nebo napiš / pro příkazy"
   const narrow = matchMedia(NARROW).matches
 
   const chips = thread && (
@@ -367,9 +370,84 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     </>
   )
 
+  const composer = thread && (
+    <div className="cwrap" ref={composerBox}>
+      <div className="dock-lane">
+        {questionApproval && (
+          <QuestionBanner
+            key={questionApproval.id}
+            approval={questionApproval}
+            draft={drafts[thread.id] ?? ""}
+            onDecide={(decision) => {
+              setDrafts((d) => ({ ...d, [thread.id]: "" }))
+              api.decide(thread.id, questionApproval.id, decision).catch(report)
+            }}
+          />
+        )}
+        {project?.missing && (
+          <div className="banner amber">
+            <div className="q">Adresář projektu nenalezen</div>
+            <div style={{ color: "var(--soft)", marginBottom: 8 }}>
+              <code>{project.path}</code> na disku už není. Konverzaci si můžeš číst, ale agent v ní nemůže pracovat.
+            </div>
+            <div className="qbar">
+              <button type="button" className="btn pri" onClick={() => setFolder("find")}>
+                Najít adresář…
+              </button>
+              <span className="hint">Nová cesta platí pro všechny thready projektu.</span>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="composer-context dock-context">
+        <Icon name="folder" size="x" />
+        {isDraft ? (
+          <button type="button" className="context-project" onClick={event => setPickMenu(anchorOf(event.currentTarget))}>
+            <span>{project?.name ?? "Bez projektu"}</span><Icon name="chev-d" size="x" />
+          </button>
+        ) : <span>{project?.name ?? "Bez projektu"}</span>}
+        <span className="context-model">{thread.provider}</span>
+        <span className="context-usage">↑ {formatTokens(sumUsage(thread).input)} · ↓ {formatTokens(sumUsage(thread).output)}</span>
+      </div>
+      <Composer
+        key={`composer:${thread.id}`}
+        threadId={thread.id}
+        provider={thread.provider}
+        cwd={thread.cwd}
+        attachments={files[thread.id] ?? []}
+        uploading={uploading[thread.id] ?? 0}
+        onFiles={(chosen) => addFiles(thread.id, chosen)}
+        onRemoveFile={(fileId) =>
+          setFiles((f) => ({ ...f, [thread.id]: f[thread.id]?.filter((a) => a.id !== fileId) }))
+        }
+        onError={report}
+        value={drafts[thread.id] ?? ""}
+        issues={picked[thread.id] ?? []}
+        onPickIssue={(issue) =>
+          setPicked((p) => ({
+            ...p,
+            [thread.id]: [...(p[thread.id] ?? []).filter((i) => i.number !== issue.number), issue]
+          }))
+        }
+        running={running}
+        hasQueued={queued[thread.id] !== undefined}
+        sendKey={settings.sendKey}
+        chips={chips}
+        placeholder={placeholder}
+        locked={locked}
+        issuesEnabled={thread.projectId !== undefined && !project?.missing}
+        inputRef={input}
+        onChange={(value) => setDrafts((d) => ({ ...d, [thread.id]: value }))}
+        onSend={send}
+        onStop={() => stop(thread.id)}
+      />
+    </div>
+  )
+
   return (
     <div className={`layout${sidebar.collapsed ? " collapsed" : ""}`} style={{ "--sbw": `${sidebar.width}px` } as React.CSSProperties}>
       <Sidebar
+        workspaceFooter={workspaceFooter}
         threads={Object.values(state.threads)}
         projects={projects}
         activity={state.activity}
@@ -391,8 +469,9 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onClick={() => updateSidebar({ ...sidebar, collapsed: true })}
         />
       )}
-      <main>
+      <main className={!thread || isDraft ? "new-thread-main" : "thread-main"}>
         <Topbar
+          threadCount={Object.values(state.threads).filter(item => item.messages.length > 0).length}
           thread={isDraft ? undefined : thread}
           project={project}
           approvals={approvals}
@@ -412,36 +491,16 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           </p>
         )}
         {!thread && (
-          <div className="hero">
-            <div>
-              <h1>Na čem budeme pracovat?</h1>
-              <p>Vyber thread vlevo, nebo začni novým.</p>
-              <button type="button" className="pr-pick" onClick={(event) => setNewMenu(anchorOf(event.currentTarget))}>
-                <Icon name="edit" size="s" />
-                <span>Nový thread</span>
-              </button>
-            </div>
-          </div>
+          <NewThread threads={Object.values(state.threads)} projects={projects} approvals={state.approvals} sendKey={settings.sendKey} onSelect={select} onStart={(text, projectId) => {
+            const chosen = defaults()
+            if (!chosen) { report(new Error("Nejdřív přiřaď workspace zapnutý worker v Nastavení → Workery.")); return }
+            api.createThread(projectId, chosen.provider, chosen.model).then(created => {
+              select(created.id)
+              deliver(created.id, { text, attachments: [], issues: [] })
+            }, report)
+          }} />
         )}
-        {thread && isDraft && (
-          <div className="hero">
-            <div>
-              <h1>Na čem budeme pracovat?</h1>
-              <p>Zadej úkol, nebo vyber projekt.</p>
-              <button
-                type="button"
-                className="pr-pick"
-                aria-haspopup="menu"
-                aria-expanded={pickMenu !== undefined}
-                onClick={(event) => setPickMenu(anchorOf(event.currentTarget))}
-              >
-                <Icon name="folder" size="s" />
-                <span>{project?.name ?? "Bez projektu"}</span>
-                <Icon name="chev-d" size="x" />
-              </button>
-            </div>
-          </div>
-        )}
+        {thread && isDraft && <NewThread threads={Object.values(state.threads)} projects={projects} approvals={state.approvals} sendKey={settings.sendKey} onSelect={select} composer={composer} />}
         {thread && !isDraft && (
           <Messages
             key={`messages:${thread.id}`}
@@ -456,69 +515,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
             tail={<InlineApprovals approvals={approvals} onDecide={(id, decision) => api.decide(thread.id, id, decision).catch(report)} />}
           />
         )}
-        {thread && (
-          <div className="cwrap" ref={composerBox}>
-            <div className="dock-lane">
-              {questionApproval && (
-                <QuestionBanner
-                  key={questionApproval.id}
-                  approval={questionApproval}
-                  draft={drafts[thread.id] ?? ""}
-                  onDecide={(decision) => {
-                    setDrafts((d) => ({ ...d, [thread.id]: "" }))
-                    api.decide(thread.id, questionApproval.id, decision).catch(report)
-                  }}
-                />
-              )}
-              {project?.missing && (
-                <div className="banner amber">
-                  <div className="q">Adresář projektu nenalezen</div>
-                  <div style={{ color: "var(--soft)", marginBottom: 8 }}>
-                    <code>{project.path}</code> na disku už není. Konverzaci si můžeš číst, ale agent v ní nemůže pracovat.
-                  </div>
-                  <div className="qbar">
-                    <button type="button" className="btn pri" onClick={() => setFolder("find")}>
-                      Najít adresář…
-                    </button>
-                    <span className="hint">Nová cesta platí pro všechny thready projektu.</span>
-                  </div>
-                </div>
-              )}
-            </div>
-            <Composer
-              key={`composer:${thread.id}`}
-              threadId={thread.id}
-              provider={thread.provider}
-              cwd={thread.cwd}
-              attachments={files[thread.id] ?? []}
-              uploading={uploading[thread.id] ?? 0}
-              onFiles={(chosen) => addFiles(thread.id, chosen)}
-              onRemoveFile={(fileId) =>
-                setFiles((f) => ({ ...f, [thread.id]: f[thread.id]?.filter((a) => a.id !== fileId) }))
-              }
-              onError={report}
-              value={drafts[thread.id] ?? ""}
-              issues={picked[thread.id] ?? []}
-              onPickIssue={(issue) =>
-                setPicked((p) => ({
-                  ...p,
-                  [thread.id]: [...(p[thread.id] ?? []).filter((i) => i.number !== issue.number), issue]
-                }))
-              }
-              running={running}
-              hasQueued={queued[thread.id] !== undefined}
-              sendKey={settings.sendKey}
-              chips={chips}
-              placeholder={placeholder}
-              locked={locked}
-              issuesEnabled={thread.projectId !== undefined && !project?.missing}
-              inputRef={input}
-              onChange={(value) => setDrafts((d) => ({ ...d, [thread.id]: value }))}
-              onSend={send}
-              onStop={() => stop(thread.id)}
-            />
-          </div>
-        )}
+        {thread && !isDraft && composer}
+
       </main>
       {agentOpen && thread && <HarnessDialog key={thread.id} thread={thread} onClose={() => setAgentOpen(false)} onSelect={select} onSettings={() => { setAgentOpen(false); setSettingsOpen(true) }} />}
       {newMenu && (

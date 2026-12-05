@@ -1,4 +1,4 @@
-import type { Approval, PermissionMode, ProjectInfo, HarnessRuntimeInfo, Settings, Thread } from "../shared/schema.ts"
+import type { Approval, ProjectInfo, HarnessRuntimeInfo, Settings, Thread } from "../shared/schema.ts"
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { isRunning } from "../shared/threads.ts"
 import { api } from "./api.ts"
@@ -11,6 +11,7 @@ import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { canManage } from "../shared/workspaces.ts"
 import type { WorkspacePage } from "./workspace/shared.tsx"
+import { anchorOf } from "./Popover.tsx"
 import { when } from "./SnoozeMenu.tsx"
 
 type Page = "general" | "appearance" | "projects" | WorkspacePage
@@ -22,7 +23,7 @@ const pages: ReadonlyArray<{ id: Page; icon: IconName; title: string; words: str
 ]
 
 const workspacePages: ReadonlyArray<{ id: WorkspacePage; icon: IconName; title: string; words: string }> = [
-  { id: "workspace", icon: "organization", title: "Obecné", words: "workspace organizace název oprávnění" },
+  { id: "workspace", icon: "organization", title: "Workspace", words: "workspace organizace název oprávnění" },
   { id: "members", icon: "shield", title: "Členové", words: "účty pozvánky vlastnictví role" },
   { id: "mcps", icon: "term", title: "MCP servery", words: "nástroje připojení URL" },
   { id: "skills", icon: "spark", title: "Skills", words: "katalog repozitáře kopie instalace aktualizace" },
@@ -30,8 +31,6 @@ const workspacePages: ReadonlyArray<{ id: WorkspacePage; icon: IconName; title: 
   { id: "automation", icon: "sliders", title: "Automatizace", words: "webhook pipelines kroky" },
   { id: "history", icon: "clock", title: "Historie", words: "běhy obnova události schválení" }
 ]
-
-const permIcon: Record<PermissionMode, IconName> = { plan: "eye", ask: "shield", "auto-edit": "edit", full: "warn" }
 
 interface Props {
   readonly settings: Settings
@@ -78,9 +77,9 @@ function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
 
   return (
     <>
-      <DesktopUpdateSettings />
       <div className="s-sec">
         <h3>Výchozí oprávnění</h3>
+        <p className="s-description">Platí pro nové thready. V threadu jde změnit zvlášť.</p>
         <div className="s-card">
           <div className="perms">
             {modeOrder.map((id) => (
@@ -91,11 +90,12 @@ function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
                 aria-pressed={settings.defaultMode === id}
                 onClick={() => (id === "full" && settings.defaultMode !== "full" ? setRisk(true) : onSave({ ...settings, defaultMode: id }))}
               >
-                <span className="pi"><Icon name={permIcon[id]} size="s" /></span>
+                <span className="perm-radio" aria-hidden="true" />
                 <span>
                   <div className="pt">{modeLabel(settings.defaultProvider, id)}</div>
                   <div className="pd">{modeHelp[id]}</div>
                 </span>
+                <kbd>{modeOrder.indexOf(id) + 1}</kbd>
               </button>
             ))}
           </div>
@@ -130,6 +130,7 @@ function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
           Změny se ukládají hned.
         </div>
       </div>
+      <DesktopUpdateSettings />
       {risk && (
         <ConfirmDialog
           title="Plný přístup jako výchozí?"
@@ -151,25 +152,19 @@ function Mini({ kind }: { readonly kind: "l" | "d" | "sys" }) {
       <div className="mmn"><i className="u" /><i style={{ width: "70%" }} /><i className="c" /></div>
     </>
   )
-  return kind === "sys" ? (
-    <div className="mini sys">
-      <div className="half l2">{body}</div>
-      <div className="half d2">{body}</div>
-    </div>
-  ) : (
-    <div className={`mini ${kind}`}>{body}</div>
-  )
+  return <div className={`mini ${kind}`}>{body}</div>
 }
 
 function Appearance({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
   const themes = [
-    { id: "system", label: "Podle systému", mini: "sys" },
+    { id: "system", label: "Systém", mini: "sys" },
     { id: "dark", label: "Tmavý", mini: "d" },
     { id: "light", label: "Světlý", mini: "l" }
   ] as const
   return (
     <div className="s-sec">
       <h3>Motiv</h3>
+      <p className="s-description">Systém se řídí nastavením zařízení.</p>
       <div className="s-card">
         <div className="themes">
           {themes.map((t) => (
@@ -183,7 +178,17 @@ function Appearance({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
           ))}
         </div>
       </div>
-      <div className="s-foot">Výchozí je tmavý. Světlý má stejné rozložení a barvy jen pro stavy.</div>
+      <div className="s-sec palette-section">
+        <h3>Tmavá paleta</h3>
+        <div className="palettes" role="group" aria-label="Tmavá paleta">
+          {([['A', 'Carbon'], ['B', 'Obsidian'], ['C', 'Ink'], ['D', 'Ember'], ['E', 'Moss'], ['F', 'Graphite']] as const).map(([id, name]) => (
+            <button type="button" className="palette" key={id} data-swatch={id} aria-pressed={(settings.palette ?? 'A') === id} onClick={() => onSave({ ...settings, palette: id })}>
+              <span className="palette-preview"><i /><i /><i /></span><span>{name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="s-foot">Platí pro celou aplikaci.</div>
     </div>
   )
 }
@@ -428,6 +433,11 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
       onKeyDown={(event) => {
         // "/" jumps to the search, unless something is being typed.
         const typing = event.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(event.target.tagName)
+        if (!typing && (event.target as HTMLElement).closest(".s-nav") && /^[1-3]$/.test(event.key)) {
+          event.preventDefault()
+          const item = pages[Number(event.key) - 1]
+          if (item) navigate(item.id)
+        }
         if (event.key === "/" && !typing) {
           event.preventDefault()
           search.current?.focus()
@@ -441,7 +451,7 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
             ref={search}
             type="search"
             aria-label="Hledat v Nastavení"
-            placeholder="Hledat… (/)"
+            placeholder="Hledat"
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
@@ -467,17 +477,22 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
           (group) =>
             group.items.length > 0 && (
               <div className="s-nav-group" key={group.id}>
-                <div className="s-nav-label">{group.title}</div>
+                {group.id === "workspace" && ui?.onSwitchWorkspace ? (
+                  <button type="button" className="s-nav-label s-workspace-switch" aria-label="Přepnout workspace v nastavení" onClick={event => { const anchor = anchorOf(event.currentTarget); request(() => ui.onSwitchWorkspace?.(anchor)) }}>
+                    <i />{group.title}<Icon name="chev-d" size="x" />
+                  </button>
+                ) : <div className="s-nav-label">{group.title}</div>}
                 {group.items.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     className="item"
+                    aria-label={p.title}
                     aria-current={p.id === page ? "page" : undefined}
                     onClick={() => navigate(p.id)}
                   >
-                    <Icon name={p.icon} size="s" />
                     {p.title}
+                    {pages.some(item => item.id === p.id) && <kbd aria-hidden="true">{pages.findIndex(item => item.id === p.id) + 1}</kbd>}
                   </button>
                 ))}
               </div>
@@ -492,6 +507,7 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
             <span className="sep">/</span>
             <span>{current?.title}</span>
           </div>
+          <kbd>Esc</kbd>
           <button
             type="button"
             className="icon-btn"

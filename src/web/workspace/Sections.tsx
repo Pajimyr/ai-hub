@@ -356,7 +356,6 @@ function McpEditor({ index, done }: { index: number; done: () => void }) {
             placeholder="https://…"
           />
         </label>
-        <p>Konfigurace platí pouze pro {workspace.name}.</p>
       </div>
       <footer className="ws-footer">
         <button className="btn pri">Uložit server</button>
