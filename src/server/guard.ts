@@ -4,7 +4,7 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"])
 export const COOKIE = "aihub_token"
 
 export const sameToken = (a: string, b: string): boolean =>
-  a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 export interface Rejection {
   readonly status: 401 | 403

@@ -1,17 +1,42 @@
 import { NodeHttpPlatform, NodeServices } from "@effect/platform-node"
-import { Layer } from "effect"
+import { Layer, ManagedRuntime } from "effect"
 import { Etag, HttpRouter } from "effect/http"
-import { ChatLive } from "./chat.ts"
-import { apiRoutes, guard } from "./http.ts"
+import { apiRoutes } from "./http.ts"
 import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
-import { StoreLive } from "./store.ts"
+import { Hub, WorkspaceHub } from "./workspaces/hub.ts"
+import { PipelineService, workspaceGuard, workspaceRoutes } from "./workspaces/http.ts"
+import { Pipelines } from "./workspaces/pipelines.ts"
 
-/** Run the restored Effect routes directly inside Next.js, without an API proxy. */
-export const createApplication = (dataDir: string, token: string, harnessRuntime: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
-  const services = ChatLive.pipe(Layer.provide(Layer.mergeAll(StoreLive(dataDir), harnessRuntime)))
-  const routes = apiRoutes(token).pipe(
-    Layer.provideMerge(services),
-    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
-  )
-  return HttpRouter.toWebHandler(routes, { middleware: guard(token), disableLogger: true })
+/** All Next.js handlers share the workspace-aware services in this process. */
+export const createApplication = (dataDir: string, token: string, harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
+  const runtime = ManagedRuntime.make(harnessLayer)
+  const initialized = (async () => {
+    const hub = new WorkspaceHub(dataDir, token, await runtime.runPromise(HarnessRuntime))
+    const pipelines = new Pipelines(hub)
+    let ticking = false
+    const timer = setInterval(() => {
+      if (ticking) return
+      ticking = true
+      void pipelines.tick().catch(console.error).finally(() => { ticking = false })
+    }, 1000)
+    timer.unref()
+    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes).pipe(
+      Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines))),
+      Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
+    )
+    const web = HttpRouter.toWebHandler(routes, { middleware: workspaceGuard, disableLogger: true })
+    return { hub, pipelines, timer, web }
+  })()
+  return {
+    ready: async () => (await initialized).hub.chat("local"),
+    handle: async (request: Request) => (await initialized).web.handler(request),
+    dispose: async () => {
+      const { hub, pipelines, timer, web } = await initialized
+      clearInterval(timer)
+      pipelines.stopped = true
+      await web.dispose()
+      await hub.close()
+      await runtime.dispose()
+    }
+  }
 }

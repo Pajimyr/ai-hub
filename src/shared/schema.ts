@@ -124,6 +124,7 @@ export type SessionRef = typeof SessionRef.Type
  * (see `sectionOf` in threads.ts), so every transition is just a timestamp change.
  */
 export const Thread = Schema.Struct({
+  automation: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   title: Schema.String,
   provider: HarnessId,
@@ -242,6 +243,7 @@ export type ServerEvent =
   | { readonly type: "activity"; readonly threadId: string; readonly activity: Activity }
   | { readonly type: "deleted"; readonly threadId: string }
   | { readonly type: "settings"; readonly settings: Settings }
+  | { readonly type: "harnesses"; readonly harnesses: ReadonlyArray<HarnessRuntimeInfo> }
   | { readonly type: "projects"; readonly projects: ReadonlyArray<ProjectInfo> }
 
 export const CreateThreadBody = Schema.Struct({
@@ -299,6 +301,7 @@ export const UpdateThreadBody = Schema.Struct({
 export type UpdateThreadBody = typeof UpdateThreadBody.Type
 
 export const SendMessageBody = Schema.Struct({
+  workerId: Schema.optionalKey(Schema.String),
   text: Schema.String,
   attachments: Schema.optionalKey(Schema.Array(Schema.String)),
   issues: Schema.optionalKey(Schema.Array(IssueRef))

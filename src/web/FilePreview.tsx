@@ -1,16 +1,17 @@
+import { apiUrl } from "./workspace-api.ts"
 import { useEffect, useRef, useState } from "react"
 import { fileLabel, previewKind } from "../shared/files.ts"
 import type { Attachment } from "../shared/schema.ts"
 import { openPdf, renderPage } from "./pdf.ts"
 
-export const attachmentUrl = (threadId: string, id: string) => `/api/threads/${threadId}/attachments/${id}`
+export const attachmentUrl = (threadId: string, id: string) => apiUrl(`/api/threads/${threadId}/attachments/${id}`)
 
 const MAX_PAGES = 30
 const TEXT_LIMIT = 100_000
 
 /** Where the PDF to render comes from: the file itself, or the server's conversion. */
 const pdfUrl = (threadId: string, a: Attachment) =>
-  previewKind(a.name) === "office" ? `${attachmentUrl(threadId, a.id)}/preview` : attachmentUrl(threadId, a.id)
+  previewKind(a.name) === "office" ? apiUrl(`/api/threads/${threadId}/attachments/${a.id}/preview`) : attachmentUrl(threadId, a.id)
 
 const useText = (url: string) => {
   const [text, setText] = useState<string>()

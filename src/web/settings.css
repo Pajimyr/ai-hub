@@ -108,3 +108,16 @@ dialog.folder-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
   .p-list { border-right: 0; border-bottom: 1px solid var(--border); max-height: 12rem; }
   .perms { grid-template-columns: 1fr; }
 }
+
+.s-nav { overflow-y: auto; }
+.s-nav-group { display: flex; flex-direction: column; gap: 1px; }
+.s-nav-label { padding: 14px 8px 6px; color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-content, .s-page { min-height: 0; }
+.s-nav-group .item { flex: none; }
+@media (max-width: 720px) {
+  .s-nav { overflow-y: hidden; align-items: center; }
+  .s-nav-group { flex-direction: row; flex: none; align-items: center; }
+  .s-nav-group .item { white-space: nowrap; }
+  .s-nav-label { padding: 0 8px; max-width: 100px; }
+  .s-nav-group + .s-nav-group { border-left: 1px solid var(--border); margin-left: 8px; padding-left: 8px; }
+}

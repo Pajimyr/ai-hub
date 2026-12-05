@@ -19,5 +19,4 @@ export const getApplication = (): Promise<Application> => shared.aiHubApplicatio
   return application
 })()
 
-export const withApi = (action: Parameters<Application["handle"]>[1]) => async (request: Request) =>
-  (await getApplication()).handle(request, action)
+export const dispatch = async (request: Request) => (await getApplication()).handle(request)

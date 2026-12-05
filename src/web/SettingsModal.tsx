@@ -1,20 +1,35 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { Approval, PermissionMode, ProjectInfo, HarnessRuntimeInfo, Settings, Thread } from "../shared/schema.ts"
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { isRunning } from "../shared/threads.ts"
 import { api } from "./api.ts"
+import { DesktopUpdateSettings } from "./DesktopUpdates.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
 import { Icon, type IconName } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { effortNames, modeHelp, modeLabel, modelLabel, ModelMenu, modeOrder } from "./Pickers.tsx"
+import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
+import { WorkspaceContext } from "./workspace-context.ts"
+import { canManage } from "../shared/workspaces.ts"
+import type { WorkspacePage } from "./workspace/shared.tsx"
 import { when } from "./SnoozeMenu.tsx"
 
-type Page = "general" | "appearance" | "projects"
+type Page = "general" | "appearance" | "projects" | WorkspacePage
 
 const pages: ReadonlyArray<{ id: Page; icon: IconName; title: string; words: string }> = [
   { id: "general", icon: "sliders", title: "Obecné", words: "model effort oprávnění odeslání instrukce prompt enter" },
   { id: "appearance", icon: "palette", title: "Vzhled", words: "motiv tmavý světlý systém" },
   { id: "projects", icon: "folder", title: "Projekty", words: "projekt adresář složka archiv připnout odstranit" }
+]
+
+const workspacePages: ReadonlyArray<{ id: WorkspacePage; icon: IconName; title: string; words: string }> = [
+  { id: "workspace", icon: "organization", title: "Obecné", words: "workspace organizace název oprávnění" },
+  { id: "members", icon: "shield", title: "Členové", words: "účty pozvánky vlastnictví role" },
+  { id: "mcps", icon: "term", title: "MCP servery", words: "nástroje připojení URL" },
+  { id: "skills", icon: "spark", title: "Skills", words: "katalog repozitáře kopie instalace aktualizace" },
+  { id: "workers", icon: "panel", title: "Workery", words: "zařízení připojení adresáře kapacita" },
+  { id: "automation", icon: "sliders", title: "Automatizace", words: "webhook pipelines kroky" },
+  { id: "history", icon: "clock", title: "Historie", words: "běhy obnova události schválení" }
 ]
 
 const permIcon: Record<PermissionMode, IconName> = { plan: "eye", ask: "shield", "auto-edit": "edit", full: "warn" }
@@ -71,6 +86,7 @@ function General({ settings, harnesses, onSave }: Pick<Props, "settings" | "harn
 
   return (
     <>
+      <DesktopUpdateSettings />
       <div className="s-sec">
         <h3>Výchozí AI pro nový thread</h3>
         <div className="s-card">
@@ -404,21 +420,60 @@ export function SettingsModal({ settings, harnesses, projects, threads, approval
   const search = useRef<HTMLInputElement>(null)
   const [page, setPage] = useState<Page>(initial ?? "general")
   const [query, setQuery] = useState("")
+  const [dirty, setDirty] = useState(false)
+  const [pending, setPending] = useState<{ run: () => void }>()
+  const ui = useContext(WorkspaceContext)
+  const manager = canManage(ui?.workspace?.members[ui.view.account.id])
+  const availableWorkspacePages = workspacePages.filter(
+    (item) =>
+      ui &&
+      (!["mcps", "skills", "automation"].includes(item.id) || manager) &&
+      (item.id !== "automation" || ui.workspace?.kind === "server")
+  )
+  const available = [...pages, ...availableWorkspacePages]
+  const request = (task: () => void) => {
+    if (dirty) setPending({ run: task })
+    else task()
+  }
+  const navigate = (next: Page) => {
+    if (next !== page)
+      request(() => {
+        setDirty(false)
+        setPage(next)
+      })
+  }
+  useEffect(() => {
+    if (!dirty) return
+    const prevent = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", prevent)
+    return () => window.removeEventListener("beforeunload", prevent)
+  }, [dirty])
 
   // A modal <dialog> handles focus trapping and Esc by itself.
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal()
   }, [])
 
-  const shown = pages.filter((p) => `${p.title} ${p.words}`.toLowerCase().includes(query.trim().toLowerCase()))
-  const current = pages.find((p) => p.id === page) ?? pages[0]
+  const shown = available.filter((p) => `${p.title} ${p.words}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const current = available.find((p) => p.id === page) ?? pages[0]
 
   return (
     <dialog
       ref={dialog}
       className="settings"
       aria-label="Nastavení"
-      onClose={onClose}
+      onClose={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+      onCancel={(event) => {
+        if (event.target === event.currentTarget && dirty) {
+          event.preventDefault()
+          request(() => dialog.current?.close())
+        }
+      }}
       onKeyDown={(event) => {
         // "/" jumps to the search, unless something is being typed.
         const typing = event.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(event.target.tagName)
@@ -439,17 +494,44 @@ export function SettingsModal({ settings, harnesses, projects, threads, approval
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
-              const first = pages.find((p) => `${p.title} ${p.words}`.toLowerCase().includes(event.target.value.trim().toLowerCase()))
-              if (first) setPage(first.id)
+              const first = available.find((p) =>
+                `${p.title} ${p.words}`.toLowerCase().includes(event.target.value.trim().toLowerCase())
+              )
+              if (first && !dirty) setPage(first.id)
             }}
           />
         </label>
-        {shown.map((p) => (
-          <button key={p.id} type="button" className="item" aria-current={p.id === page ? "page" : undefined} onClick={() => setPage(p.id)}>
-            <Icon name={p.icon} size="s" />
-            {p.title}
-          </button>
-        ))}
+        {[
+          {
+            id: "application",
+            title: "Aplikace",
+            items: shown.filter((item) => pages.some((entry) => entry.id === item.id))
+          },
+          {
+            id: "workspace",
+            title: ui?.workspace?.name ?? "Workspace",
+            items: shown.filter((item) => workspacePages.some((entry) => entry.id === item.id))
+          }
+        ].map(
+          (group) =>
+            group.items.length > 0 && (
+              <div className="s-nav-group" key={group.id}>
+                <div className="s-nav-label">{group.title}</div>
+                {group.items.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="item"
+                    aria-current={p.id === page ? "page" : undefined}
+                    onClick={() => navigate(p.id)}
+                  >
+                    <Icon name={p.icon} size="s" />
+                    {p.title}
+                  </button>
+                ))}
+              </div>
+            )
+        )}
         {shown.length === 0 && <p className="empty">Nic nenalezeno.</p>}
       </nav>
       <div className="s-content">
@@ -459,13 +541,21 @@ export function SettingsModal({ settings, harnesses, projects, threads, approval
             <span className="sep">/</span>
             <span>{current?.title}</span>
           </div>
-          <button type="button" className="icon-btn" aria-label="Zavřít" title="Zavřít (Esc)" onClick={() => dialog.current?.close()}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Zavřít"
+            title="Zavřít (Esc)"
+            onClick={() => request(() => dialog.current?.close())}
+          >
             <Icon name="x" />
           </button>
         </div>
-        <div className={`s-page${page === "projects" ? " split" : ""}`}>
+        <div className={`s-page${page !== "general" && page !== "appearance" ? " split" : ""}`}>
           {page === "projects" ? (
             <Projects projects={projects} threads={threads} approvals={approvals} onError={onError} />
+          ) : page !== "general" && page !== "appearance" ? (
+            <WorkspaceSettings page={page} onClose={onClose} onDirtyChange={setDirty} />
           ) : (
             <div className="s-in">
               {page === "general" ? (
@@ -477,6 +567,18 @@ export function SettingsModal({ settings, harnesses, projects, threads, approval
           )}
         </div>
       </div>
+      {pending && (
+        <ConfirmDialog
+          title="Zahodit rozpracované změny?"
+          message="Neuložené změny nebo zobrazený přístupový údaj po zavření ztratíš."
+          confirm="Zahodit a pokračovat"
+          onConfirm={() => {
+            setDirty(false)
+            pending.run()
+          }}
+          onClose={() => setPending(undefined)}
+        />
+      )}
     </dialog>
   )
 }

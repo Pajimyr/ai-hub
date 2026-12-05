@@ -1,3 +1,4 @@
+import { HarnessAction, HarnessSection } from "../shared/harness.ts"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
@@ -11,8 +12,10 @@ import {
   UpdateThreadBody,
   UploadBody
 } from "../shared/schema.ts"
+import { modeRank } from "../shared/workspaces.ts"
+import { Actor } from "./workspaces/http.ts"
+import { Hub, capSettings } from "./workspaces/hub.ts"
 import { Chat, ChatError } from "./chat.ts"
-import { COOKIE, reject, sameToken } from "./guard.ts"
 
 const body = HttpServerRequest.schemaBodyJson
 
@@ -34,28 +37,14 @@ const encoder = new TextEncoder()
 
 const events = Effect.gen(function*() {
   const chat = yield* Chat
-  const messages = chat.events.pipe(Stream.map((event) => `data: ${JSON.stringify(event)}\n\n`))
+  const hub = yield* Hub, actor = yield* Actor
+  const messages = chat.events.pipe(Stream.filter(() => hub.disk.value.workspaces.some((w) => w.id === actor.workspaceId && !!w.members[actor.accountId])), Stream.map((event) => `data: ${JSON.stringify(event)}\n\n`))
   const keepAlive = Stream.tick("15 seconds").pipe(Stream.map(() => ": ping\n\n"))
   return HttpServerResponse.stream(
     Stream.merge(messages, keepAlive).pipe(Stream.map((chunk) => encoder.encode(chunk))),
     { contentType: "text/event-stream", headers: { "cache-control": "no-cache" } }
   )
 })
-
-/** Trades the token from the printed link for a cookie. */
-const login = (token: string) =>
-  Effect.gen(function*() {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const given = new URL(request.url, "http://localhost").searchParams.get("token") ?? ""
-    if (!sameToken(given, token)) return HttpServerResponse.text("Neplatný token", { status: 401 })
-    return HttpServerResponse.empty({
-      status: 303,
-      headers: {
-        location: "/",
-        "set-cookie": `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`
-      }
-    })
-  })
 
 /** Only raster images render inline; everything else downloads, so nothing uploaded can run as a page. */
 const download = Effect.gen(function*() {
@@ -107,8 +96,22 @@ const preview = Effect.gen(function*() {
   })
 }).pipe(Effect.catch(() => Effect.succeed(HttpServerResponse.text("Náhled není k dispozici", { status: 404 }))))
 
-export const apiRoutes = (token: string) => Layer.mergeAll(
-  HttpRouter.add("GET", "/api/login", login(token)),
+export const apiRoutes = () => Layer.mergeAll(
+  HttpRouter.add("GET", "/api/threads/:id/harness", respond(Effect.gen(function*() {
+    const chat = yield* Chat, query = yield* queryParams
+    const section = yield* Schema.decodeUnknownEffect(HarnessSection)(query.get("section") ?? "summary")
+    return yield* chat.harnessView(yield* threadId, section, query.get("sessionId") ?? undefined)
+  }))),
+  HttpRouter.add("POST", "/api/threads/:id/harness", respond(Effect.gen(function*() {
+    const chat = yield* Chat, hub = yield* Hub, actor = yield* Actor, id = yield* threadId
+    const action = yield* body(HarnessAction)
+    const snapshot = yield* chat.events.pipe(Stream.take(1), Stream.runCollect)
+    const event = snapshot[0]
+    const thread = event?.type === "snapshot" ? event.threads.find((t) => t.id === id) : undefined
+    if (thread) yield* Effect.try({ try: () => hub.assertMode(actor.workspaceId, thread.mode), catch: () => new ChatError({ status: 403, message: "Režim překračuje pravidla workspace" }) })
+    hub.noteActor(actor.workspaceId, id, actor.accountId)
+    return yield* chat.harnessAction(id, action)
+  }))),
   HttpRouter.add("GET", "/api/ping", HttpServerResponse.text("ok")),
   HttpRouter.add("GET", "/api/commands", listCommands),
   HttpRouter.add("GET", "/api/folders", folders),
@@ -164,7 +167,14 @@ export const apiRoutes = (token: string) => Layer.mergeAll(
     respond(Effect.gen(function*() {
       const chat = yield* Chat
       const { model, projectId, provider } = yield* body(CreateThreadBody)
-      return yield* chat.createThread(projectId || undefined, provider, model)
+      const thread = yield* chat.createThread(projectId || undefined, provider, model)
+      const hub = yield* Hub, actor = yield* Actor
+      const max = hub.workspace(actor.workspaceId).resources.maxMode
+      if (modeRank[thread.mode] > modeRank[max]) {
+        yield* chat.updateThread(thread.id, { mode: max })
+        return { ...thread, mode: max }
+      }
+      return thread
     }))
   ),
   HttpRouter.add(
@@ -172,7 +182,9 @@ export const apiRoutes = (token: string) => Layer.mergeAll(
     "/api/threads/:id",
     respond(Effect.gen(function*() {
       const chat = yield* Chat
-      yield* chat.updateThread(yield* threadId, yield* body(UpdateThreadBody))
+      const patch = yield* body(UpdateThreadBody), hub = yield* Hub, actor = yield* Actor
+      if (patch.mode) yield* Effect.try({ try: () => hub.assertMode(actor.workspaceId, patch.mode!), catch: () => new ChatError({ status: 403, message: "Režim překračuje pravidla workspace" }) })
+      yield* chat.updateThread(yield* threadId, patch)
     }))
   ),
   HttpRouter.add(
@@ -188,8 +200,16 @@ export const apiRoutes = (token: string) => Layer.mergeAll(
     "/api/threads/:id/messages",
     respond(Effect.gen(function*() {
       const chat = yield* Chat
-      const { attachments, issues, text } = yield* body(SendMessageBody)
-      yield* chat.send(yield* threadId, text, attachments ?? [], issues ?? [])
+      const { attachments, issues, text, workerId } = yield* body(SendMessageBody)
+      const id = yield* threadId, hub = yield* Hub, actor = yield* Actor
+      const snapshot = yield* chat.events.pipe(Stream.take(1), Stream.runCollect)
+      const event = snapshot[0]
+      const thread = event?.type === "snapshot" ? event.threads.find((t) => t.id === id) : undefined
+      if (thread) yield* Effect.try({ try: () => hub.assertMode(actor.workspaceId, thread.mode), catch: () => new ChatError({ status: 403, message: "Režim překračuje pravidla workspace, změňte režim threadu" }) })
+      const prior = hub.broker.disk.value.jobs.findLast((j) => j.workspaceId === actor.workspaceId && j.threadId === id)
+      const fresh = !!workerId && !!prior?.workerId && workerId !== prior.workerId
+      if (fresh && !["done", "abandoned"].includes(prior!.status)) return yield* new ChatError({ status: 409, message: "Před přesunem na jiný worker nejprve opusťte původní běh" })
+      yield* chat.send(id, text, attachments ?? [], issues ?? [], () => hub.noteActor(actor.workspaceId, id, actor.accountId, workerId), fresh)
     }))
   ),
   HttpRouter.add(
@@ -205,15 +225,8 @@ export const apiRoutes = (token: string) => Layer.mergeAll(
     "/api/settings",
     respond(Effect.gen(function*() {
       const chat = yield* Chat
-      yield* chat.updateSettings(yield* body(Settings))
+      const hub = yield* Hub, actor = yield* Actor
+      yield* chat.updateSettings(capSettings(yield* body(Settings), hub.workspace(actor.workspaceId).resources))
     }))
   )
 )
-
-export const guard = (token: string) => <E, R>(app: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
-  Effect.gen(function*() {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const rejection = reject(request, token)
-    if (rejection) return HttpServerResponse.text(rejection.reason, { status: rejection.status })
-    return yield* app
-  })

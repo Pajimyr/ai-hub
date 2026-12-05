@@ -75,6 +75,18 @@ Vite slouží pouze jako závislost Vitestu; web sestavuje a spouští Next.js. 
 - Hledání v threadech (`Ctrl+K`) v názvech i textu zpráv, bez ohledu na diakritiku.
 - Nastavení je modální okno (výchozí model, effort a oprávnění, vzhled, projekty, archiv) a ukládá se hned.
 
+## Aktualizace desktopové aplikace
+
+Linux AppImage kontroluje nové stabilní GitHub releasy po startu a každých šest hodin. V aplikaci nabídne stažení a potom restart s instalací. Ruční kontrola je v Nastavení → Obecné → Aktualizace aplikace. Zavření aplikace samo aktualizaci nenainstaluje.
+
+První verzi s updaterem je potřeba stáhnout ručně; dřívější sestavení updater nemají. Webový server a samostatné workery se tímto způsobem neaktualizují. Postup vydání a ověření je v [docs/updates.md](docs/updates.md).
+
+## Workspaces
+
+Horní lišta přepíná oddělené lokální a serverové workspaces. Správa obsahuje členství, MCPs, katalog skills, workery a u serverové varianty webhook pipelines s historií a obnovou po výpadku. Serverové workspaces zadávají práci samostatným workerům přes `npm run worker`. Stávající data zůstávají v původním lokálním workspace.
+
+Spuštění, pozvánky, Git checkouty na workerech, konfigurace a omezení jsou v [docs/workspaces.md](docs/workspaces.md).
+
 ## Oprávnění
 
 | Režim | Claude Code (`permissionMode`) | Codex (schvalování / sandbox) |
@@ -96,7 +108,7 @@ Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `POR
 
 ## Bezpečnost
 
-Server umí spustit na počítači cokoli. Poslouchá jen na `127.0.0.1`, vyžaduje token (soubor `token` v datové složce) a kontroluje `Host`, `Origin` a `Content-Type`. Nevystavuj ho do sítě.
+Server umí spustit na počítači cokoli. Poslouchá jen na `127.0.0.1`, vyžaduje token (soubor `token` v datové složce) a kontroluje `Host`, `Origin` a `Content-Type`. Vzdálený provoz serverových workspace vyžaduje výslovné nastavení veřejného originu a HTTPS proxy podle [návodu](docs/workspaces.md#server-a-přístup).
 
 ## Omezení prototypu
 

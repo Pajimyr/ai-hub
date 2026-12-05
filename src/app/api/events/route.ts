@@ -1,8 +1,6 @@
-import { Effect } from "effect"
-import { withApi } from "../../../server/runtime.ts"
-import { eventStream } from "../../../server/next-api.ts"
+import { dispatch } from "../../../server/runtime.ts"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-export const GET = withApi((chat) => Effect.sync(() => eventStream(chat)))
+export const GET = dispatch

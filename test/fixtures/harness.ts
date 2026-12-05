@@ -8,6 +8,7 @@ export const fixtureHarness = {
     name: "Demo (bez AI)",
     available: true,
     models: [
+      { id: "default", label: "Test default", efforts: [] },
       { id: "demo-fast", label: "Demo rychlé", efforts: ["low", "high"] },
       { id: "demo-slow", label: "Demo pomalé", efforts: [] }
     ]

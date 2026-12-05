@@ -66,7 +66,12 @@ jobs:
       - name: Build Electron AppImage
         run: npm run dist:linux
 
+      # Publish the manifest together with the AppImage; the updater verifies its SHA-512.
+      # Keep the release a draft until every asset is uploaded.
       - name: Create GitHub release
-        run: gh release create "$GITHUB_REF_NAME" release/*.AppImage --generate-notes --verify-tag
+        run: |
+          test -s release/latest-linux.yml
+          gh release create "$GITHUB_REF_NAME" release/*.AppImage release/latest-linux.yml --draft --generate-notes --verify-tag
+          gh release edit "$GITHUB_REF_NAME" --draft=false
         env:
           GH_TOKEN: ${{ github.token }}

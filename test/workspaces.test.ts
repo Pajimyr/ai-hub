@@ -1,0 +1,394 @@
+import { mkdtempSync, rmSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, describe, expect, it } from "vitest"
+import { Stream } from "effect"
+import { fixtureRuntime } from "./fixtures/harness.ts"
+import type { HarnessRuntime } from "../src/server/harness/index.ts"
+import { Broker, type Job } from "../src/server/workspaces/broker.ts"
+import { emptyResources, newAccount, WorkspaceHub } from "../src/server/workspaces/hub.ts"
+import { Pipelines } from "../src/server/workspaces/pipelines.ts"
+import { publicRepo } from "../src/server/workspaces/resources.ts"
+import { interpolate, mapValues, type Pipeline, type Workspace } from "../src/shared/workspaces.ts"
+
+const dirs: string[] = [],
+  hubs: WorkspaceHub[] = []
+const dir = () => {
+  const path = mkdtempSync(join(tmpdir(), "ai-hub-test-"))
+  dirs.push(path)
+  return path
+}
+const providers = fixtureRuntime
+const hub = (path = dir()) => {
+  const h = new WorkspaceHub(path, "test-token", providers)
+  hubs.push(h)
+  return h
+}
+afterEach(async () => {
+  await Promise.all(hubs.splice(0).map((h) => h.close()))
+  for (const p of dirs.splice(0)) rmSync(p, { recursive: true, force: true })
+})
+const snapshot = async (h: WorkspaceHub, w: Workspace) =>
+  h.runtime(w.id).runPromise((await h.chat(w.id)).events.pipe(Stream.take(1), Stream.runCollect))
+const wait = async (predicate: () => boolean | Promise<boolean>) => {
+  const deadline = Date.now() + 5000
+  while (!(await predicate())) {
+    if (Date.now() > deadline) throw new Error("Timed out")
+    await new Promise((done) => setTimeout(done, 20))
+  }
+}
+const pollInput = (ids: string[], active: string[] = []) => ({
+  capacity: 1,
+  workspaces: ids,
+  roots: ["/work"],
+  providers: fixtureRuntime.infos,
+  active
+})
+const job = (id: string, workspaceId: string, createdAt: number, patch: Partial<Job> = {}): Job => ({
+  id,
+  workspaceId,
+  threadId: id,
+  actorId: "owner",
+  provider: "claude",
+  status: "queued",
+  createdAt,
+  request: {
+    model: "demo-fast",
+    effort: undefined,
+    prompt: "hello",
+    instructions: "",
+    resume: undefined,
+    cwd: `/work/${id}`,
+    mode: "ask",
+    files: []
+  },
+  resources: emptyResources(),
+  events: [],
+  ...patch
+})
+
+describe("workspace boundaries and membership", () => {
+  it("keeps independent projects, settings, threads and data files", async () => {
+    const h = hub(),
+      a = h.create("owner", "A", "local"),
+      b = h.create("owner", "B", "local")
+    const chat = await h.chat(a.id)
+    const thread = await h.runtime(a.id).runPromise(chat.createThread(undefined, "claude", "demo-fast"))
+    await h.runtime(a.id).runPromise(chat.createProject(dir()))
+    const events = await snapshot(h, b)
+    expect(events[0]).toMatchObject({ type: "snapshot", threads: [], projects: [] })
+    expect((await snapshot(h, a))[0]).toMatchObject({ threads: [expect.objectContaining({ id: thread.id })] })
+    expect(readFileSync(join(h.dataDir, "workspaces", a.id, "data.json"), "utf8")).toContain(thread.id)
+    await expect(
+      h.runtime(b.id).runPromise((await h.chat(b.id)).updateThread(thread.id, { title: "leak" }))
+    ).rejects.toThrow()
+  })
+  it("requires a specific invitation and acceptance; local workspace stays single-owner", () => {
+    const h = hub(),
+      w = h.create("owner", "Team", "server"),
+      member = newAccount("Člen")
+    h.disk.value.accounts.push(member)
+    expect(() => h.role(w.id, member.id)).toThrow("Nemáte přístup")
+    expect(() => h.accept(w.id, member.id)).toThrow("Pozvánka")
+    h.invite(w.id, "owner", member.id)
+    expect(() => h.role(w.id, member.id)).toThrow()
+    h.accept(w.id, member.id)
+    expect(h.role(w.id, member.id)).toBe("member")
+    expect(() => h.invite("local", "owner", member.id)).toThrow("jediného vlastníka")
+    expect(h.view(member.id).workspaces.map((workspace) => workspace.id)).toEqual([w.id])
+    expect(h.view(member.id)).not.toHaveProperty("token")
+    expect(JSON.stringify(h.view(member.id))).not.toContain(member.token)
+  })
+  it("reserves admin promotion, deletion and ownership transfer to the owner", async () => {
+    const h = hub(),
+      w = h.create("owner", "Team", "server")
+    w.members.alice = "admin"
+    w.members.bob = "member"
+    await expect(h.member(w.id, "alice", "bob", "admin")).rejects.toThrow("oprávnění")
+    await expect(h.member(w.id, "owner", "owner", "remove")).rejects.toThrow("vlastnictví")
+    h.transfer(w.id, "owner", "alice")
+    expect(w.members.owner).toBe("owner")
+    h.transfer(w.id, "alice", "alice")
+    expect(w.members.alice).toBe("owner")
+    expect(w.members.owner).toBe("admin")
+    expect(Object.values(w.members).filter((r) => r === "owner")).toHaveLength(1)
+  })
+  it("members can stop their own runs, admins can stop any, removal revokes access", async () => {
+    const h = hub(),
+      w = h.create("owner", "Team", "server")
+    w.members.alice = "member"
+    w.members.bob = "member"
+    h.noteActor(w.id, "thread", "alice")
+    await expect(h.authorize(w.id, "bob", "POST", "/api/threads/thread/interrupt")).rejects.toThrow(
+      "Cizí běh"
+    )
+    await expect(h.authorize(w.id, "alice", "POST", "/api/threads/thread/interrupt")).resolves.toBeUndefined()
+    await expect(h.authorize(w.id, "owner", "POST", "/api/threads/thread/interrupt")).resolves.toBeUndefined()
+    await h.member(w.id, "owner", "alice", "remove")
+    expect(() => h.role(w.id, "alice")).toThrow()
+    await expect(h.authorize(w.id, "bob", "PUT", "/api/settings")).rejects.toThrow("oprávnění")
+  })
+  it("enforces maximum permission mode", () => {
+    const h = hub(),
+      w = h.create("owner", "Team", "server")
+    w.resources = { ...w.resources, maxMode: "ask" }
+    expect(() => h.assertMode(w.id, "plan")).not.toThrow()
+    expect(() => h.assertMode(w.id, "full")).toThrow("pravidla")
+  })
+})
+describe("worker scheduling and durable recovery", () => {
+  it("selects oldest eligible work across workspaces with one shared capacity", () => {
+    const broker = new Broker(dir()),
+      worker = broker.register("owner", "W")
+    worker.approved = ["a", "b"]
+    broker.disk.value.jobs.push(job("new", "a", 20), job("old", "b", 10))
+    expect(broker.poll(worker, pollInput(["a", "b"])).jobs.map((j) => j.id)).toEqual(["old"])
+    expect(broker.poll(worker, pollInput(["a", "b"], ["old"])).jobs).toEqual([])
+  })
+  it("requires operator consent, owner approval, matching provider and requested worker", () => {
+    const broker = new Broker(dir()),
+      worker = broker.register("owner", "W")
+    broker.disk.value.jobs.push(job("x", "a", 1))
+    expect(broker.poll(worker, pollInput(["a"])).jobs).toEqual([])
+    worker.approved = ["a"]
+    expect(broker.poll(worker, pollInput([])).jobs).toEqual([])
+    expect(broker.poll(worker, { ...pollInput(["a"]), providers: [] }).jobs).toEqual([])
+    broker.disk.value.jobs[0]!.requestedWorker = "different"
+    expect(broker.poll(worker, pollInput(["a"])).jobs).toEqual([])
+    delete broker.disk.value.jobs[0]!.requestedWorker
+    expect(broker.poll(worker, pollInput(["a"])).jobs).toHaveLength(1)
+  })
+  it("never reassigns running work after coordinator restart or missing worker", () => {
+    const path = dir(),
+      broker = new Broker(path),
+      worker = broker.register("owner", "W")
+    worker.approved = ["a"]
+    broker.disk.value.jobs.push(job("x", "a", 1))
+    broker.poll(worker, pollInput(["a"]))
+    const restored = new Broker(path),
+      same = restored.authenticate(worker.token)!,
+      other = restored.register("owner", "Other")
+    other.approved = ["a"]
+    expect(restored.poll(other, pollInput(["a"])).jobs).toEqual([])
+    restored.poll(same, pollInput(["a"]))
+    expect(restored.disk.value.jobs[0]?.status).toBe("interrupted")
+    expect(restored.poll(other, pollInput(["a"])).jobs).toEqual([])
+  })
+  it("deduplicates replayed output and keeps late abandoned output on its original job", () => {
+    const broker = new Broker(dir()),
+      worker = broker.register("owner", "W")
+    worker.approved = ["a"]
+    broker.disk.value.jobs.push(job("x", "a", 1))
+    broker.poll(worker, pollInput(["a"]))
+    const events: Job["events"] = [{ type: "delta", block: "x", text: "hello" }]
+    broker.ingest(worker, "x", 0, events)
+    broker.ingest(worker, "x", 0, events)
+    expect(broker.disk.value.jobs[0]?.events).toEqual(events)
+    broker.disk.value.jobs[0]!.status = "abandoned"
+    let delivered = false
+    broker.listeners.set("x", {
+      offset: 0,
+      emit: () => {
+        delivered = true
+      },
+      ask: async () => ({ behavior: "deny" })
+    })
+    broker.ingest(worker, "x", 1, [{ type: "completed" }], undefined, true)
+    expect(delivered).toBe(false)
+    expect(broker.disk.value.jobs[0]?.status).toBe("abandoned")
+    expect(broker.disk.value.jobs[0]?.events).toHaveLength(2)
+  })
+  it("revoking a worker queues a stop without silently moving its job", () => {
+    const broker = new Broker(dir()),
+      worker = broker.register("owner", "W")
+    worker.approved = ["a"]
+    broker.disk.value.jobs.push(job("x", "a", 1))
+    broker.poll(worker, pollInput(["a"]))
+    broker.revoke(worker.id, "a")
+    expect(broker.poll(worker, pollInput(["a"], ["x"])).cancel).toContain("x")
+    expect(broker.disk.value.jobs[0]?.status).toBe("cancelled")
+  })
+  it("recovers queued and running thread jobs without creating a duplicate", async () => {
+    const path = dir(),
+      first = hub(path),
+      w = first.create("owner", "Server", "server")
+    const chat = await first.chat(w.id),
+      runtime = first.runtime(w.id)
+    const thread = await runtime.runPromise(chat.createThread(undefined, "claude", "demo-fast"))
+    await runtime.runPromise(
+      chat.send(thread.id, "accepted", [], [], () => first.noteActor(w.id, thread.id, "owner"))
+    )
+    await wait(() => first.broker.disk.value.jobs.length === 1)
+    const jobId = first.broker.disk.value.jobs[0]!.id
+    await first.close()
+    hubs.splice(hubs.indexOf(first), 1)
+    expect(first.broker.disk.value.jobs[0]?.status).toBe("queued")
+    const second = hub(path)
+    await second.chat(w.id)
+    await wait(() => second.broker.listeners.has(jobId))
+    expect(second.broker.disk.value.jobs).toHaveLength(1)
+    expect(second.broker.disk.value.jobs[0]?.id).toBe(jobId)
+  })
+})
+const setupPipeline = () => {
+  const h = hub(),
+    w = h.create("owner", "Server", "server")
+  const pipeline: Pipeline = {
+    id: "p",
+    name: "Test",
+    enabled: true,
+    responsibleId: "owner",
+    secret: "",
+    threadId: "",
+    keyPath: "issue.id",
+    filterPath: "action",
+    filterValue: "opened",
+    steps: [{ kind: "approval", value: "Review" }]
+  }
+  w.pipelines.push(pipeline)
+  h.disk.save()
+  return { h, w, pipeline, pipelines: new Pipelines(h) }
+}
+describe("pipelines and resources", () => {
+  it("deduplicates event IDs, snapshots definitions and persists original inputs", () => {
+    const { h, w, pipeline, pipelines } = setupPipeline()
+    const event = { issue: { id: 1 }, action: "opened" }
+    const run = pipelines.accept(w.id, pipeline.id, "delivery", event)
+    w.pipelines = [{ ...pipeline, steps: [{ kind: "http", value: "new" }] }]
+    expect(pipelines.accept(w.id, pipeline.id, "delivery", event)).toBe(run)
+    const restored = new Pipelines(h)
+    expect(restored.disk.value.runs).toHaveLength(1)
+    expect(restored.disk.value.runs[0]?.pipeline.steps[0]?.kind).toBe("approval")
+    expect(restored.disk.value.runs[0]?.event).toEqual(event)
+    expect(pipelines.accept(w.id, pipeline.id, "skip", { action: "closed" })).toEqual({ ignored: true })
+  })
+  it("preserves approvals after restart and never automatically repeats an unknown HTTP effect", () => {
+    const { h, w, pipelines } = setupPipeline()
+    pipelines.accept(w.id, "p", "one", { issue: { id: 1 }, action: "opened" })
+    const run = pipelines.disk.value.runs[0]!
+    run.status = "approval"
+    pipelines.disk.save()
+    expect(new Pipelines(h).disk.value.runs[0]?.status).toBe("approval")
+    run.status = "running"
+    pipelines.disk.save()
+    const restored = new Pipelines(h),
+      recovered = restored.disk.value.runs[0]!
+    expect(recovered.status).toBe("unknown")
+    expect(() => restored.action(run.id, "retry", "owner", false)).toThrow("podruhé")
+    restored.action(run.id, "complete", "owner", false)
+    expect(recovered.index).toBe(1)
+    expect(recovered.status).toBe("queued")
+  })
+  it("keeps events to the same key ordered and does not repeat completed steps", async () => {
+    const { h, w, pipelines } = setupPipeline()
+    pipelines.accept(w.id, "p", "one", { issue: { id: 1 }, action: "opened" })
+    pipelines.accept(w.id, "p", "two", { issue: { id: 1 }, action: "opened" })
+    await pipelines.tick()
+    await wait(() => pipelines.disk.value.runs[0]?.status === "approval")
+    expect(pipelines.disk.value.runs[1]?.status).toBe("queued")
+    pipelines.action(pipelines.disk.value.runs[0]!.id, "approve", "owner", false)
+    await pipelines.tick()
+    await wait(() => pipelines.disk.value.runs[0]?.status === "done")
+    await pipelines.tick()
+    await wait(() => pipelines.disk.value.runs[1]?.status === "approval")
+    expect(pipelines.disk.value.runs[1]?.threadId).toBe(pipelines.disk.value.runs[0]?.threadId)
+    expect(h.disk.value.workspaces).toContain(w)
+  })
+  it("substitutes input values without executing expressions", () => {
+    expect(
+      interpolate("{{event.issue.title}} {{outputs.0}} {{event.missing}}", {
+        event: { issue: { title: "Hello" } },
+        outputs: ["World"]
+      })
+    ).toBe("Hello World ")
+    expect(interpolate("{{event.constructor}}", { event: {} })).toBe("")
+  })
+  it("accepts only public HTTPS GitHub repository URLs", () => {
+    expect(publicRepo("https://github.com/Pajimyr/ai-hub")).toBe("https://github.com/Pajimyr/ai-hub")
+    for (const url of [
+      "file:///tmp/x",
+      "https://user:pass@github.com/a/b",
+      "ssh://github.com/a/b",
+      "https://localhost/a/b",
+      "https://github.com/a/b/tree/main"
+    ])
+      expect(() => publicRepo(url)).toThrow()
+  })
+  it("captures resources at the start of a local run", async () => {
+    const path = dir()
+    let seen: unknown
+    const capture: HarnessRuntime["Service"] = {
+      ...fixtureRuntime,
+      execute: async (_id, request) => {
+        seen = structuredClone(request.resources)
+        request.emit({ type: "completed" })
+      }
+    }
+    const h = new WorkspaceHub(path, "test", capture)
+    hubs.push(h)
+    const w = h.create("owner", "Local", "local")
+    const chat = await h.chat(w.id)
+    w.resources = {
+      ...w.resources,
+      skills: [{ name: "one", content: "original", revision: "1", source: "repo" }]
+    }
+    const thread = await h.runtime(w.id).runPromise(chat.createThread(undefined, "claude", "demo-fast"))
+    await h.runtime(w.id).runPromise(chat.send(thread.id, "hi", [], []))
+    w.resources = emptyResources()
+    await wait(() => !!seen)
+    expect(seen).toMatchObject({ skills: [{ name: "one", revision: "1" }] })
+  })
+})
+
+describe("worker files and skill snapshots", () => {
+  it("rejects symlink escapes before creating a worker directory", async () => {
+    const { symlinkSync, mkdirSync } = await import("node:fs")
+    const { workerDirectory } = await import("../src/server/workspaces/files.ts")
+    const root = dir(),
+      outside = dir()
+    mkdirSync(join(root, "project"))
+    symlinkSync(outside, join(root, "escape"))
+    expect(workerDirectory(join(root, "project", "new"), [root])).toBe(join(root, "project", "new"))
+    expect(() => workerDirectory(join(root, "escape", "new"), [root])).toThrow("přístup")
+    expect(() => workerDirectory(outside, [root])).toThrow("přístup")
+  })
+  it("copies supporting skill files, isolates versions and rejects traversal", async () => {
+    const { materializeSkills } = await import("../src/server/workspaces/resources.ts")
+    const root = dir()
+    const resources = {
+      ...emptyResources(),
+      skills: [
+        {
+          name: "example",
+          source: "repo",
+          revision: "1",
+          content: "Version one",
+          files: { "scripts/run.py": Buffer.from("print('one')").toString("base64") }
+        }
+      ]
+    }
+    const first = materializeSkills(resources, root)
+    expect(readFileSync(join(first, "example", "scripts", "run.py"), "utf8")).toBe("print('one')")
+    const second = materializeSkills(
+      { ...resources, skills: [{ ...resources.skills[0]!, content: "Version two", revision: "2" }] },
+      root
+    )
+    expect(second).not.toBe(first)
+    expect(readFileSync(join(first, "example", "SKILL.md"), "utf8")).toBe("Version one")
+    expect(() =>
+      materializeSkills(
+        { ...resources, skills: [{ ...resources.skills[0]!, files: { "../../escape": "eA==" } }] },
+        root
+      )
+    ).toThrow("adresáři")
+  })
+})
+
+it("maps untrusted webhook text as HTTP data without changing URL or headers", () => {
+  const payload = JSON.stringify({ injected: true, url: "https://attacker.example", body: "untrusted" })
+  const input = { url: "https://example.com", body: { title: "{{event.title}}", issue: "{{event.issue}}" } }
+  expect(mapValues(input, { event: { title: payload, issue: { id: 1 } } })).toEqual({
+    url: "https://example.com",
+    body: { title: payload, issue: { id: 1 } }
+  })
+})

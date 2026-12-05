@@ -5,7 +5,7 @@ Pojmy pro pracovní prostředí a vykonávání práce pomocí AI agentů.
 ## Language
 
 **Workspace**:
-Samostatné pracovní prostředí s vlastními MCPs, skills, webhook pipelines, issues, členstvím uživatelů a workery.
+Samostatné pracovní prostředí s vlastními MCPs, skills, webhook pipelines, thready, členstvím uživatelů a workery.
 
 **Lokální workspace**:
 Workspace jednoho vlastníka provozovaný v klientovi, jehož data jsou uložená v uživatelově počítači. Po zavření klienta přestává řídit spouštění nových úloh.
@@ -19,14 +19,20 @@ Připojený proces, který vykonává práci workspace prostřednictvím agenta.
 **Agent**:
 AI vykonavatel pracující uvnitř workeru na zadané úloze.
 
-**Webhook pipeline**:
-Automatický postup spuštěný přijetím webhook události. Může vytvářet issues, zadávat práci agentům a ukládat výsledky.
+**Skill**:
+Instrukce pro agenta v souboru SKILL.md, případně s podpůrnými soubory.
 
-**Issue**:
-Zadání práce pro člověka nebo agenta, které existuje nezávisle na jednotlivých pokusech o vyřešení.
+**Katalog skills**:
+Jeden veřejný GitHub repozitář, ze kterého lze prohlížet a vybírat konkrétní skills k instalaci.
+
+**Nainstalovaný skill**:
+Samostatná kopie skillu v konkrétním workspace se zachycenou zdrojovou revizí. Se zdrojem se nesynchronizuje, aktualizace i kopírování jsou výslovné akce.
+
+**Webhook pipeline**:
+Automatický postup spuštěný přijetím webhook události. Může vytvářet thready nebo v nich pokračovat, zadávat práci agentům, volat HTTP služby a ukládat výsledky.
 
 **Běh agenta**:
-Konkrétní spuštění agenta s vlastním průběhem a výsledkem. Jedno issue může mít více běhů.
+Konkrétní spuštění agenta s vlastním průběhem a výsledkem. Thread může obsahovat více běhů.
 
 **Thread**:
 Konverzace uživatele s agentem, která se vede a uklízí jako jeden celek. Je zařazena právě v jedné sekci: Pinned, Active, Snoozed nebo Settled. Thread, který čeká na uživatele, je v Active.

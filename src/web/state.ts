@@ -1,3 +1,4 @@
+import { apiUrl } from "./workspace-api.ts"
 import { useEffect, useReducer } from "react"
 import type { Activity, Approval, ProjectInfo, HarnessRuntimeInfo, ServerEvent, Settings, Thread } from "../shared/schema.ts"
 import { isRunning } from "../shared/threads.ts"
@@ -81,6 +82,8 @@ export const reducer = (state: State, action: Action): State => {
     }
     case "projects":
       return { ...state, projects: action.projects }
+    case "harnesses":
+      return { ...state, harnesses: action.harnesses }
     case "settings":
       return { ...state, settings: action.settings }
   }
@@ -93,13 +96,13 @@ export const useServerState = (): State => {
     let source: EventSource
     let retry: ReturnType<typeof setTimeout> | undefined
     const connect = () => {
-      source = new EventSource("/api/events")
+      source = new EventSource(apiUrl("/api/events"))
       source.addEventListener("message", (event) => dispatch(JSON.parse(event.data) as ServerEvent))
       source.addEventListener("open", () => dispatch({ type: "connection", connected: true }))
       source.addEventListener("error", () => {
         dispatch({ type: "connection", connected: false })
         // EventSource hides the status code, so ask separately.
-        void fetch("/api/ping").then((response) => {
+        void fetch(apiUrl("/api/ping")).then((response) => {
           if (response.status === 401) dispatch({ type: "unauthorized" })
         }, () => {})
         // A non-200 reply (server still starting, proxy error) closes the source for good.

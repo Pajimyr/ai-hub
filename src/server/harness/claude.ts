@@ -268,7 +268,9 @@ export const runClaude = async (request: TurnRequest, harness = new ClaudeHarnes
   } })
   request.signal.addEventListener("abort", onAbort, { once: true })
   try {
+    const instructions = request.instructions + (request.resources?.skills.map((skill) => `\n<workspace-skill name="${skill.name}" revision="${skill.revision}">\n${skill.content}\n</workspace-skill>`).join("\n") ?? "")
     harness.commands.configure.run({ state, options: {
+      ...(request.resources ? { mcpServers: Object.fromEntries(request.resources.mcps.map((m) => [m.name, { type: "http" as const, url: m.url }])), strictMcpConfig: true } : {}),
       // Attachments live outside the project; reading them needs no extra approval.
       ...(request.files[0] ? { additionalDirectories: [dirname(dirname(request.files[0].path))] } : {}),
       cwd: request.cwd,
@@ -283,7 +285,7 @@ export const runClaude = async (request: TurnRequest, harness = new ClaudeHarnes
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
-        ...(request.instructions ? { append: request.instructions } : {})
+        ...(instructions ? { append: instructions } : {})
       },
       // Own process group, so an interrupt also takes down running commands.
       spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
