@@ -18,10 +18,17 @@ const reachable = () =>
     () => false
   )
 
-/** Reuses a server that is already running, otherwise starts one with the system Node. */
+/**
+ * Reuses a server that is already running, otherwise starts the bundled server.
+ * The Electron binary runs it as plain Node (ELECTRON_RUN_AS_NODE), so no system Node or tsx is needed.
+ */
 const ensureServer = async () => {
   if (await reachable()) return
-  server = spawn("node", ["--import", "tsx", "src/server/main.ts"], { cwd: root, stdio: "inherit" })
+  server = spawn(process.execPath, [join(root, "dist", "server", "main.mjs")], {
+    cwd: root,
+    stdio: "inherit",
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+  })
   for (let attempt = 0; attempt < 150; attempt++) {
     if (server.exitCode !== null) break
     // The API answers 503 until its services are ready.

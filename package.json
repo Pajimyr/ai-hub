@@ -1,6 +1,6 @@
 {
   "name": "ai-hub",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -24,6 +24,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "oxlint": "1.94.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
@@ -35,19 +36,21 @@
     "dev:server": "tsx watch src/server/main.ts",
     "dev:web": "vite",
     "build": "vite build",
+    "build:server": "esbuild src/server/main.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server/main.mjs",
     "typecheck": "tsc",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run --root .",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "electron": "node scripts/install-electron.mjs && vite build && electron electron/main.cjs",
-    "dist:linux": "vite build && electron-builder --linux AppImage"
+    "electron": "node scripts/install-electron.mjs && vite build && npm run build:server && electron electron/main.cjs",
+    "dist:linux": "vite build && npm run build:server && electron-builder --linux AppImage"
   },
   "build": {
     "appId": "dev.ai-hub.app",
     "productName": "ai-hub",
+    "asar": false,
     "files": [
       "electron/**/*",
-      "src/**/*",
+      "dist/server/**/*",
       "dist/web/**/*",
       "package.json"
     ],
