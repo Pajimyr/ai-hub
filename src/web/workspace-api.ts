@@ -13,7 +13,7 @@ export const workspaceRequest = async <A>(path: string, body?: unknown): Promise
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
   )
   const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error ?? `Chyba ${response.status}`)
+  if (!response.ok) throw new Error(response.status === 401 ? "Chybí přístup. Otevři odkaz s přístupovým tokenem." : data.error ?? `Chyba ${response.status}`)
   return data as A
 }
 export const workspaceAction = <A = unknown>(op: string, fields: Record<string, unknown> = {}) =>

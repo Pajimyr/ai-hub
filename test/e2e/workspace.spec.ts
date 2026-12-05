@@ -77,7 +77,7 @@ test("keeps issue mentions, file uploads, text previews and sending", async ({ p
   await page.locator(".attachments .thumb").click()
   await expect(page.getByRole("dialog")).toContainText("Obsah přílohy")
   await page.keyboard.press("Escape")
-  const sending = page.waitForRequest((entry) => entry.url().endsWith("/messages") && entry.method() === "POST")
+  const sending = page.waitForRequest((entry) => new URL(entry.url()).pathname.endsWith("/messages") && entry.method() === "POST")
   await page.getByRole("button", { name: "Odeslat", exact: true }).click()
   await expect(page.locator(".markdown").last()).toContainText("demo odpověď")
   const sent = (await sending).postDataJSON()
