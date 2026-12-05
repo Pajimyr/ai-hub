@@ -4,7 +4,7 @@ import {
   CreateProjectBody,
   CreateThreadBody,
   DecisionBody,
-  ProviderId,
+  HarnessId,
   SendMessageBody,
   Settings,
   UpdateProjectBody,
@@ -76,7 +76,7 @@ const listCommands = respond(Effect.gen(function*() {
   const chat = yield* Chat
   const request = yield* HttpServerRequest.HttpServerRequest
   const query = new URL(request.url, "http://localhost").searchParams
-  const provider = yield* Schema.decodeUnknownEffect(ProviderId)(query.get("provider"))
+  const provider = yield* Schema.decodeUnknownEffect(HarnessId)(query.get("provider"))
   return yield* chat.commands(provider, query.get("cwd") ?? "")
 }))
 

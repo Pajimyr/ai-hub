@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from "react"
-import type { Activity, Approval, ProjectInfo, ProviderInfo, ServerEvent, Settings, Thread } from "../shared/schema.ts"
+import type { Activity, Approval, ProjectInfo, HarnessRuntimeInfo, ServerEvent, Settings, Thread } from "../shared/schema.ts"
 import { isRunning } from "../shared/threads.ts"
 
 export interface State {
@@ -10,7 +10,7 @@ export interface State {
   readonly projects: ReadonlyArray<ProjectInfo>
   readonly threads: Readonly<Record<string, Thread>>
   readonly settings: Settings | undefined
-  readonly providers: ReadonlyArray<ProviderInfo>
+  readonly harnesses: ReadonlyArray<HarnessRuntimeInfo>
   readonly activity: Readonly<Record<string, Activity>>
 }
 
@@ -22,7 +22,7 @@ export const initialState: State = {
   projects: [],
   threads: {},
   settings: undefined,
-  providers: [],
+  harnesses: [],
   activity: {}
 }
 
@@ -49,7 +49,7 @@ export const reducer = (state: State, action: Action): State => {
         projects: action.projects,
         threads: Object.fromEntries(action.threads.map((t) => [t.id, t])),
         settings: action.settings,
-        providers: action.providers
+        harnesses: action.harnesses
       }
     case "thread":
       return { ...state, threads: { ...state.threads, [action.thread.id]: action.thread } }

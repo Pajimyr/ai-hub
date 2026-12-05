@@ -1,5 +1,5 @@
 import type { Message, Part, ToolPart } from "../shared/schema.ts"
-import type { ProviderEvent } from "./providers/types.ts"
+import type { HarnessEvent } from "./harness/types.ts"
 
 export type PartChange =
   | { readonly type: "delta"; readonly index: number; readonly offset: number; readonly text: string }
@@ -24,7 +24,7 @@ export const answerBuilder = () => {
       parts[at] = { type: "text", text: part.text + text }
       return { type: "delta", index: at, offset: part.text.length, text }
     },
-    tool: (update: Extract<ProviderEvent, { type: "tool" }>["tool"]): PartChange => {
+    tool: (update: Extract<HarnessEvent, { type: "tool" }>["tool"]): PartChange => {
       const blank: ToolPart = { type: "tool", id: update.id, name: "nástroj", summary: "", status: "running" }
       const at = place(`tool:${update.id}`, blank)
       const before = parts[at] as ToolPart

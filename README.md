@@ -1,6 +1,6 @@
 # ai-hub
 
-Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. TypeScript, Effect 4, React, Oxlint.
+Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. Frontend používá **Next.js 16 (App Router), React a TypeScript**, backendové rozhraní zůstává stejné. Oxlint pro lintování.
 
 ## Spuštění
 
@@ -8,10 +8,25 @@ Potřebuje Node 22.12+ a přihlášené `claude` nebo `codex`. Bez nich jde UI v
 
 ```sh
 npm install
+npm run dev
+```
+
+Web i původní Effect API běží v jednom Next.js procesu na `http://127.0.0.1:4317`. Server vypíše přihlašovací odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). Otevři ho jednou, prohlížeč si token zapamatuje. Žádné samostatné API ani proxy se nenastavuje.
+
+Jinou datovou složku a port nastavíš při spuštění:
+
+```sh
+AI_HUB_DATA=/cesta/k/datum PORT=4318 npm run dev
+```
+
+Produkční sestavení a spuštění:
+
+```sh
+npm run build
 npm start
 ```
 
-Server vypíše odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). Otevři ho jednou, prohlížeč si token zapamatuje.
+Build vytváří samostatný Next.js server v `dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
 
 ### Electron
 
@@ -19,14 +34,26 @@ Server vypíše odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). O
 npm run electron
 ```
 
-Okno nad stejným serverem (běžící použije, jinak ho spustí). Zatím jen vývojové spuštění, bez balíčkování. Ubuntu navíc chce jednou nastavit sandbox:
+Okno nad stejným Next.js serverem a skutečným backendem (běžící použije, jinak spustí `dist/web/server.js` přes Electron jako Node). Token v datové složce se vytvoří při startu backendu a okno ho použije pro přihlášení. Linuxový AppImage vytvoří `npm run dist:linux`.
+
+Ubuntu navíc chce jednou nastavit sandbox:
 
 ```sh
 sudo chown root:root node_modules/electron/dist/chrome-sandbox
 sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 ```
 
-Vývoj ve dvou terminálech: `npm run dev:server` a `npm run dev:web`. Kontrola: `npm run check`.
+### Struktura a ověření
+
+- `src/app`: kořenový layout, stránka a samostatné Next.js Route Handlers pro všech 19 původních API endpointů. Interaktivní workspace se načítá v browseru, aby URL hash, uložený sidebar a portály fungovaly stejně jako před migrací.
+- `src/web`: původní komponenty, hooky a nezměněné CSS.
+- `src/server`: původní backend obnovený z historie před `1815fa1`, včetně Claude Agent SDK, Codex app-serveru, úložiště, schvalování a příloh. `next-api.ts` zajišťuje autentizaci, validaci, streamování a sdílený Effect runtime; `runtime.ts` udržuje jednu instanci služeb i při vývojovém reloadu. `http.ts` a `application.ts` zůstávají pro volitelné samostatné API. Next.js ji připraví při startu přes `src/instrumentation.ts`. `main.ts` zůstává volitelným samostatným vstupem pouze pro API.
+- `src/shared`: původní schémata a pomocné funkce společné webu i backendu. `src/core` obsahuje původní Harness rozhraní a Codex SDK implementaci.
+- `scripts/prepare-web-assets.mjs`: z původního SVG vytváří obě rychlosti animace a kopíruje lokální PDF worker. Spouští se automaticky před vývojem i buildem.
+- `npm test`: původní parsery, stav, řazení threadů a slash příkazy plus integrace skutečného API (přihlášení, ochrana Origin, streamované Demo odpovědi, zápis dat, soubory a schvalování).
+- `npm run test:e2e`: produkční build a prohlížečové testy se skutečným backendem v dočasné datové složce. Ověřují thready, zprávy, schvalování, přílohy, PDF worker, nastavení, zkratky a úzké rozložení. Osm screenshotových kontrol porovnává desktop, úzké okno, nastavení a nabídku modelů s původním Vite webem v obou motivech. Potřebují Chrome; vlastní cestu lze zadat přes `CHROME_PATH`. Pouze externí GitHub issue návrhy mají v testu pevnou odpověď.
+
+Vite slouží pouze jako závislost Vitestu; web sestavuje a spouští Next.js. Původní backendové testy byly obnoveny spolu s backendem.
 
 ## Co umí
 
@@ -43,7 +70,7 @@ Vývoj ve dvou terminálech: `npm run dev:server` a `npm run dev:web`. Kontrola:
 - Průběžný text, volání nástrojů s výstupem, stav, časomíra a tokeny.
 - Přerušení tlačítkem nebo `Esc` ukončí CLI i běžící příkaz. Konverzace pak pokračuje v téže session.
 - Fronta zprávy během odpovědi, nastavení.
-- `/` otevře nabídku příkazů (šipky, `Tab`/`Enter`, `Esc`). Claude: vše, co hlásí CLI. Codex: tvoje skilly, `/compact` a `/review`.
+- `/` otevře nabídku příkazů (šipky, `Tab`/`Enter`, `Esc`). Claude: vše, co hlásí CLI. Codex: tvoje skilly.
 - Přílohy: tlačítko, přetažení nebo vložení ze schránky, 10 souborů po 20 MB.
 - Hledání v threadech (`Ctrl+K`) v názvech i textu zpráv, bez ohledu na diakritiku.
 - Nastavení je modální okno (výchozí model, effort a oprávnění, vzhled, projekty, archiv) a ukládá se hned.
@@ -63,9 +90,9 @@ Chování odpovídá samotným CLI. Co máš povolené ve svém nastavení Claud
 
 ## Jak to funguje
 
-Claude běží přes Claude Agent SDK nad nainstalovaným `claude`, Codex přes `codex app-server`. Na každý tah se spustí proces ve vlastní skupině, aby ho šlo celý ukončit. Události jdou do prohlížeče přes SSE.
+Claude běží přes Claude Agent SDK nad nainstalovaným `claude`, Codex přes oficiální `@openai/codex-sdk` a `runStreamed()`. Na každý tah se spustí proces ve vlastní skupině, aby ho šlo celý ukončit. Události jdou do prohlížeče přes SSE.
 
-Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `PORT`). Formát má číslo verze: starý `data.json` se přejmenuje na `.bak` a převezmou se jen nastavení. Slovník pojmů je v [GLOSSARY.md](GLOSSARY.md).
+Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `PORT`). Electron používá stejnou složku pro token. Formát má číslo verze: starý `data.json` se přejmenuje na `.bak` a převezmou se jen nastavení. Slovník pojmů je v [GLOSSARY.md](GLOSSARY.md).
 
 ## Bezpečnost
 
@@ -83,3 +110,49 @@ Server umí spustit na počítači cokoli. Poslouchá jen na `127.0.0.1`, vyžad
 - Příkazy spuštěné na pozadí neběží dál po skončení tahu.
 - Fronta zpráv žije jen v otevřené kartě prohlížeče.
 - Oxlint je připnutý na 1.94.0, novější binárky padají na procesorech bez AVX2.
+
+### Codex SDK
+
+Existující `CodexHarness` v `src/core/harness` spouští SDK i z Provideru používaného chatem. Obnovuje sessions, streamuje události a předává přerušení. SDK dědí přihlášení, prostředí a konfiguraci Codexu bez požadavku na API klíč. Nativní MCP a skills zůstávají dostupné; volitelné resources nahrazují zděděné MCP servery a předávají obsah skills jako developer instructions včetně cest k souborům.
+
+TypeScript SDK neposkytuje callback pro interaktivní schvalování v UI ani samostatné operace `/compact` a `/review`. Sandbox a approval policy se předávají SDK. `codex app-server` slouží pouze ke zjišťování modelů, skills a zděděné MCP konfigurace, nikoli k exekuci tahů.
+
+Harness zachovává původní kontrakt: metadata `id`, `name`, `company`, inicializaci `run(): void`, `commands.prompt.run(payload)` a `commands.interrupt.run(payload)`. SDK konfigurace, session a streamování patří konkrétnímu `CodexHarness`; serverový Provider překládá SDK události do událostí chatu a čeká přes command `wait`.
+
+### Command payloads a lint
+
+`harness-command/no-constructor` v `npm run lint` zakazuje deklaraci constructoru v implementacích `HarnessCommand`, včetně odvozených rozhraní a tříd. Zakázaný je i prázdný constructor nebo constructor s volitelnými parametry. Pravidlo sleduje relativní importy, aliasy a re-exporty; ostatní třídy mohou konstruktory dál používat.
+
+Vstupy commandu patří do generického payloadu `run(payload)`. `PromptHarnessCommand<Payload>` a `InteruptHarnessCommand<Payload>` předávají tento typ do `HarnessCommand<Payload>`; `Harness` a `HarnessCommands` jej zachovávají pro volající. Výchozí payloady zůstávají `string` a `void`. Codex commandy se vytvářejí bez argumentů. Vstupy dostávají v payloadu; SDK klient a session zůstávají ve stavu konkrétního adaptéru.
+
+### Společné harness commandy
+
+`src/core/harness/commands.ts` definuje kontrakty nezávislé na SDK pro Codex, OpenCode, Claude Code a Pi. Každý adaptér používá své payloady a výsledky přes `HarnessCommand<Payload, Result>`. Commandy se vytvářejí bez constructoru a jejich implementace patří do `run(payload)`.
+
+Codex implementuje `configure`, `startSession`, `resumeSession`, `subscribeEvents`, `prompt`, `runTurn`, `interrupt`, `wait`, `sessionInfo`, `capabilities`, `listModels`, `listSkills`, `listMcpServers` a `readConfiguration`. Configure přijímá všechny podporované SDK volby, session commandy model, reasoning effort, sandbox, pracovní složku, síťové a vyhledávací nastavení i další přístupné adresáře. Prompt podporuje stream, obrázky, AbortSignal, JSON output schema a ostatní SDK turn options. RunTurn poskytuje jednorázový SDK výsledek včetně usage.
+
+```ts
+const harness = new CodexHarness()
+const state = harness.state
+harness.commands.configure.run({ state, options: { config: { developer_instructions: "Project rules" } } })
+harness.commands.startSession.run({ state, options: { workingDirectory: "/project" } })
+const unsubscribe = harness.commands.subscribeEvents.run({ state, listener: console.log })
+try {
+  harness.commands.prompt.run({ state, message: "Explain this project" })
+  await harness.commands.wait.run(state)
+} finally { unsubscribe() }
+```
+
+Stejné společné kontrakty existují pro `compact`, `review`, `steer`, `approve`, `forkSession` a `sessionHistory`. Codex je v `capabilities` označuje jako nepodporované TypeScript SDK. Další adaptéry je mohou implementovat podle svého transportu. Modely, skills a MCP konfiguraci Codex zjišťuje stávajícím read-only app-server transportem; všechny tahy dál provádí oficiální SDK. MCP seznam popisuje konfiguraci, nikoli stav připojení serverů.
+
+`CodexHarness` nemá konfigurační constructor, `CodexHarnessOptions` ani `promptContext`. Inicializace, konfigurace, práce se sessions a eventy procházejí výše uvedenými commandy.
+
+### Claude Code SDK Harness
+
+`ClaudeHarness` používá stejné společné command kontrakty a pravidlo bez constructorů jako Codex. Provider chatu spouští SDK pouze přes `configure`, `startSession` / `resumeSession`, `subscribeEvents`, `prompt`, `wait` a `dispose`.
+
+Implementovaných je 20 commandů: základních 14 jako u Codexu, dále `approve`, `compact`, `forkSession`, `sessionHistory`, `listSessions` a `dispose`. Schvalování a odpovědi na otázky dál obsluhuje existující UI. Streamovaný vstup zůstává otevřený, dokud tah neskončí, aby SDK mohlo doručit permission odpovědi. Přerušení zamítne čekající approvals, zavře SDK query a server počká na ukončení skupiny procesů.
+
+Přihlášení Claude Code, MCP a skills se dědí ze stávající konfigurace. Configure přijímá SDK `Options`, včetně modelu, effort, permission mode, systémových instrukcí, MCP serverů, pluginů a structured output. `listSkills` vrací SDK `supportedCommands()`, tedy skills i vestavěné slash příkazy. Discovery modelů, commandů a MCP používá SDK control metody bez modelového promptu. Compact odesílá nativní `/compact`; fork a historie používají přímo SDK funkce. Review a steering tento adaptér v capabilities nehlásí jako dostupné.
+
+Příklad pro Claude má stejný postup jako Codex: vytvořit `new ClaudeHarness()`, vzít `state`, nakonfigurovat a otevřít session commandem, přihlásit listener a spustit prompt. `runTurn` vrací finální SDK result, `sessionInfo` místní stav session. Kontrakty jsou v `commands.ts`; SDK typy jsou jen v konkrétní implementaci.

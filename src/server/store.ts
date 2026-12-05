@@ -31,6 +31,23 @@ export const salvageSettings = (raw: string): Settings => {
   }
 }
 
+/** Preserve conversations from the removed offline provider without retaining a fake session. */
+export const migrateLegacyHarness = (raw: string): string => {
+  try {
+    const data = JSON.parse(raw)
+    if (!data || typeof data !== "object") return raw
+    if (data.settings?.defaultProvider === "demo") {
+      data.settings = { ...data.settings, defaultProvider: "claude", defaultModel: "default" }
+    }
+    if (Array.isArray(data.threads)) data.threads = data.threads.map((thread: Record<string, unknown>) => {
+      if (thread.provider !== "demo") return thread
+      const { session: _session, effort: _effort, ...rest } = thread
+      return { ...rest, provider: "claude", model: "default", title: `${thread.title} (Demo)` }
+    })
+    return JSON.stringify(data)
+  } catch { return raw }
+}
+
 /** A message still "streaming" on load means the server died mid-answer. */
 export const recover = (thread: Thread): Thread => {
   if (!thread.messages.some((m) => m.status === "streaming")) return thread
@@ -80,7 +97,7 @@ export const StoreLive = (dataDir: string) =>
       let initial: AppData = { version: DATA_VERSION, threads: [], projects: [], settings: defaultSettings }
       if (yield* fs.exists(file)) {
         const content = yield* fs.readFileString(file)
-        initial = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(AppData))(content).pipe(
+        initial = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(AppData))(migrateLegacyHarness(content)).pipe(
           // Keep the file we cannot read around instead of overwriting the user's data.
           Effect.catch((error) =>
             Effect.gen(function*() {
@@ -95,7 +112,7 @@ export const StoreLive = (dataDir: string) =>
 
       // A thread nobody wrote to is a leftover draft.
       const threads = new Map(
-        initial.threads.filter((t) => t.messages.length > 0).map((t) => [t.id, recover(t)])
+        initial.threads.filter((t) => t.messages.length > 0 || t.session).map((t) => [t.id, recover(t)])
       )
       let settings = initial.settings
       let projects: ReadonlyArray<Project> = initial.projects

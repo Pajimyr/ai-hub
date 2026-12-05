@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import type { Approval, PermissionMode, ProjectInfo, ProviderInfo, Settings, Thread } from "../shared/schema.ts"
+import type { Approval, PermissionMode, ProjectInfo, HarnessRuntimeInfo, Settings, Thread } from "../shared/schema.ts"
 import { isRunning } from "../shared/threads.ts"
 import { api } from "./api.ts"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
@@ -21,7 +21,7 @@ const permIcon: Record<PermissionMode, IconName> = { plan: "eye", ask: "shield",
 
 interface Props {
   readonly settings: Settings
-  readonly providers: ReadonlyArray<ProviderInfo>
+  readonly harnesses: ReadonlyArray<HarnessRuntimeInfo>
   readonly projects: ReadonlyArray<ProjectInfo>
   readonly threads: ReadonlyArray<Thread>
   readonly approvals: Readonly<Record<string, ReadonlyArray<Approval>>>
@@ -41,7 +41,7 @@ const Row = ({ title, hint, children, column }: { title: string; hint?: string; 
   </div>
 )
 
-function General({ settings, providers, onSave }: Pick<Props, "settings" | "providers" | "onSave">) {
+function General({ settings, harnesses, onSave }: Pick<Props, "settings" | "harnesses" | "onSave">) {
   const [menu, setMenu] = useState<Anchor>()
   const [risk, setRisk] = useState(false)
   const [prompt, setPrompt] = useState(settings.systemPrompt)
@@ -49,7 +49,7 @@ function General({ settings, providers, onSave }: Pick<Props, "settings" | "prov
   useEffect(() => {
     latest.current = { settings, onSave }
   })
-  const model = providers.find((p) => p.id === settings.defaultProvider)?.models.find((m) => m.id === settings.defaultModel)
+  const model = harnesses.find((p) => p.id === settings.defaultProvider)?.models.find((m) => m.id === settings.defaultModel)
 
   // Typing saves after a short pause, so every keystroke is not a request.
   useEffect(() => {
@@ -77,7 +77,7 @@ function General({ settings, providers, onSave }: Pick<Props, "settings" | "prov
           <Row title="Model" hint="Použije se, když v pickeru nic nezměníš">
             <button type="button" className="sel" aria-haspopup="menu" onClick={(event) => setMenu(anchorOf(event.currentTarget))}>
               <Icon name="spark" size="s" />
-              {modelLabel(providers, settings.defaultProvider, settings.defaultModel)}
+              {modelLabel(harnesses, settings.defaultProvider, settings.defaultModel)}
               <Icon name="chev-d" size="x" />
             </button>
           </Row>
@@ -153,7 +153,7 @@ function General({ settings, providers, onSave }: Pick<Props, "settings" | "prov
       {menu && (
         <Popover anchor={menu} onClose={() => setMenu(undefined)} label="Model">
           <ModelMenu
-            providers={providers}
+            harnesses={harnesses}
             provider={settings.defaultProvider}
             model={settings.defaultModel}
             effort={settings.defaultEffort ?? ""}
@@ -399,7 +399,7 @@ function Projects({ projects, threads, approvals, onError }: Pick<Props, "projec
   )
 }
 
-export function SettingsModal({ settings, providers, projects, threads, approvals, initial, onSave, onClose, onError }: Props) {
+export function SettingsModal({ settings, harnesses, projects, threads, approvals, initial, onSave, onClose, onError }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const [page, setPage] = useState<Page>(initial ?? "general")
@@ -469,7 +469,7 @@ export function SettingsModal({ settings, providers, projects, threads, approval
           ) : (
             <div className="s-in">
               {page === "general" ? (
-                <General settings={settings} providers={providers} onSave={onSave} />
+                <General settings={settings} harnesses={harnesses} onSave={onSave} />
               ) : (
                 <Appearance settings={settings} onSave={onSave} />
               )}

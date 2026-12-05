@@ -1,5 +1,5 @@
 import type { Attachment, IssueRef, Message } from "../shared/schema.ts"
-import { slashCommand } from "./providers/util.ts"
+import { slashCommand } from "./harness/util.ts"
 
 type PathOf = (attachment: Attachment) => string
 
