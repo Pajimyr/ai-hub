@@ -1,3 +1,4 @@
+import { claudeProviderOptions } from "./settings.ts"
 import { ClaudeHarness } from "../../core/harness/providers/claude/index.ts"
 export { findExecutable } from "../../core/harness/providers/claude/executable.ts"
 import { spawn, type ChildProcess } from "node:child_process"
@@ -228,7 +229,7 @@ const contentFor = (request: TurnRequest): SDKUserMessage["message"]["content"] 
   ]
 }
 
-export const listClaudeCommands = (cwd: string) => new ClaudeHarness().commands.listSkills.run({ cwd })
+export const listClaudeCommands = (cwd: string, settings?: import("../../shared/provider-settings.ts").ProviderSettings) => new ClaudeHarness().commands.listSkills.run({ cwd, options: claudeProviderOptions(settings) })
 
 /** Used when the CLI cannot be asked. */
 const fallbackModels: ReadonlyArray<ModelInfo> = [{ id: "default", label: "Podle nastavení CLI", efforts: [] }]
@@ -270,6 +271,7 @@ export const runClaude = async (request: TurnRequest, harness = new ClaudeHarnes
   try {
     const instructions = request.instructions + (request.resources?.skills.map((skill) => `\n<workspace-skill name="${skill.name}" revision="${skill.revision}">\n${skill.content}\n</workspace-skill>`).join("\n") ?? "")
     harness.commands.configure.run({ state, options: {
+      ...claudeProviderOptions(request.providerSettings),
       ...(request.resources ? { mcpServers: Object.fromEntries(request.resources.mcps.map((m) => [m.name, { type: "http" as const, url: m.url }])), strictMcpConfig: true } : {}),
       // Attachments live outside the project; reading them needs no extra approval.
       ...(request.files[0] ? { additionalDirectories: [dirname(dirname(request.files[0].path))] } : {}),

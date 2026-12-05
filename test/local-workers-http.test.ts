@@ -24,6 +24,12 @@ it("exposes local worker controls through the authenticated client API and reser
     expect(created.status).toBe(200)
     expect(created.data).toMatchObject({ local: true, enabled: true, providerIds: ["claude"], capacity: 2 })
     expect(created.data).not.toHaveProperty("token")
+    const configured = await action({ op: "configure-worker-provider", workerId: created.data.id, providerId: "claude", providerConfig: { displayName: "Custom account", binaryPath: "/missing/fixture/claude", homePath: "", environment: { PROFILE_KEY: "fixture-hidden" }, customModels: [], hiddenModels: [], favoriteModels: [], modelOrder: [], configOverrides: [], extraArgs: {} } })
+    expect(configured.status).toBe(200)
+    expect(configured.data.available).toBe(false)
+    const view = await request("/api/workspaces")
+    expect(JSON.stringify(view.data)).not.toContain("fixture-hidden")
+    expect(view.data.workers.find((item: { id: string }) => item.id === created.data.id).providerSettings.claude.environment.PROFILE_KEY).toBe("••••••••")
     const invalid = await action({ op: "local-worker", enabled: true, roots: ["relative"], providers: ["claude"] })
     expect(invalid.status).toBe(400)
     const member = (await action({ op: "account", name: "Other owner" })).data

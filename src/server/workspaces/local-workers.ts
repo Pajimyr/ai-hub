@@ -6,6 +6,7 @@ import type { HarnessId } from "../../shared/schema.ts"
 import type { LocalWorkerConfig, WorkerInfo } from "../../shared/workspaces.ts"
 import type { HarnessRuntime } from "../harness/index.ts"
 import type { TurnRequest } from "../harness/types.ts"
+import { configuredProviderInfo } from "../harness/settings.ts"
 import { Broker } from "./broker.ts"
 import { workerDirectory } from "./files.ts"
 import { materializeSkills } from "./resources.ts"
@@ -30,14 +31,13 @@ export class LocalWorkers {
     Object.assign(worker, config, {
       local: true, workspaces: [workspaceId], approved: [workspaceId],
       providerIds: config.providers,
-      providers: this.runtime.infos.filter(info => config.providers.includes(info.id)),
+      providers: this.runtime.infos.filter(info => config.providers.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker!.providerSettings?.[info.id]), available: worker!.providerHealth?.[info.id]?.available ?? info.available })),
       os: process.platform, lastSeen: config.enabled ? Date.now() : 0
     })
     if (!config.enabled) for (const [id, run] of this.active)
       if (run.workerId === worker.id) { this.broker.cancel(id); run.controller.abort() }
     this.broker.disk.save()
-    const { token: _token, ...info } = worker
-    return info
+    return this.broker.view().find(info => info.id === worker.id)!
   }
 
   ensure(workspaceId: string, ownerId: string) {
@@ -71,7 +71,7 @@ export class LocalWorkers {
     const done = Promise.resolve().then(() => {
       if (request.project && !existsSync(cwd)) throw new Error("Projekt na workeru neexistuje. Nejdřív připravte Git checkout.")
       mkdirSync(cwd, { recursive: true, mode: 0o700 })
-      return this.runtime.execute(id, { ...request, cwd, signal,
+      return this.runtime.execute(id, { ...request, cwd, signal, providerSettings: structuredClone(worker.providerSettings?.[id]),
         skillsRoot: request.resources ? materializeSkills(request.resources, join(this.dataDir, "workspaces", workspaceId, "skill-snapshots")) : request.skillsRoot })
     })
     this.active.set(key, { workerId: worker.id, workspaceId, cwd, controller, done })
@@ -80,7 +80,7 @@ export class LocalWorkers {
 
   async tick() {
     for (const worker of this.broker.disk.value.workers.filter(w => w.local && w.enabled)) {
-      worker.providers = this.runtime.infos.filter(p => worker.providerIds?.includes(p.id))
+      worker.providers = this.runtime.infos.filter(p => worker.providerIds?.includes(p.id)).map(info => ({ ...configuredProviderInfo(info, worker.providerSettings?.[info.id]), available: worker.providerHealth?.[info.id]?.available ?? info.available }))
       const result = this.broker.poll(worker, { capacity: worker.capacity, workspaces: worker.workspaces,
         roots: worker.roots, providers: worker.providers, os: process.platform,
         active: [...this.active].filter(([, run]) => run.workerId === worker.id).map(([id]) => id) })

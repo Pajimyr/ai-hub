@@ -1,6 +1,7 @@
 import { useState } from "react"
 import type { HarnessId } from "../../shared/schema.ts"
 import type { WorkerInfo } from "../../shared/workspaces.ts"
+import { WorkerProviderSettings } from "./ProviderSettings.tsx"
 import { workerCommand } from "./model.ts"
 import { Empty, Heading, Item, Split, useWorkspaceControls } from "./shared.tsx"
 
@@ -320,6 +321,7 @@ export function WorkspaceWorkers() {
           <Heading title={worker.name} hint="Připojení k tomuto workspace" />
           <div className="ws-fields ws-scroll">
             {worker.local && owner && view.canManageLocalWorkers ? <LocalWorkerEditor key={worker.id + JSON.stringify(worker.providerIds) + worker.enabled} worker={worker} /> : <WorkerStatus worker={worker} />}
+            <WorkerProviderSettings key={worker.id} worker={worker} />
           </div>
         </>
       ) : (

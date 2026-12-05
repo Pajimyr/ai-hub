@@ -617,20 +617,24 @@ export const ChatLive = Layer.effect(
       harnessView: (id, section, requestedSession) => Effect.gen(function*() {
         const thread = yield* requireThread(id)
         if (requestedSession && !/^[\w-]{1,200}$/.test(requestedSession)) return yield* new ChatError({ status: 400, message: "Neplatné ID session" })
-        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(thread.provider), ...(remote ? { listSessions: false, sessionHistory: false, forkSession: false, listModels: false, listSkills: false, listMcpServers: false, readConfiguration: false } : {}) }
+        const profile = harnessRuntime.providerSettings?.(thread.provider)
+        const customHome = thread.provider === "claude" && (!!profile?.homePath || !!profile?.environment.CLAUDE_CONFIG_DIR || !!profile?.environment.HOME)
+        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(thread.provider), ...(customHome ? { listSessions: false, sessionHistory: false, forkSession: false, readConfiguration: false } : {}), ...(remote ? { listSessions: false, sessionHistory: false, forkSession: false, listModels: false, listSkills: false, listMcpServers: false, readConfiguration: false } : {}) }
         const available = harnessInfo(thread.provider)?.available ?? false
         const sessionId = thread.session?.provider === thread.provider && thread.session.cwd === thread.cwd ? thread.session.id : undefined
-        if (section === "summary") return { name: harnessInfo(thread.provider)!.name, capabilities, available, ...(sessionId ? { sessionId } : {}) }
+        if (section === "summary") return { name: harnessInfo(thread.provider)?.name ?? thread.provider, capabilities, available, ...(sessionId ? { sessionId } : {}) }
         const feature = { sessions: "listSessions", history: "sessionHistory", models: "listModels", skills: "listSkills", mcp: "listMcpServers", configuration: "readConfiguration" }[section]
         if (!capabilities[feature] || !available) return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
-        const detail = yield* Effect.tryPromise({ try: () => inspectHarness(thread.provider, thread.cwd, section, requestedSession || sessionId), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Načtení selhalo" }) })
-        return { name: harnessInfo(thread.provider)!.name, capabilities, available, ...(sessionId ? { sessionId } : {}), ...detail }
+        const detail = yield* Effect.tryPromise({ try: () => inspectHarness(thread.provider, thread.cwd, section, requestedSession || sessionId, harnessRuntime.providerSettings?.(thread.provider)), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Načtení selhalo" }) })
+        return { name: harnessInfo(thread.provider)?.name ?? thread.provider, capabilities, available, ...(sessionId ? { sessionId } : {}), ...detail }
       }),
 
       harnessAction: (id, action) => lock.withPermit(Effect.gen(function*() {
         const source = yield* requireThread(id)
         if (yield* FiberMap.has(running, id)) return yield* new ChatError({ status: 409, message: "Nejdřív zastav probíhající odpověď" })
-        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(source.provider), ...(remote ? { forkSession: false, sessionHistory: false } : {}) }
+        const profile = harnessRuntime.providerSettings?.(source.provider)
+        const customHome = source.provider === "claude" && (!!profile?.homePath || !!profile?.environment.CLAUDE_CONFIG_DIR || !!profile?.environment.HOME)
+        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(source.provider), ...(customHome ? { forkSession: false, sessionHistory: false } : {}), ...(remote ? { forkSession: false, sessionHistory: false } : {}) }
         if (!harnessInfo(source.provider)?.available || !capabilities[action.action === "newSession" ? "startSession" : action.action]) {
           return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
         }
@@ -779,7 +783,7 @@ export const ChatLive = Layer.effect(
       commands: (provider, cwd) =>
         Effect.gen(function*() {
           const folder = yield* validateDir(cwd)
-          const key = `${provider}\n${folder}`
+          const key = `${provider}\n${folder}\n${JSON.stringify(harnessRuntime.providerSettings?.(provider) ?? {})}`
           let cached = commandCache.get(key)
           if (!cached || Date.now() - cached.at > 60_000) {
             cached = { at: Date.now(), list: harnessRuntime.commands(provider, folder) }

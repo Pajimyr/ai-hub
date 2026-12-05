@@ -2,6 +2,7 @@ import { homedir } from "node:os"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { ProviderSettings } from "../../shared/provider-settings.ts"
 import { HarnessId } from "../../shared/schema.ts"
 import { CreateWorkspace, PipelineInput, ResourceConfig } from "../../shared/workspaces.ts"
 import { Chat } from "../chat.ts"
@@ -17,6 +18,8 @@ export class Actor extends Context.Service<Actor, { workspaceId: string; account
 export class PipelineService extends Context.Service<PipelineService, Pipelines>()("ai-hub/Pipelines") {}
 const Action = Schema.Struct({
   op: Schema.String,
+  providerId: Schema.optionalKey(HarnessId),
+  providerConfig: Schema.optionalKey(ProviderSettings),
   enabled: Schema.optionalKey(Schema.Boolean),
   providers: Schema.optionalKey(Schema.Array(HarnessId)),
   roots: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -176,6 +179,13 @@ export const workspaceRoutes = Layer.mergeAll(
             }
             hub.disk.save()
             return
+          }
+          case "configure-worker-provider":
+          case "check-worker-provider": {
+            if (!input.providerId || !input.providerConfig) throw new HubError(400, "Chybí konfigurace providera")
+            const result = await hub.configureWorkerProvider(id, who, input.workerId ?? "", input.providerId, input.providerConfig, input.op === "check-worker-provider")
+            await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
+            return result
           }
           case "local-worker": {
             const worker = hub.configureLocalWorker(id, who, { enabled: input.enabled ?? true, providers: input.providers ?? [], roots: [...(input.roots ?? [])], capacity: input.capacity ?? 1 })

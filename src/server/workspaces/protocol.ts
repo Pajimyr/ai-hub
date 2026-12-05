@@ -20,6 +20,7 @@ export const WorkerPoll = Schema.Struct({
   roots: Schema.Array(Schema.String),
   workspaceRoots: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   os: Schema.optionalKey(Schema.String),
+  providerHealth: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ available: Schema.Boolean, version: Schema.String, authenticated: Schema.Boolean, checkedAt: Schema.Number }))),
   providers: Schema.Array(HarnessDescriptor),
   active: Schema.Array(Schema.String)
 })

@@ -1,3 +1,5 @@
+import { claudeProviderOptions, codexDiscoveryOptions } from "./harness/settings.ts"
+import type { ProviderSettings } from "../shared/provider-settings.ts"
 import { createHarness } from "../core/harness/index.ts"
 import { ClaudeHarness } from "../core/harness/providers/claude/index.ts"
 import { CodexHarness } from "../core/harness/providers/codex/index.ts"
@@ -21,7 +23,7 @@ export const nativeHistory = async (provider: HarnessId, cwd: string, id: string
 }
 
 /** Only displayable configuration is returned; credentials, env and raw SDK objects stay server-side. */
-export const inspectHarness = async (provider: HarnessId, cwd: string, section: HarnessSection, sessionId?: string): Promise<Partial<HarnessView>> => {
+export const inspectHarness = async (provider: HarnessId, cwd: string, section: HarnessSection, sessionId?: string, settings?: ProviderSettings): Promise<Partial<HarnessView>> => {
   const claude = new ClaudeHarness().commands
   const codex = new CodexHarness().commands
   if (section === "sessions") {
@@ -34,21 +36,21 @@ export const inspectHarness = async (provider: HarnessId, cwd: string, section: 
   }
   if (section === "models") {
     const models: ReadonlyArray<ModelInfo> = provider === "claude"
-      ? (await claude.listModels.run({ cwd })).map((model) => ({ id: model.value, label: model.displayName, description: model.description, efforts: model.supportedEffortLevels ?? [] }))
-      : await codex.listModels.run({ cwd })
+      ? (await claude.listModels.run({ cwd, options: claudeProviderOptions(settings) })).map((model) => ({ id: model.value, label: model.displayName, description: model.description, efforts: model.supportedEffortLevels ?? [] }))
+      : await codex.listModels.run({ cwd, connection: codexDiscoveryOptions(settings) })
     return { models }
   }
   if (section === "skills") {
-    const skills = provider === "claude" ? await claude.listSkills.run({ cwd }) : await codex.listSkills.run({ cwd })
+    const skills = provider === "claude" ? await claude.listSkills.run({ cwd, options: claudeProviderOptions(settings) }) : await codex.listSkills.run({ cwd, connection: codexDiscoveryOptions(settings) })
     return { skills: skills.map((skill) => ({ name: str(skill.name), description: str(skill.description) })) }
   }
   if (section === "mcp") {
-    if (provider === "claude") return { mcps: (await claude.listMcpServers.run({ cwd })).map((mcp) => ({ name: mcp.name, status: mcp.status })) }
-    const servers = await codex.listMcpServers.run({ cwd })
+    if (provider === "claude") return { mcps: (await claude.listMcpServers.run({ cwd, options: claudeProviderOptions(settings) })).map((mcp) => ({ name: mcp.name, status: mcp.status })) }
+    const servers = await codex.listMcpServers.run({ cwd, connection: codexDiscoveryOptions(settings) })
     return { mcps: Object.entries(servers).map(([name, config]) => ({ name, status: isRecord(config) && config.enabled === false ? "vypnuto" : "nakonfigurováno" })) }
   }
   if (section === "configuration") {
-    const raw = provider === "claude" ? (await claude.readConfiguration.run({ cwd })).effective : await codex.readConfiguration.run({ cwd })
+    const raw = provider === "claude" ? (await claude.readConfiguration.run({ cwd })).effective : await codex.readConfiguration.run({ cwd, connection: codexDiscoveryOptions(settings) })
     const safe = isRecord(raw) ? raw : {}
     const keys = ["model", "model_reasoning_effort", "approval_policy", "sandbox_mode", "web_search", "effortLevel", "language", "outputStyle"]
     return { configuration: [{ name: "Pracovní adresář", value: cwd }, ...keys.flatMap((name) => {

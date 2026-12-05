@@ -1,3 +1,4 @@
+import { emptyProviderSettings } from "../src/shared/provider-settings.ts"
 import { inspectHarness, nativeHistory } from "../src/server/harness.ts"
 import { PassThrough } from "node:stream"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -56,6 +57,10 @@ beforeEach(() => {
   stream([init, result])
 })
 describe("Claude Agent SDK harness", () => {
+  it("uses worker executable, account home and extra args in the actual SDK query", async () => {
+    await runClaude({ ...input, providerSettings: { ...emptyProviderSettings(), binaryPath: "/custom/claude", homePath: "/custom/account", environment: { PROXY_TEST: "test" }, extraArgs: { chrome: null } }, signal: new AbortController().signal, emit: () => {}, ask: async () => ({ behavior: "deny" }) })
+    expect(sdk.query).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ pathToClaudeCodeExecutable: "/custom/claude", env: expect.objectContaining({ CLAUDE_CONFIG_DIR: "/custom/account", PROXY_TEST: "test" }), extraArgs: { chrome: null } }) }))
+  })
   it("configures SDK options without replacing native credentials and controls sessions", () => {
     const harness = new ClaudeHarness()
     const state = harness.state

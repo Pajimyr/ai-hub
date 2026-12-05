@@ -17,6 +17,10 @@ import { Chat, ChatLive } from "../chat.ts"
 import { HarnessRuntime } from "../harness/index.ts"
 import { StoreLive } from "../store.ts"
 import { Broker } from "./broker.ts"
+import { validateProviderSettings } from "./provider-settings.ts"
+import { checkProvider, configuredProviderInfo } from "../harness/settings.ts"
+import type { HarnessId } from "../../shared/schema.ts"
+import type { ProviderSettings } from "../../shared/provider-settings.ts"
 import { LocalWorkers } from "./local-workers.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
@@ -212,7 +216,8 @@ export class WorkspaceHub {
       const localWorkers = this.localWorkers
       const providers: HarnessRuntime["Service"] = workspace.kind === "local" ? {
         get infos() { return localWorkers.infos(id) },
-        commands: (harnessId, cwd) => localWorkers.infos(id).some(info => info.id === harnessId && info.available) ? this.providers.commands(harnessId, cwd) : Promise.resolve([]),
+        providerSettings: harnessId => this.broker.disk.value.workers.find(worker => worker.local && worker.workspaces.includes(id))?.providerSettings?.[harnessId],
+        commands: (harnessId, cwd) => localWorkers.infos(id).some(info => info.id === harnessId && info.available) ? this.providers.commands(harnessId, cwd, this.broker.disk.value.workers.find(worker => worker.local && worker.workspaces.includes(id))?.providerSettings?.[harnessId]) : Promise.resolve([]),
         execute: (harnessId, request) => localWorkers.execute(id, harnessId, { ...request, resources: structuredClone(resources()) })
       } : this.broker.runtime(id, this.providers.infos, (threadId) => ({
         threadId,
@@ -250,6 +255,24 @@ export class WorkspaceHub {
     this.active.set(`${id}:${threadId}`, entry)
     this.disk.value.actors[`${id}:${threadId}`] = entry
     this.disk.save()
+  }
+  async configureWorkerProvider(id: string, actorId: string, workerId: string, providerId: HarnessId, settings: ProviderSettings, checkOnly = false) {
+    this.role(id, actorId)
+    const worker = this.broker.disk.value.workers.find(candidate => candidate.id === workerId && candidate.ownerId === actorId)
+    if (!worker || (worker.local && actorId !== this.disk.value.accounts[0]?.id)) throw new HubError(403, "Konfiguraci mění provozovatel workeru")
+    const config = validateProviderSettings(settings, worker.providerSettings?.[providerId])
+    if (checkOnly && !worker.local) throw new HubError(409, "Vzdálený worker kontroluje CLI na svém zařízení při příštím spojení")
+    if (!checkOnly) worker.providerSettings = { ...worker.providerSettings, [providerId]: config }
+    if (worker.local) {
+      const health = await checkProvider(providerId, config)
+      if (checkOnly) return health
+      worker.providerHealth = { ...worker.providerHealth, [providerId]: health }
+      if (!checkOnly) worker.providers = this.providers.infos.filter(info => worker.providerIds?.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker.providerSettings?.[info.id]), available: worker.providerHealth?.[info.id]?.available ?? info.available }))
+      this.broker.disk.save()
+      return health
+    }
+    this.broker.disk.save()
+    return { pending: true }
   }
   configureLocalWorker(id: string, actorId: string, config: LocalWorkerConfig) {
     this.manage(id, actorId, true)

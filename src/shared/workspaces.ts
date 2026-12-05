@@ -67,6 +67,8 @@ export interface LocalWorkerConfig {
   capacity: number
 }
 export interface WorkerInfo {
+  providerHealth?: Record<string, { available: boolean; version: string; authenticated: boolean; checkedAt: number }>
+  providerSettings?: Record<string, import("./provider-settings.ts").ProviderSettings>
   local?: boolean
   enabled?: boolean
   providerIds?: readonly import("./schema.ts").HarnessId[]

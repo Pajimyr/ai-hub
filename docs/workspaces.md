@@ -106,3 +106,13 @@ Diskové soubory pod `AI_HUB_DATA`:
 - `pipelines.json` pro doručení, historii a vazby threadů.
 
 JSON soubory a spool jsou určené pro jeden proces řídicího serveru a jeden proces na identitu workeru. Horizontální replikace, automatické čištění historie, kvóty, účetní přehled nákladů a externí identity nejsou součástí tohoto prototypu. Testy používají Demo agenta; placené běhy Claude a Codex se při `npm run check` nespouštějí.
+
+## Konfigurace providerů workeru
+
+U vybraného workeru rozbal **Nastavení providerů → Konfigurace providera**. Konfiguraci mění provozovatel workeru. Kromě zapnutí lze nastavit název, vlastní cestu k CLI, adresář `CODEX_HOME` nebo `CLAUDE_CONFIG_DIR`, proměnné prostředí, vlastní modely a jejich effort, viditelnost, oblíbené modely a pořadí nabídky. U Codexu jsou dostupné SDK `configOverrides`; u Claude podporované `extraArgs`. Oprávnění, MCP a systémové instrukce nelze těmito argumenty obejít.
+
+Konfigurace se používá při skutečném volání oficiálních SDK. Prázdné cesty a prostředí zachovají nativní přihlášení. Jiný konfigurační adresář umožní použít jiný již přihlášený účet. Každý worker má vlastní konfiguraci; změna nezasahuje do prostředí ostatních workerů ani do už běžícího SDK procesu. U vzdáleného workeru se změny doručí při jeho příštím spojení a použijí pro nové běhy.
+
+Proměnné se ukládají do souboru workerů s oprávněním 0600. Klient dostává jen jejich názvy a maskované hodnoty. Nezměněná maskovaná hodnota při uložení zachová původní hodnotu. Odebrání proměnné obnoví její dědění z prostředí zařízení. Kontrola lokálního CLI ověřuje verzi a stav nativního přihlášení, nespouští AI tah.
+
+Návrh vychází z T3 Code, zejména `packages/contracts/src/settings.ts` a `apps/web/src/components/settings/ProviderInstanceCard.tsx`. Nejde o úplnou kopii T3 Code: konfigurace je jedna pro každý typ providera na workeru, nemá více instancí stejného typu na jediném workeru, T3 shadow-home se sdíleným stavem, instalační/aktualizační a přihlašovací průvodce ani plánovač idle kompakce. Codex SDK neposkytuje obecné argumenty procesu app-serveru. Claude SDK nepřijímá vlastní config directory v pomocných filesystem funkcích pro seznam/historii/větvení sessions a čtení konfigurace; při vlastním home jsou tyto funkce vypnuté. Samotné SDK běhy a resume vlastní home používají.

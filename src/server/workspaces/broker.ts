@@ -1,4 +1,5 @@
 import type { HarnessRuntime } from "../harness/index.ts"
+import { publicProviderSettings } from "../../shared/provider-settings.ts"
 import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -57,7 +58,7 @@ export class Broker {
     return this.disk.value.workers.find((w) => sameToken(w.token, token))
   }
   view() {
-    return this.disk.value.workers.map(({ token: _token, ...w }) => w)
+    return this.disk.value.workers.map(({ token: _token, ...w }) => ({ ...w, providerSettings: publicProviderSettings(w.providerSettings) }))
   }
   revoke(workerId: string, workspaceId: string) {
     const worker = this.disk.value.workers.find((w) => w.id === workerId)
@@ -82,6 +83,7 @@ export class Broker {
       workspaces: input.workspaces,
       roots: input.roots,
       workspaceRoots: input.workspaceRoots,
+      ...(input.providerHealth ? { providerHealth: input.providerHealth } : {}),
       providers: worker.providerIds ? input.providers.filter(p => worker.providerIds!.includes(p.id)) : input.providers,
       os: input.os,
       lastSeen: Date.now()
@@ -139,6 +141,7 @@ export class Broker {
     this.disk.save()
     return {
       jobs,
+      providerSettings: worker.providerSettings,
       cancel,
       decisions: this.disk.value.jobs
         .filter((j) => j.workerId === worker.id && j.approval?.decision)
