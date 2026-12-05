@@ -1,12 +1,11 @@
-import { Codex, type ThreadOptions, type CodexOptions, type ThreadItem } from "@openai/codex-sdk"
+import { type ThreadOptions, type CodexOptions, type ThreadItem } from "@openai/codex-sdk"
 import { join } from "node:path"
 import { CodexHarness } from "../../core/harness/providers/codex/index.ts"
 import { spawn } from "node:child_process"
 import { homedir } from "node:os"
 import { createInterface } from "node:readline"
 import type { CommandInfo, ModelInfo, PermissionMode, Question, ToolPart } from "../../shared/schema.ts"
-import type { Harness, HarnessContext, HarnessEvent, HarnessInput, HarnessResult } from "../../core/harness/harness.ts"
-import type { Provider } from "./types.ts"
+import type { Provider, ProviderEvent, TurnRequest } from "./types.ts"
 import { isRecord, killTree, num, str, truncate, withFiles, type JsonRecord } from "./util.ts"
 
 export const codexModes: Record<PermissionMode, Pick<ThreadOptions, "approvalPolicy" | "sandboxMode">> = {
@@ -31,8 +30,8 @@ const changesText = (changes: unknown) => {
 }
 
 /** Turns an app-server thread item into a tool call, or nothing for text and bookkeeping. */
-export const codexTool = (item: JsonRecord, finished: boolean): HarnessEvent | undefined => {
-  const tool = (name: string, summary: string, rest: Partial<ToolPart> = {}): HarnessEvent => ({
+export const codexTool = (item: JsonRecord, finished: boolean): ProviderEvent | undefined => {
+  const tool = (name: string, summary: string, rest: Partial<ToolPart> = {}): ProviderEvent => ({
     type: "tool",
     tool: { id: str(item.id), name, summary, status: toolStatus(item, finished), ...rest }
   })
@@ -76,7 +75,7 @@ const parseQuestions = (raw: unknown): ReadonlyArray<Question> =>
 export const answerServerRequest = async (
   method: string,
   params: JsonRecord,
-  request: Pick<HarnessContext, "ask">,
+  request: Pick<TurnRequest, "ask">,
   items: ReadonlyMap<string, JsonRecord>
 ): Promise<unknown> => {
   if (method === "item/commandExecution/requestApproval") {
@@ -220,8 +219,6 @@ const listSkills = async (connection: Connection, cwd: string): Promise<Readonly
   return skills.filter(isRecord).filter((skill) => skill.enabled !== false)
 }
 
-/** Slash commands that exist in the Codex TUI and have an app-server equivalent. */
-
 export const listCodexCommands = async (cwd: string): Promise<ReadonlyArray<CommandInfo>> => {
   const connection = connect(cwd, { notification: () => {}, serverRequest: async () => undefined, failed: () => {} })
   try {
@@ -234,7 +231,7 @@ export const listCodexCommands = async (cwd: string): Promise<ReadonlyArray<Comm
 }
 
 /** Convert SDK items to the existing UI protocol. SDK text updates are cumulative. */
-const sdkTool = (item: ThreadItem, finished: boolean): HarnessEvent | undefined => {
+const sdkTool = (item: ThreadItem, finished: boolean): ProviderEvent | undefined => {
   if (item.type === "todo_list") return {
     type: "tool", tool: { id: item.id, name: "Plán", summary: "", status: finished ? "done" : "running",
       detail: item.items.map((todo) => `${todo.completed ? "[x]" : "[ ]"} ${todo.text}`).join("\n") }
@@ -248,7 +245,17 @@ const sdkTool = (item: ThreadItem, finished: boolean): HarnessEvent | undefined 
 }
 
 /** Execution belongs to the official SDK; app-server is only used for discovery. */
-export const runCodex = async (input: HarnessInput, context: HarnessContext): Promise<HarnessResult> => {
+type CodexRunRequest = TurnRequest & {
+  readonly resources?: {
+    readonly mcps: ReadonlyArray<{ readonly name: string; readonly url: string }>
+    readonly skills: ReadonlyArray<{ readonly name: string; readonly revision: string; readonly content: string }>
+  }
+  readonly skillsRoot?: string
+}
+type CodexRunResult = { status: "completed" } | { status: "interrupted" } | { status: "failed"; message: string }
+
+export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> => {
+  const context = input
   if (context.signal.aborted) return { status: "interrupted" }
   try {
     const config: NonNullable<CodexOptions["config"]> = {}
@@ -281,46 +288,46 @@ export const runCodex = async (input: HarnessInput, context: HarnessContext): Pr
     const efforts: ReadonlyArray<string> = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     if (input.effort && !efforts.includes(input.effort)) return { status: "failed", message: `Codex: nepodporované úsilí ${input.effort}` }
     // Do not set apiKey, env or CODEX_HOME: preserve native subscription auth and config.
-    const codex = new Codex({ config })
     const options: ThreadOptions = {
       workingDirectory: input.cwd, skipGitRepoCheck: true, ...codexModes[input.mode],
       ...(input.model === "default" ? {} : { model: input.model }),
       ...(input.effort ? { modelReasoningEffort: input.effort as ThreadOptions["modelReasoningEffort"] } : {})
     }
-    const thread = input.resume ? codex.resumeThread(input.resume, options) : codex.startThread(options)
-    const { events } = await thread.runStreamed([
-      { type: "text", text: withFiles(input.prompt, input.files) },
-      ...input.files.filter((file) => file.mime.startsWith("image/")).map((file) => ({ type: "local_image" as const, path: file.path }))
-    ], { signal: context.signal })
     const text = new Map<string, string>()
-    let completed = false
-    for await (const event of events) {
-      if (context.signal.aborted) return { status: "interrupted" }
-      if (event.type === "thread.started") context.emit({ type: "session", id: event.thread_id })
-      else if (event.type === "turn.completed") {
-        context.emit({ type: "usage", usage: { input: event.usage.input_tokens, cached: event.usage.cached_input_tokens, output: event.usage.output_tokens } })
-        completed = true
-      } else if (event.type === "turn.failed" || event.type === "error") {
-        return { status: "failed", message: event.type === "error" ? event.message : event.error.message }
-      } else if (event.type === "item.started" || event.type === "item.updated" || event.type === "item.completed") {
-        const item = event.item
-        if (item.type === "agent_message" || item.type === "reasoning") {
-          context.emit({ type: "activity", activity: item.type === "reasoning" ? "thinking" : "writing" })
-          if (item.type === "agent_message") {
-            const previous = text.get(item.id) ?? ""
-            if (!item.text.startsWith(previous)) return { status: "failed", message: "Codex: neočekávaná změna streamovaného textu" }
-            const delta = item.text.slice(previous.length)
-            if (delta) context.emit({ type: "delta", block: item.id, text: delta })
-            text.set(item.id, item.text)
+    const harness = new CodexHarness({
+      codex: { config }, thread: options, resume: input.resume,
+      images: input.files.filter((file) => file.mime.startsWith("image/")).map((file) => file.path),
+      onEvent: (event) => {
+        if (event.type === "thread.started") context.emit({ type: "session", id: event.thread_id })
+        else if (event.type === "turn.completed") {
+          context.emit({ type: "usage", usage: { input: event.usage.input_tokens, cached: event.usage.cached_input_tokens, output: event.usage.output_tokens } })
+        } else if (event.type === "item.started" || event.type === "item.updated" || event.type === "item.completed") {
+          const item = event.item
+          if (item.type === "agent_message" || item.type === "reasoning") {
+            context.emit({ type: "activity", activity: item.type === "reasoning" ? "thinking" : "writing" })
+            if (item.type === "agent_message") {
+              const previous = text.get(item.id) ?? ""
+              if (!item.text.startsWith(previous)) throw new Error("Codex: neočekávaná změna streamovaného textu")
+              const delta = item.text.slice(previous.length)
+              if (delta) context.emit({ type: "delta", block: item.id, text: delta })
+              text.set(item.id, item.text)
+            }
+          } else {
+            const tool = sdkTool(item, event.type === "item.completed")
+            if (tool) { context.emit({ type: "activity", activity: "working" }); context.emit(tool) }
           }
-        } else {
-          const tool = sdkTool(item, event.type === "item.completed")
-          if (tool) { context.emit({ type: "activity", activity: "working" }); context.emit(tool) }
         }
       }
-    }
-    return context.signal.aborted ? { status: "interrupted" } : completed
-      ? { status: "completed" } : { status: "failed", message: "Codex skončil bez potvrzení dokončení tahu" }
+    })
+    const interrupt = () => harness.commands.interrupt.run()
+    context.signal.addEventListener("abort", interrupt, { once: true })
+    try {
+      if (context.signal.aborted) return { status: "interrupted" }
+      harness.run()
+      harness.commands.prompt.run(withFiles(input.prompt, input.files))
+      await harness.completion
+      return context.signal.aborted ? { status: "interrupted" } : { status: "completed" }
+    } finally { context.signal.removeEventListener("abort", interrupt) }
   } catch (error) {
     return context.signal.aborted ? { status: "interrupted" } : {
       status: "failed", message: error instanceof Error ? error.message : String(error)
@@ -362,26 +369,14 @@ export const readCodexModels = async (): Promise<ReadonlyArray<ModelInfo>> => {
   }
 }
 
-export const codexHarness = (available: boolean, models: ReadonlyArray<ModelInfo>): Harness =>
-  new CodexHarness(available, models)
-
-/** Compatibility seam while Claude, chat and the worker protocol still use Provider. */
-export const codexProvider = (available: boolean, models: ReadonlyArray<ModelInfo>): Provider => {
-  const harness = codexHarness(available, models)
-  return {
-    info: harness.info,
-    commands: harness.listCommands,
-    run: async (request) => {
-      const result = await harness.run(request, {
-        threadId: "",
-        replyId: "",
-        signal: request.signal,
-        emit: request.emit,
-        ask: request.ask
-      })
-      if (result.status === "completed") request.emit({ type: "completed" })
-      else if (result.status === "failed") request.emit({ type: "error", message: result.message })
-      else if (!request.signal.aborted) throw new Error("Codex: tah byl přerušen")
-    }
+/** Chat owns its event protocol; the generic Harness only owns lifecycle and commands. */
+export const codexProvider = (available: boolean, models: ReadonlyArray<ModelInfo>): Provider => ({
+  info: { id: "codex", name: "Codex", available, models },
+  commands: listCodexCommands,
+  run: async (request) => {
+    const result = await runCodex(request)
+    if (result.status === "completed") request.emit({ type: "completed" })
+    else if (result.status === "failed") request.emit({ type: "error", message: result.message })
+    else if (!request.signal.aborted) throw new Error("Codex: tah byl přerušen")
   }
-}
+})
