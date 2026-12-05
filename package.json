@@ -43,7 +43,8 @@
     "dist:linux": "vite build && electron-builder --linux AppImage",
     "worker": "tsx src/server/worker.ts",
     "prototype:workspace": "xdg-open src/web/workspace-settings.prototype.html",
-    "prototype:skills": "xdg-open src/web/workspace-skills.prototype.html"
+    "prototype:skills": "xdg-open src/web/workspace-skills.prototype.html",
+    "prototype:automation": "xdg-open src/web/workspace-automation.prototype.html"
   },
   "build": {
     "appId": "dev.ai-hub.app",
