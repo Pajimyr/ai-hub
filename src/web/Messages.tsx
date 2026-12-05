@@ -9,6 +9,13 @@ import { Icon, type IconName } from "./Icon.tsx"
 import { splitMentions } from "./triggers.ts"
 
 const components: Components = {
+  code: ({ className, children }) => {
+    if (className !== "language-diff") return <code className={className}>{children}</code>
+    return <code className={className}>{String(children).replace(/\n$/, "").split("\n").map((line, index) => (
+      // oxlint-disable-next-line react/no-array-index-key
+      <span key={index} className={line.startsWith("+") ? "diff-add" : line.startsWith("-") ? "diff-remove" : "diff-line"}>{line}{"\n"}</span>
+    ))}</code>
+  },
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
@@ -94,6 +101,7 @@ function ToolGroup({ tools, running }: { readonly tools: ReadonlyArray<ToolPart>
   const shown = open ?? running
   return (
     <div className={`group${shown ? " open" : ""}`}>
+      <span className="tool-milestone" aria-hidden="true">{tools.every(tool => kindOf(tool) === "read") ? "READ" : tools.some(tool => kindOf(tool) === "edit") ? "DIFF" : "RUN"} {tools.length}</span>
       <button type="button" className="gh" aria-expanded={shown} onClick={() => setOpen(!shown)}>
         <Icon name="chev-r" size="x" className="chev" />
         <span className="t">{summarize(tools)}</span>
@@ -145,6 +153,7 @@ const MessageView = memo(function MessageView({
   if (message.role === "user") {
     return (
       <article className="msg user">
+        <span className="turn-label">TY<time>{clock.format(message.createdAt)}</time></span>
         <AttachmentList threadId={threadId} attachments={message.attachments ?? []} />
         {message.text && (
           <div className="bubble">
@@ -168,6 +177,7 @@ const MessageView = memo(function MessageView({
   const blocks = blocksOf(parts)
   return (
     <article className="msg asst">
+      <span className="turn-label">AGENT<time>{clock.format(message.createdAt)}</time></span>
       {/* Parts only ever get appended or replaced in place, so the index is a stable key. */}
       {blocks.map((block, index) =>
         "tools" in block ? (

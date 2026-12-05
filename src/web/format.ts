@@ -18,3 +18,8 @@ export const sumUsage = (thread: Thread): Usage =>
     }),
     { input: 0, cached: 0, output: 0 }
   )
+
+export const formatRelativeTime = (time: number) => {
+  const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000))
+  return minutes < 1 ? "teď" : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`
+}

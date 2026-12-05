@@ -55,47 +55,50 @@ export function Workspaces() {
   }
   const workers = view?.workers.filter((w) => w.approved.includes(workspace?.id ?? "") && w.workspaces.includes(workspace?.id ?? "")) ?? []
   const worker = workers.find((w) => w.id === selectedWorker)
+  const workspaceFooter = (
+    <header className="workspace-bar">
+      <button
+        ref={trigger}
+        type="button"
+        className="workspace-trigger"
+        aria-label={`Přepnout workspace${workspace ? `: ${workspace.name}` : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={!!menu}
+        onClick={(event) => setMenu(menu ? undefined : anchorOf(event.currentTarget))}
+      >
+        <span className={`ws-avatar ${workspace?.kind ?? "local"}`}>
+          <Icon name={workspace?.kind === "server" ? "organization" : "panel"} size="s" />
+        </span>
+        <span className="workspace-trigger-name">{workspace?.name ?? "AI Hub"}</span>
+        <span className="ws-type">{workspace?.kind === "server" ? "Serverový" : "Lokální"}</span>
+        <Icon name="chev-d" size="x" />
+      </button>
+      {workspace && (
+        <button
+          type="button"
+          className="workspace-worker"
+          aria-haspopup="menu"
+          aria-expanded={!!workerMenu}
+          onClick={(event) => setWorkerMenu(workerMenu ? undefined : anchorOf(event.currentTarget))}
+        >
+          <Icon name="term" size="s" />
+          <span>{worker?.name ?? (selectedWorker ? "Nepřiřazený worker" : workers.length ? `Automaticky · ${workers.length} přiřazených` : "Přiřaď worker")}</span>
+          <Icon name="chev-d" size="x" />
+        </button>
+      )}
+      <span className="workspace-account">
+        <span className="workspace-account-dot">{view?.account.name.charAt(0)}</span>
+        {view?.account.name}
+      </span>
+    </header>
+  )
   return (
-    <WorkspaceContext.Provider value={view ? { view, workspace, now, refresh, createRequested } : undefined}>
+    <WorkspaceContext.Provider value={view ? { view, workspace, now, refresh, createRequested, onSwitchWorkspace: setMenu } : undefined}>
       <div className="workspace-shell">
-        <header className="workspace-bar">
-          <button
-            ref={trigger}
-            type="button"
-            className="workspace-trigger"
-            aria-label={`Přepnout workspace${workspace ? `: ${workspace.name}` : ""}`}
-            aria-haspopup="menu"
-            aria-expanded={!!menu}
-            onClick={(event) => setMenu(menu ? undefined : anchorOf(event.currentTarget))}
-          >
-            <span className={`ws-avatar ${workspace?.kind ?? "local"}`}>
-              <Icon name={workspace?.kind === "server" ? "organization" : "panel"} size="s" />
-            </span>
-            <span className="workspace-trigger-name">{workspace?.name ?? "AI Hub"}</span>
-            <span className="ws-type">{workspace?.kind === "server" ? "Serverový" : "Lokální"}</span>
-            <Icon name="chev-d" size="x" />
-          </button>
-          {workspace && (
-            <button
-              type="button"
-              className="workspace-worker"
-              aria-haspopup="menu"
-              aria-expanded={!!workerMenu}
-              onClick={(event) => setWorkerMenu(workerMenu ? undefined : anchorOf(event.currentTarget))}
-            >
-              <Icon name="term" size="s" />
-              <span>{worker?.name ?? (selectedWorker ? "Nepřiřazený worker" : workers.length ? `Automaticky · ${workers.length} přiřazených` : "Přiřaď worker")}</span>
-              <Icon name="chev-d" size="x" />
-            </button>
-          )}
-          <span className="workspace-account">
-            <span className="workspace-account-dot">{view?.account.name.charAt(0)}</span>
-            {view?.account.name}
-          </span>
-        </header>
         <DesktopUpdateNotice />
         {workspace && (
           <App
+            workspaceFooter={workspaceFooter}
             key={workspace.id}
             remote={workspace.kind === "server" || workers.some(item => !item.local)}
             workspaceSettingsRequested={settingsRequested}

@@ -162,7 +162,8 @@ export const Settings = Schema.Struct({
   /** Appended to the CLI's own system prompt. */
   systemPrompt: Schema.String,
   sendKey: Schema.Literals(["enter", "mod-enter"]),
-  theme: Schema.Literals(["system", "dark", "light"])
+  theme: Schema.Literals(["system", "dark", "light"]),
+  palette: Schema.optionalKey(Schema.Literals(["A", "B", "C", "D", "E", "F"]))
 })
 export type Settings = typeof Settings.Type
 
