@@ -53,3 +53,12 @@ _Avoid_: Složka, folder
 **Thread bez projektu**:
 Thread, který nepatří do žádného projektu a pracuje ve vlastním adresáři jen pro sebe.
 _Avoid_: Scratch chat
+
+**Skill**:
+Sada pokynů a podpůrných souborů pro práci agenta.
+
+**Katalog skills**:
+Zdroj skills odpovídající jednomu veřejnému repozitáři. Každý workspace má vlastní výběr katalogů.
+
+**Nainstalovaný skill**:
+Samostatná kopie skillu v konkrétním workspace. Nová verze v katalogu tuto kopii sama nemění.
