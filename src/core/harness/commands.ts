@@ -2,14 +2,6 @@ export interface HarnessCommand<Payload = void, Result = void> {
   run: (payload: Payload) => Result;
 }
 
-export interface PromptHarnessCommand<Payload = string> extends HarnessCommand<Payload> {
-  readonly kind: "prompt";
-}
-
-export interface InteruptHarnessCommand<Payload = void> extends HarnessCommand<Payload> {
-  readonly kind: "interrupt";
-}
-
 export interface HarnessCommands<PromptPayload = string, InterruptPayload = void> {
   readonly prompt: PromptHarnessCommand<PromptPayload>;
   readonly interrupt: InteruptHarnessCommand<InterruptPayload>;
@@ -17,6 +9,12 @@ export interface HarnessCommands<PromptPayload = string, InterruptPayload = void
 }
 
 // Each adapter supplies its own payload and result types. Keep SDK types out of these contracts.
+export interface PromptHarnessCommand<Payload = string> extends HarnessCommand<Payload> {
+  readonly kind: "prompt";
+}
+export interface InteruptHarnessCommand<Payload = void> extends HarnessCommand<Payload> {
+  readonly kind: "interrupt";
+}
 export interface ConfigureHarnessCommand<Payload, Result = void> extends HarnessCommand<Payload, Result> {
   readonly kind: "configure";
 }
