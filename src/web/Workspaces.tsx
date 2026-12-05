@@ -1,350 +1,24 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import type { PermissionMode } from "../shared/schema.ts"
-import {
-  canManage,
-  type Pipeline,
-  type ResourceConfig,
-  type Step,
-  type Workspace,
-  type WorkspacesView
-} from "../shared/workspaces.ts"
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { WorkspacesView } from "../shared/workspaces.ts"
 import { App } from "./App.tsx"
-import { apiUrl, switchWorkspace, workspaceAction, workspaceId, workspaceRequest } from "./workspace-api.ts"
+import { Icon } from "./Icon.tsx"
+import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
+import { WorkspaceContext } from "./workspace-context.ts"
+import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
+import { switchWorkspace, workspaceId, workspaceRequest } from "./workspace-api.ts"
 
-const reportText = (error: unknown) => (error instanceof Error ? error.message : String(error))
-const EMPTY: Step = { kind: "agent", value: "", provider: "demo", model: "demo-fast" }
-function WorkspaceDialog({ children, onClose }: { children: ReactNode; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal()
-  }, [])
-  return (
-    <dialog ref={dialog} className="ws-dialog" aria-label="Správa workspace" onClose={onClose}>
-      {children}
-    </dialog>
-  )
-}
-function PipelineEditor({
-  workspace,
-  accountId,
-  save
-}: {
-  workspace: Workspace
-  accountId: string
-  save: (op: string, fields: Record<string, unknown>) => Promise<void>
-}) {
-  const [name, setName] = useState("")
-  const [secret, setSecret] = useState("")
-  const [responsibleId, setResponsible] = useState(accountId)
-  const [threadId, setThread] = useState("")
-  const [keyPath, setKey] = useState("")
-  const [filterPath, setFilterPath] = useState("")
-  const [filterValue, setFilterValue] = useState("")
-  const [steps, setSteps] = useState<Step[]>([{ ...EMPTY }])
-  const [editing, setEditing] = useState("")
-  const edit = (p: Pipeline) => {
-    setEditing(p.id)
-    setName(p.name)
-    setSecret(p.secret)
-    setResponsible(p.responsibleId)
-    setThread(p.threadId)
-    setKey(p.keyPath)
-    setFilterPath(p.filterPath)
-    setFilterValue(p.filterValue)
-    setSteps([...p.steps])
-  }
-  return (
-    <section>
-      <h3>Webhook pipelines</h3>
-      {workspace.pipelines.map((p) => (
-        <div className="ws-row" key={p.id}>
-          <span>
-            {p.name} · {p.enabled ? "Zapnuto" : "Vypnuto"}
-          </span>
-          <button onClick={() => edit(p)}>Upravit</button>
-          <button
-            onClick={() => void save("pipeline", { name: p.id, pipeline: { ...p, enabled: !p.enabled } })}
-          >
-            {p.enabled ? "Vypnout" : "Zapnout"}
-          </button>
-          <button onClick={() => void save("delete-pipeline", { name: p.id })}>Smazat</button>
-          <code>{`${location.origin}/api/webhooks/${workspace.id}/${p.id}`}</code>
-        </div>
-      ))}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save("pipeline", {
-            name: editing,
-            pipeline: {
-              name,
-              enabled: true,
-              responsibleId,
-              secret,
-              threadId,
-              keyPath,
-              filterPath,
-              filterValue,
-              steps
-            }
-          })
-        }}
-      >
-        <label>
-          Název
-          <input value={name} onChange={(e) => setName(e.target.value)} required />
-        </label>
-        <label>
-          Odpovědný správce
-          <select value={responsibleId} onChange={(e) => setResponsible(e.target.value)}>
-            {Object.entries(workspace.members)
-              .filter(([, role]) => canManage(role))
-              .map(([id]) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label>
-          Sdílený klíč nebo tajemství GitHub podpisu, volitelné
-          <input
-            type="password"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            autoComplete="off"
-          />
-        </label>
-        <label>
-          ID existujícího threadu, volitelné
-          <input value={threadId} onChange={(e) => setThread(e.target.value)} />
-        </label>
-        <label>
-          Klíč threadu z události, např. issue.id
-          <input value={keyPath} onChange={(e) => setKey(e.target.value)} />
-        </label>
-        <div className="ws-row">
-          <label>
-            Filtr, cesta
-            <input value={filterPath} onChange={(e) => setFilterPath(e.target.value)} />
-          </label>
-          <label>
-            Hodnota
-            <input value={filterValue} onChange={(e) => setFilterValue(e.target.value)} />
-          </label>
-        </div>
-        <p>
-          Hodnoty z události a předchozích kroků použij jako {"{{event.issue.title}}"} nebo {"{{outputs.0}}"}.
-          HTTP krok přijímá objekt s url, method, headers a body.
-        </p>
-        {steps.map((step, index) => (
-          <fieldset key={index}>
-            <legend>Krok {index + 1}</legend>
-            <select
-              aria-label="Typ kroku"
-              value={step.kind}
-              onChange={(e) =>
-                setSteps(
-                  steps.map((s, i) => (i === index ? { ...s, kind: e.target.value as Step["kind"] } : s))
-                )
-              }
-            >
-              <option value="agent">Agent</option>
-              <option value="http">HTTP požadavek</option>
-              <option value="approval">Schválení</option>
-            </select>
-            {step.kind === "agent" && (
-              <div className="ws-row">
-                <select
-                  aria-label="Agent"
-                  value={step.provider ?? "demo"}
-                  onChange={(e) =>
-                    setSteps(
-                      steps.map((s, i) =>
-                        i === index ? { ...s, provider: e.target.value as Step["provider"] } : s
-                      )
-                    )
-                  }
-                >
-                  <option>demo</option>
-                  <option>claude</option>
-                  <option>codex</option>
-                </select>
-                <input
-                  aria-label="Model"
-                  value={step.model ?? "demo-fast"}
-                  onChange={(e) =>
-                    setSteps(steps.map((s, i) => (i === index ? { ...s, model: e.target.value } : s)))
-                  }
-                />
-              </div>
-            )}
-            <textarea
-              aria-label="Vstup kroku"
-              value={step.value}
-              onChange={(e) =>
-                setSteps(steps.map((s, i) => (i === index ? { ...s, value: e.target.value } : s)))
-              }
-            />
-            <button type="button" onClick={() => setSteps(steps.filter((_, i) => i !== index))}>
-              Odebrat krok
-            </button>
-          </fieldset>
-        ))}
-        <div className="ws-row">
-          <button type="button" onClick={() => setSteps([...steps, { ...EMPTY }])}>
-            Přidat krok
-          </button>
-          <button type="submit">Uložit pipeline</button>
-        </div>
-      </form>
-    </section>
-  )
-}
-function Resources({
-  workspace,
-  save
-}: {
-  workspace: Workspace
-  save: (op: string, fields: Record<string, unknown>) => Promise<void>
-}) {
-  const [config, setConfig] = useState<ResourceConfig>(workspace.resources)
-  const [catalog, setCatalog] = useState<ResourceConfig["skills"]>([])
-  const [error, setError] = useState("")
-  return (
-    <section>
-      <h3>MCPs a skills</h3>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save("resources", { resources: config })
-        }}
-      >
-        <label>
-          Nejvyšší povolený režim
-          <select
-            value={config.maxMode}
-            onChange={(e) => setConfig({ ...config, maxMode: e.target.value as PermissionMode })}
-          >
-            <option value="plan">Jen čtení</option>
-            <option value="ask">Ptát se před akcí</option>
-            <option value="auto-edit">Úpravy bez ptaní</option>
-            <option value="full">Plný přístup</option>
-          </select>
-        </label>
-        {config.mcps.map((m, index) => (
-          <div className="ws-row" key={index}>
-            <input
-              aria-label="Jméno MCP"
-              placeholder="Jméno"
-              value={m.name}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  mcps: config.mcps.map((x, i) => (i === index ? { ...x, name: e.target.value } : x))
-                })
-              }
-            />
-            <input
-              type="url"
-              aria-label="URL MCP"
-              placeholder="https://…"
-              value={m.url}
-              onChange={(e) =>
-                setConfig({
-                  ...config,
-                  mcps: config.mcps.map((x, i) => (i === index ? { ...x, url: e.target.value } : x))
-                })
-              }
-            />
-            <button
-              type="button"
-              onClick={() => setConfig({ ...config, mcps: config.mcps.filter((_, i) => i !== index) })}
-            >
-              Odebrat
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          onClick={() => setConfig({ ...config, mcps: [...config.mcps, { name: "", url: "" }] })}
-        >
-          Přidat vzdálené MCP
-        </button>
-        <label>
-          Veřejné GitHub repozitáře, každý na vlastním řádku
-          <textarea
-            value={config.sources.join("\n")}
-            onChange={(e) => setConfig({ ...config, sources: e.target.value.split("\n").filter(Boolean) })}
-          />
-        </label>
-        <button>Uložit konfiguraci</button>
-      </form>
-      {workspace.resources.sources.map((source) => (
-        <div className="ws-row" key={source}>
-          <span>{source}</span>
-          <button
-            onClick={() => {
-              void workspaceAction<ResourceConfig["skills"]>("catalog", { source }).then(setCatalog, (e) =>
-                setError(reportText(e))
-              )
-            }}
-          >
-            Procházet katalog
-          </button>
-        </div>
-      ))}
-      {error && <p role="alert">{error}</p>}
-      {catalog.map((skill) => (
-        <div className="ws-row" key={skill.name}>
-          <span>
-            {skill.name} · {skill.revision.slice(0, 8)}
-          </span>
-          <button
-            onClick={() =>
-              void save("install", { source: skill.source, revision: skill.revision, skillName: skill.name })
-            }
-          >
-            Potvrdit instalaci / aktualizaci
-          </button>
-        </div>
-      ))}
-      <h4>Nainstalované skills</h4>
-      {workspace.resources.skills.map((skill) => (
-        <div className="ws-row" key={skill.name}>
-          <span>
-            {skill.name} · {skill.revision.slice(0, 8)}
-          </span>
-          <button
-            onClick={() => {
-              const next = {
-                ...workspace.resources,
-                skills: workspace.resources.skills.filter((s) => s.name !== skill.name)
-              }
-              setConfig(next)
-              void save("resources", { resources: next })
-            }}
-          >
-            Odebrat
-          </button>
-        </div>
-      ))}
-    </section>
-  )
-}
 export function Workspaces() {
-  const [intent, setIntent] = useState<{ op: "account" | "worker" | "rename"; value: string }>()
-  const [runDetails, setRunDetails] = useState<Record<string, unknown>>({})
+  const [view, setView] = useState<WorkspacesView>()
+  const [now, setNow] = useState(0)
+  const [error, setError] = useState("")
+  const [menu, setMenu] = useState<Anchor>()
+  const [workerMenu, setWorkerMenu] = useState<Anchor>()
+  const [createRequested, setCreateRequested] = useState(false)
+  const [settingsRequested, setSettingsRequested] = useState(false)
   const [selectedWorker, setSelectedWorker] = useState(
     () => localStorage.getItem(`ai-hub.worker.${workspaceId()}`) ?? ""
   )
-  const [now, setNow] = useState(0)
-  const [view, setView] = useState<WorkspacesView>()
-  const [open, setOpen] = useState(false)
-  const [error, setError] = useState("")
-  const [notice, setNotice] = useState("")
-  const [name, setName] = useState("")
-  const [kind, setKind] = useState<Workspace["kind"]>("local")
+  const trigger = useRef<HTMLButtonElement>(null)
   const refresh = useCallback(
     () =>
       workspaceRequest<WorkspacesView>("/api/workspaces").then(
@@ -352,7 +26,7 @@ export function Workspaces() {
           setView(next)
           setNow(Date.now())
         },
-        (e) => setError(reportText(e))
+        (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause))
       ),
     []
   )
@@ -369,401 +43,163 @@ export function Workspaces() {
       history.replaceState(null, "", url.href)
     }
   }, [workspace])
-  const save = async (op: string, fields: Record<string, unknown> = {}) => {
-    setError("")
-    try {
-      await workspaceAction(op, fields)
-      await refresh()
-    } catch (e) {
-      setError(reportText(e))
-    }
+  const closeMenu = () => {
+    setMenu(undefined)
+    trigger.current?.focus()
   }
-  const submitName = async () => {
-    if (!intent?.value.trim()) return
-    try {
-      const result = await workspaceAction<{ token?: string }>(intent.op, { name: intent.value })
-      if (result.token)
-        setNotice(
-          intent.op === "account"
-            ? `${location.origin}/api/login?token=${result.token}`
-            : `AI_HUB_WORKER_TOKEN=${result.token}`
-        )
-      setIntent(undefined)
-      await refresh()
-    } catch (e) {
-      setError(reportText(e))
-    }
+  const manage = (create = false) => {
+    setMenu(undefined)
+    setCreateRequested(create)
+    setSettingsRequested(true)
   }
-  const duplicate = (op: string, id: string) => {
-    if (
-      confirm(
-        "Původní akce mohla proběhnout a agent může stále pracovat. Pokračování ji může provést podruhé."
-      )
-    )
-      void save(op, { id, acknowledgeDuplicate: true })
-  }
-  const owner = workspace?.members[view?.account.id ?? ""] === "owner"
-  const manager = canManage(workspace?.members[view?.account.id ?? ""])
+  const workers = view?.workers.filter((w) => w.approved.includes(workspace?.id ?? "")) ?? []
+  const worker = workers.find((w) => w.id === selectedWorker)
   return (
-    <div className="workspace-shell">
-      <header className="workspace-bar">
-        <label>
-          Workspace{" "}
-          <select
-            aria-label="Workspace"
-            value={workspace?.id ?? ""}
-            onChange={(e) => switchWorkspace(e.target.value)}
+    <WorkspaceContext.Provider value={view ? { view, workspace, now, refresh, createRequested } : undefined}>
+      <div className="workspace-shell">
+        <header className="workspace-bar">
+          <button
+            ref={trigger}
+            type="button"
+            className="workspace-trigger"
+            aria-label={`Přepnout workspace${workspace ? `: ${workspace.name}` : ""}`}
+            aria-haspopup="menu"
+            aria-expanded={!!menu}
+            onClick={(event) => setMenu(menu ? undefined : anchorOf(event.currentTarget))}
           >
-            {view?.workspaces.map((w) => (
-              <option value={w.id} key={w.id}>
-                {w.name} · {w.kind === "local" ? "Lokální" : "Serverový"}
-              </option>
-            ))}
-          </select>
-        </label>
-        {workspace?.kind === "server" && (
-          <label>
-            Worker
-            <select
-              aria-label="Výběr workeru"
-              value={selectedWorker}
-              onChange={(e) => {
-                setSelectedWorker(e.target.value)
-                localStorage.setItem(`ai-hub.worker.${workspace.id}`, e.target.value)
-              }}
-            >
-              <option value="">Automaticky</option>
-              {view?.workers
-                .filter((w) => w.approved.includes(workspace.id))
-                .map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-        <button onClick={() => setOpen(true)}>Správa workspace</button>
-        <span>{view?.account.name}</span>
-      </header>
-      {workspace && <App key={workspace.id} remote={workspace.kind === "server"} />}
-      {error && !open && (
-        <p className="ws-error" role="alert">
-          {error}
-          <button onClick={() => setError("")}>Zavřít</button>
-        </p>
-      )}
-      {(open || (view && !workspace)) && (
-        <WorkspaceDialog
-          onClose={() => {
-            setOpen(false)
-            setNotice("")
-            setIntent(undefined)
-          }}
-        >
-          <div className="ws-row">
-            <h2>Workspaces</h2>
+            <span className={`ws-avatar ${workspace?.kind ?? "local"}`}>
+              <Icon name={workspace?.kind === "server" ? "organization" : "panel"} size="s" />
+            </span>
+            <span className="workspace-trigger-name">{workspace?.name ?? "AI Hub"}</span>
+            <span className="ws-type">{workspace?.kind === "server" ? "Serverový" : "Lokální"}</span>
+            <Icon name="chev-d" size="x" />
+          </button>
+          {workspace?.kind === "server" && (
             <button
-              onClick={() => {
-                setOpen(false)
-                setNotice("")
-              }}
+              type="button"
+              className="workspace-worker"
+              aria-haspopup="menu"
+              aria-expanded={!!workerMenu}
+              onClick={(event) => setWorkerMenu(workerMenu ? undefined : anchorOf(event.currentTarget))}
             >
-              Zavřít
+              <Icon name="term" size="s" />
+              <span>{worker?.name ?? (selectedWorker ? "Nedostupný worker" : "Automatický výběr")}</span>
+              <Icon name="chev-d" size="x" />
+            </button>
+          )}
+          <span className="workspace-account">
+            <span className="workspace-account-dot">{view?.account.name.charAt(0)}</span>
+            {view?.account.name}
+          </span>
+        </header>
+        {workspace && (
+          <App
+            key={workspace.id}
+            remote={workspace.kind === "server"}
+            workspaceSettingsRequested={settingsRequested}
+            onWorkspaceSettingsClose={() => {
+              setSettingsRequested(false)
+              setCreateRequested(false)
+            }}
+          />
+        )}
+        {view && !workspace && (
+          <main className="workspace-onboarding">
+            <WorkspaceSettings onClose={() => {}} />
+          </main>
+        )}
+        {error && (
+          <div className="ws-error" role="alert">
+            {error}
+            <button type="button" className="icon-btn" aria-label="Zavřít chybu" onClick={() => setError("")}>
+              <Icon name="x" size="s" />
             </button>
           </div>
-          {error && <p role="alert">{error}</p>}
-          {notice && (
-            <label>
-              Přístupový údaj, zobrazí se pouze nyní
-              <textarea readOnly value={notice} />
-              <button onClick={() => setNotice("")}>Skrýt</button>
-            </label>
-          )}
-          {intent && (
-            <form
-              className="ws-row"
-              onSubmit={(event) => {
-                event.preventDefault()
-                void submitName()
-              }}
-            >
-              <label>
-                {intent.op === "account"
-                  ? "Jméno účtu"
-                  : intent.op === "worker"
-                    ? "Jméno workeru"
-                    : "Nový název"}
-                <input
-                  value={intent.value}
-                  onChange={(event) => setIntent({ ...intent, value: event.target.value })}
-                  required
-                />
-              </label>
-              <button type="submit">Uložit</button>
-              <button type="button" onClick={() => setIntent(undefined)}>
-                Zrušit
-              </button>
-            </form>
-          )}
-          <form
-            className="ws-row"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void workspaceRequest<Workspace>("/api/workspaces", { name, kind }).then(
-                (w) => switchWorkspace(w.id),
-                (cause) => setError(reportText(cause))
-              )
-            }}
+        )}
+        {menu && (
+          <Popover
+            menuNavigation
+            anchor={menu}
+            onClose={closeMenu}
+            label="Přepnout workspace"
+            className="workspace-menu"
           >
-            <input
-              aria-label="Název workspace"
-              placeholder="Nový workspace"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-            <select
-              aria-label="Typ workspace"
-              value={kind}
-              onChange={(e) => setKind(e.target.value as Workspace["kind"])}
-            >
-              <option value="local">Lokální</option>
-              <option value="server">Serverový</option>
-            </select>
-            <button>Vytvořit</button>
-          </form>
-          {view?.invitations.map((w) => (
-            <div className="ws-row" key={w.id}>
-              <span>Pozvánka do {w.name}</span>
-              <button onClick={() => void save("accept", { id: w.id })}>Přijmout</button>
+            <div className="ph">Pracovní prostředí</div>
+            <div className="workspace-options">
+              {view?.workspaces.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="mi workspace-option"
+                  role="menuitemradio"
+                  aria-checked={item.id === workspace?.id}
+                  onClick={() => {
+                    closeMenu()
+                    if (item.id !== workspace?.id) switchWorkspace(item.id)
+                  }}
+                >
+                  <span className={`ws-avatar ${item.kind}`}>
+                    <Icon name={item.kind === "local" ? "panel" : "organization"} size="s" />
+                  </span>
+                  <span className="workspace-option-copy">
+                    <strong>{item.name}</strong>
+                    <small>
+                      {item.kind === "local"
+                        ? "Na tomto počítači"
+                        : `${Object.keys(item.members).length} členů · Serverový workspace`}
+                    </small>
+                  </span>
+                  {item.id === workspace?.id && <Icon name="check" size="s" />}
+                </button>
+              ))}
             </div>
-          ))}
-          {workspace && view && (
-            <>
-              <h3>{workspace.name}</h3>
-              {manager && (
-                <button
-                  onClick={() => {
-                    setIntent({ op: "rename", value: workspace.name })
-                  }}
-                >
-                  Přejmenovat
-                </button>
-              )}
-              {owner && (
-                <button
-                  onClick={() => {
-                    if (confirm(`Smazat workspace ${workspace.name}?`))
-                      void workspaceAction("delete").then(
-                        () => location.assign("/"),
-                        (cause) => setError(reportText(cause))
-                      )
-                  }}
-                >
-                  Smazat workspace
-                </button>
-              )}
-              <section>
-                <h3>Členové</h3>
-                {Object.entries(workspace.members).map(([id, role]) => (
-                  <div className="ws-row" key={id}>
-                    <span>
-                      {view.accounts.find((a) => a.id === id)?.name ?? id} · {role}
-                    </span>
-                    {owner && role !== "owner" && (
-                      <>
-                        <button
-                          onClick={() =>
-                            void save("member", {
-                              accountId: id,
-                              role: role === "admin" ? "member" : "admin"
-                            })
-                          }
-                        >
-                          {role === "admin" ? "Odebrat správce" : "Jmenovat správcem"}
-                        </button>
-                        <button onClick={() => void save("transfer", { accountId: id })}>
-                          Předat vlastnictví
-                        </button>
-                      </>
-                    )}
-                    {(owner ||
-                      (manager && role === "member") ||
-                      (id === view.account.id && role !== "owner")) &&
-                      role !== "owner" && (
-                        <button onClick={() => void save("member", { accountId: id, role: "remove" })}>
-                          Odebrat
-                        </button>
-                      )}
-                  </div>
-                ))}
-                {workspace.transferTo === view.account.id && (
-                  <button onClick={() => void save("transfer", { accountId: view.account.id })}>
-                    Přijmout vlastnictví
-                  </button>
+            <hr />
+            <button type="button" role="menuitem" className="mi" onClick={() => manage()}>
+              <Icon name="settings" size="s" />
+              Nastavení workspace
+              <span className="when">
+                <Icon name="chev-r" size="x" />
+              </span>
+            </button>
+            <button type="button" role="menuitem" className="mi" onClick={() => manage(true)}>
+              <Icon name="plus" size="s" />
+              Nový workspace
+            </button>
+          </Popover>
+        )}
+        {workerMenu && (
+          <Popover
+            menuNavigation
+            anchor={workerMenu}
+            onClose={() => setWorkerMenu(undefined)}
+            label="Výběr workeru"
+          >
+            <div className="ph">Spouštět práci na</div>
+            {[{ id: "", name: "Automatický výběr" }, ...workers].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="mi"
+                role="menuitemradio"
+                aria-checked={selectedWorker === item.id}
+                onClick={() => {
+                  setSelectedWorker(item.id)
+                  localStorage.setItem(`ai-hub.worker.${workspace?.id}`, item.id)
+                  setWorkerMenu(undefined)
+                }}
+              >
+                <Icon name="term" size="s" />
+                {item.name}
+                {selectedWorker === item.id && (
+                  <span className="when">
+                    <Icon name="check" size="s" />
+                  </span>
                 )}
-                {manager && workspace.kind === "server" && (
-                  <label>
-                    Pozvat konkrétní účet
-                    <select
-                      value=""
-                      onChange={(e) => {
-                        if (e.target.value) void save("invite", { accountId: e.target.value })
-                      }}
-                    >
-                      <option value="">Vyber účet</option>
-                      {view.accounts
-                        .filter((a) => !workspace.members[a.id])
-                        .map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                )}
-                {owner && (
-                  <button onClick={() => setIntent({ op: "account", value: "" })}>Vytvořit účet</button>
-                )}
-              </section>
-              {manager && (
-                <Resources
-                  key={`${workspace.id}-${workspace.resources.skills.map((s) => s.revision).join()}`}
-                  workspace={workspace}
-                  save={save}
-                />
-              )}
-              {manager && (
-                <label>
-                  Kopírovat skill z jiného workspace
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const [fromWorkspaceId, skillName] = e.target.value.split(":")
-                      if (fromWorkspaceId && skillName)
-                        void save("copy-skill", { fromWorkspaceId, skillName })
-                    }}
-                  >
-                    <option value="">Vyber skill</option>
-                    {view.workspaces
-                      .filter((w) => w.id !== workspace.id)
-                      .flatMap((w) =>
-                        w.resources.skills.map((s) => (
-                          <option key={`${w.id}:${s.name}`} value={`${w.id}:${s.name}`}>
-                            {w.name} / {s.name}
-                          </option>
-                        ))
-                      )}
-                  </select>
-                </label>
-              )}
-              <section>
-                <h3>Workery</h3>
-                <p>
-                  Provozovatel určuje dostupné workspaces a adresáře. Připojení schvaluje vlastník workspace.
-                </p>
-                <button onClick={() => setIntent({ op: "worker", value: "" })}>Registrovat worker</button>
-                {view.workers.map((w) => (
-                  <div className="ws-row" key={w.id}>
-                    <span>
-                      {w.name} · {now - w.lastSeen < 10_000 ? "Online" : "Offline"} · kapacita {w.capacity}
-                    </span>
-                    {owner && w.workspaces.includes(workspace.id) && !w.approved.includes(workspace.id) && (
-                      <button onClick={() => void save("approve-worker", { workerId: w.id })}>
-                        Schválit připojení
-                      </button>
-                    )}
-                    {(owner || w.ownerId === view.account.id) && w.approved.includes(workspace.id) && (
-                      <button onClick={() => void save("revoke-worker", { workerId: w.id })}>
-                        Odebrat připojení
-                      </button>
-                    )}
-                  </div>
-                ))}
-                <p>
-                  ID tohoto workspace: <code>{workspace.id}</code>
-                </p>
-              </section>
-              <section>
-                <h3>Práce a obnova</h3>
-                {view.runs
-                  .filter((r) => r.workspaceId === workspace.id)
-                  .toReversed()
-                  .slice(0, 50)
-                  .map((r) => (
-                    <div className="ws-row" key={r.id}>
-                      <a href={apiUrl("/") + `#${r.threadId}`} onClick={() => setOpen(false)}>
-                        {r.provider} · {r.status}
-                      </a>
-                      <span>{r.reason}</span>
-                      <button
-                        onClick={() => {
-                          void workspaceRequest(`/api/workspaces/runs/${r.id}`).then(
-                            (data) => setRunDetails((old) => ({ ...old, [r.id]: data })),
-                            (cause) => setError(reportText(cause))
-                          )
-                        }}
-                      >
-                        Průběh běhu
-                      </button>
-                      {runDetails[r.id] !== undefined && (
-                        <pre>{JSON.stringify(runDetails[r.id], null, 2)}</pre>
-                      )}
-                      {["running", "interrupted"].includes(r.status) && (
-                        <button onClick={() => duplicate("abandon", r.id)}>Opustit původní běh</button>
-                      )}
-                    </div>
-                  ))}
-              </section>
-              {manager && workspace.kind === "server" && (
-                <PipelineEditor workspace={workspace} accountId={view.account.id} save={save} />
-              )}
-              {workspace.kind === "server" && (
-                <section>
-                  <h3>Historie pipelines</h3>
-                  {view.pipelines
-                    .filter((r) => r.workspaceId === workspace.id)
-                    .toReversed()
-                    .slice(0, 50)
-                    .map((r) => (
-                      <details key={r.id}>
-                        <summary>
-                          {r.pipeline.name} · {r.status} · krok {r.index + 1}
-                        </summary>
-                        <pre>
-                          {JSON.stringify({ event: r.event, outputs: r.outputs, error: r.error }, null, 2)}
-                        </pre>
-                        {manager && (
-                          <div className="ws-row">
-                            {r.status === "approval" && (
-                              <button onClick={() => void save("approve", { id: r.id })}>Schválit</button>
-                            )}
-                            {r.status === "failed" && (
-                              <button onClick={() => void save("retry", { id: r.id })}>
-                                Opakovat selhaný krok
-                              </button>
-                            )}
-                            {r.status === "unknown" && (
-                              <>
-                                <button onClick={() => void save("complete", { id: r.id })}>
-                                  Potvrdit dokončení
-                                </button>
-                                <button onClick={() => duplicate("retry", r.id)}>Vědomě zopakovat</button>
-                              </>
-                            )}
-                            <button onClick={() => void save("cancel", { id: r.id })}>Zrušit</button>
-                            <button onClick={() => void save("replay", { id: r.id })}>Spustit znovu</button>
-                          </div>
-                        )}
-                      </details>
-                    ))}
-                </section>
-              )}
-            </>
-          )}
-        </WorkspaceDialog>
-      )}
-    </div>
+              </button>
+            ))}
+          </Popover>
+        )}
+      </div>
+    </WorkspaceContext.Provider>
   )
 }

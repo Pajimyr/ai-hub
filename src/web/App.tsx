@@ -53,7 +53,7 @@ const readSidebar = (): { collapsed: boolean; width: number } => {
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
 
-export function App({ remote = false }: { remote?: boolean }) {
+export function App({ remote = false, workspaceSettingsRequested = false, onWorkspaceSettingsClose }: { remote?: boolean; workspaceSettingsRequested?: boolean; onWorkspaceSettingsClose?: () => void }) {
   const state = useServerState()
   const [wanted, setSelectedId] = useState(() => location.hash.slice(1) || undefined)
   const [drafts, setDrafts] = useState<ByThread<string>>({})
@@ -553,15 +553,16 @@ export function App({ remote = false }: { remote?: boolean }) {
           }}
         />
       )}
-      {settingsOpen && (
+      {(settingsOpen || workspaceSettingsRequested) && (
         <SettingsModal
+          initial={workspaceSettingsRequested ? "workspace" : undefined}
           settings={settings}
           providers={providers}
           projects={projects}
           threads={Object.values(state.threads)}
           approvals={state.approvals}
           onSave={(next) => api.saveSettings(next).catch(report)}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => { setSettingsOpen(false); onWorkspaceSettingsClose?.() }}
           onError={report}
         />
       )}

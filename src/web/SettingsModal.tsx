@@ -7,11 +7,13 @@ import { FolderDialog } from "./FolderDialog.tsx"
 import { Icon, type IconName } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { effortNames, modeHelp, modeLabel, modelLabel, ModelMenu, modeOrder } from "./Pickers.tsx"
+import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
 import { when } from "./SnoozeMenu.tsx"
 
-type Page = "general" | "appearance" | "projects"
+type Page = "general" | "appearance" | "projects" | "workspace"
 
 const pages: ReadonlyArray<{ id: Page; icon: IconName; title: string; words: string }> = [
+  { id: "workspace", icon: "organization", title: "Workspace", words: "organizace členové pozvánky MCP skills workery automatizace pipelines historie" },
   { id: "general", icon: "sliders", title: "Obecné", words: "model effort oprávnění odeslání instrukce prompt enter" },
   { id: "appearance", icon: "palette", title: "Vzhled", words: "motiv tmavý světlý systém" },
   { id: "projects", icon: "folder", title: "Projekty", words: "projekt adresář složka archiv připnout odstranit" }
@@ -468,7 +470,7 @@ export function SettingsModal({ settings, providers, projects, threads, approval
             <Projects projects={projects} threads={threads} approvals={approvals} onError={onError} />
           ) : (
             <div className="s-in">
-              {page === "general" ? (
+              {page === "workspace" ? <WorkspaceSettings onClose={onClose} /> : page === "general" ? (
                 <General settings={settings} providers={providers} onSave={onSave} />
               ) : (
                 <Appearance settings={settings} onSave={onSave} />

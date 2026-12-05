@@ -12,60 +12,292 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 6px 16px;
+  height: 44px;
+  flex: none;
+  padding: 0 16px 0 8px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg);
-  font-size: 13px;
+  background: var(--sidebar);
 }
-.workspace-bar label {
+.workspace-trigger {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--r-card);
+  color: var(--fg);
+  text-align: left;
 }
-.workspace-bar > span {
+.workspace-trigger:hover,
+.workspace-trigger[aria-expanded="true"] {
+  background: var(--hover);
+}
+.workspace-trigger-name {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.ws-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 7px;
+  color: var(--soft);
+}
+.ws-avatar.server {
+  background: var(--indigo-bg);
+  color: var(--indigo);
+  border-color: color-mix(in srgb, var(--indigo) 18%, var(--border));
+}
+.ws-type {
+  display: inline-flex;
+  padding: 1px 5px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.workspace-trigger > .i:last-child {
+  color: var(--muted);
+  margin-left: 2px;
+}
+.workspace-account {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: var(--fs-s);
 }
-.workspace-bar button,
-.ws-dialog button {
-  border: 1px solid var(--border);
-  padding: 5px 10px;
-  border-radius: 6px;
-}
-.workspace-bar select,
-.ws-dialog input,
-.ws-dialog select,
-.ws-dialog textarea {
-  background: var(--bg);
-  color: inherit;
-  border: 1px solid var(--border);
-  padding: 7px;
-  border-radius: 6px;
-  max-width: 100%;
-}
-.ws-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: #0008;
+.workspace-account-dot {
   display: grid;
   place-items: center;
-  padding: 24px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  color: var(--soft);
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  font-size: 10px;
 }
-.ws-dialog {
+.workspace-worker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-left: 1px solid var(--border);
+  padding: 4px 10px;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.workspace-worker:hover {
+  color: var(--fg);
+}
+.pop.workspace-menu {
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+}
+.workspace-menu .ph {
+  padding: 7px 8px;
+  font-size: 11px;
+}
+.workspace-options {
+  max-height: 300px;
+  overflow-y: auto;
+}
+.workspace-menu .workspace-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px;
+  border-radius: var(--r-card);
+}
+.workspace-option[aria-checked="true"] {
+  background: var(--selected);
+}
+.workspace-option-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.workspace-option-copy strong {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-option-copy small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.workspace-option > .i {
+  color: var(--soft);
+}
+.workspace-menu hr {
+  margin: 5px 3px;
+}
+.workspace-settings {
+  --ws-space: 16px;
+}
+.ws-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 0 18px;
+}
+.ws-profile .ws-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+}
+.ws-profile > div {
+  flex: 1;
+  min-width: 0;
+}
+.ws-profile h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ws-profile p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.ws-tabs {
+  display: flex;
+  gap: 3px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.ws-tabs button {
+  white-space: nowrap;
+  padding: 7px 9px 10px;
+  color: var(--muted);
+  font-size: var(--fs-s);
+  border-bottom: 2px solid transparent;
+}
+.ws-tabs button:hover {
+  color: var(--fg);
+}
+.ws-tabs button[aria-current="page"] {
+  color: var(--fg);
+  border-color: var(--accent);
+  font-weight: 500;
+}
+.ws-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.ws-summary > div {
+  display: grid;
+  gap: 5px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 12px;
+}
+.ws-summary span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.ws-summary strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.workspace-settings > section {
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 14px;
+  border-radius: var(--r-card);
+}
+.workspace-settings h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.workspace-settings h4 {
+  margin: 18px 0 8px;
+  font-size: var(--fs-s);
+  font-weight: 500;
+  color: var(--muted);
+}
+.workspace-settings p {
+  margin: 6px 0 12px;
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.workspace-settings label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: var(--fs-s);
+  color: var(--soft);
+}
+.workspace-settings input,
+.workspace-settings select,
+.workspace-settings textarea {
+  min-width: 0;
+  max-width: 100%;
   background: var(--bg);
   color: var(--fg);
-  border: 1px solid var(--border);
-  width: min(920px, 100%);
-  max-height: 90dvh;
-  overflow: auto;
-  padding: 24px;
-  border-radius: 12px;
+  border: 1px solid var(--input);
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  font-size: var(--fs-s);
 }
-.ws-dialog h2 {
-  margin-right: auto;
+.workspace-settings input:focus,
+.workspace-settings select:focus,
+.workspace-settings textarea:focus {
+  outline: 2px solid var(--selected);
+  outline-offset: 1px;
+  border-color: var(--icon-muted);
 }
-.ws-dialog h3 {
-  margin: 20px 0 12px;
+.workspace-settings textarea {
+  width: 100%;
+  min-height: 74px;
+  resize: vertical;
+  font: 12px/1.6 var(--font-mono);
+}
+.workspace-settings button:not(.ws-tabs button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 8px;
+  min-height: 26px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  color: var(--soft);
+  font-size: var(--fs-s);
+}
+.workspace-settings button:hover:not(.ws-tabs button) {
+  color: var(--fg);
+  background: var(--hover);
+}
+.workspace-settings button[type="submit"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
 }
 .ws-row {
   display: flex;
@@ -75,52 +307,177 @@
   margin: 8px 0;
 }
 .ws-row > span {
-  margin-right: auto;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-s);
 }
-.ws-dialog section {
+.ws-row > input,
+.ws-row > label {
+  flex: 1;
+}
+.workspace-settings section > .ws-row {
+  padding: 9px 0;
   border-top: 1px solid var(--border);
-  margin-top: 20px;
+}
+.workspace-settings code {
+  color: var(--muted);
+  font: 11px/1.6 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.workspace-settings pre {
+  width: 100%;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--code-bg);
+  border-radius: var(--radius);
+  padding: 10px;
+  font: 11px/1.6 var(--font-mono);
+}
+.workspace-settings fieldset {
+  border: 1px solid var(--border);
+  margin: 14px 0;
+  padding: 12px;
+  border-radius: var(--r-card);
+}
+.workspace-settings legend {
+  color: var(--muted);
+  padding: 0 6px;
+  font-size: 11px;
+}
+.workspace-settings details > summary {
+  cursor: pointer;
+  color: var(--soft);
+  font-size: var(--fs-s);
+}
+.ws-create-section {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 12px;
+  margin: 0 0 16px;
+  background: var(--card);
+}
+.ws-create-section summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  list-style: none;
+}
+.ws-create-section form {
   padding-top: 8px;
 }
-.ws-dialog label {
-  display: grid;
-  gap: 6px;
-  margin: 10px 0;
+.ws-overview-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
 }
-.ws-dialog textarea {
-  width: 100%;
-  min-height: 80px;
-  resize: vertical;
-  font: 13px monospace;
+.workspace-settings .ws-overview-actions button:last-child {
+  margin-left: auto;
+  color: var(--red);
+  border-color: var(--border);
 }
-.ws-dialog pre {
-  overflow: auto;
-  max-height: 300px;
-  white-space: pre-wrap;
-  font-size: 12px;
-}
-.ws-dialog fieldset {
-  border: 1px solid var(--border);
-  margin: 12px 0;
-  padding: 12px;
-}
-.ws-dialog p {
-  color: var(--soft);
-  font-size: 13px;
-}
-.ws-dialog [role="alert"],
-.ws-error {
-  color: #d65b5b;
+.workspace-settings [role="alert"] {
+  padding: 10px 12px;
+  border-radius: var(--r-card);
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: var(--fs-s);
 }
 .ws-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   position: fixed;
   bottom: 20px;
   right: 20px;
-  background: var(--bg);
-  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  padding: 10px 12px;
+  color: var(--red);
   z-index: 101;
 }
-
-.ws-dialog::backdrop {
-  background: var(--scrim);
+.workspace-onboarding {
+  width: min(640px, 100%);
+  margin: 48px auto;
+  padding: 24px;
+  overflow: auto;
+}
+@media (max-width: 600px) {
+  .workspace-bar {
+    padding-right: 8px;
+    gap: 6px;
+  }
+  .workspace-trigger-name {
+    max-width: 160px;
+  }
+  .workspace-trigger .ws-type,
+  .workspace-account,
+  .workspace-worker > span {
+    display: none;
+  }
+  .workspace-worker {
+    margin-left: auto;
+  }
+  .ws-profile {
+    flex-wrap: wrap;
+  }
+  .ws-summary {
+    gap: 6px;
+  }
+  .ws-summary > div {
+    padding: 10px;
+  }
+  .ws-tabs button {
+    padding-left: 7px;
+    padding-right: 7px;
+  }
+  .ws-row {
+    align-items: stretch;
+  }
+}
+.ws-person {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ws-person-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--soft);
+}
+.ws-person-copy {
+  display: grid;
+  gap: 1px;
+  color: var(--fg);
+}
+.ws-person-copy small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.ws-empty {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px 4px;
+  color: var(--muted);
+}
+.ws-empty p {
+  margin: 0;
+  max-width: 24rem;
+}
+.workspace-trigger:focus-visible,
+.workspace-worker:focus-visible,
+.workspace-settings button:focus-visible,
+.workspace-menu button:focus-visible {
+  outline: 2px solid var(--icon-muted);
+  outline-offset: 2px;
 }

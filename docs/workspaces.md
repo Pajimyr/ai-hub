@@ -4,7 +4,9 @@ Implementace rozhodnutí z [mapy #3](https://github.com/Pajimyr/ai-hub/issues/3)
 
 ## Použití
 
-Horní lišta přepíná workspace. Správa workspace obsahuje členy, vzdálené MCPs, katalog a instalované skills, workery, přehled práce a u serverové varianty také pipelines. Přepnutí zachová běžící práci v původním workspace. Projekty, thready, přílohy a nastavení jsou oddělené. Stávající data se objeví v původním lokálním workspace, bez přesouvání či přepisování historie.
+Přepínač v horní liště nabízí dostupné workspaces a odkaz do nastavení. Správa je záložkou **Workspace** ve stávajícím nastavení a obsahuje členy, vzdálené MCPs, katalog a instalované skills, workery, přehled práce a u serverové varianty také pipelines. Přepnutí zachová běžící práci v původním workspace. Projekty, thready, přílohy a nastavení jsou oddělené. Stávající data se objeví v původním lokálním workspace, bez přesouvání či přepisování historie.
+
+Záložka Workspace dělí správu na Přehled, Členové, Nástroje, Workery, Automatizace a Historii. Nový workspace lze založit i z nabídky přepínače.
 
 Lokální workspace má jediného vlastníka a agenty spouští v procesu lokální aplikace. Zavření Electronu ukončí jeho server i tyto agenty. Pokud byl server spuštěný samostatně, zůstává běžet do svého ukončení. Serverový workspace používá samostatné workery a pokračuje bez otevřeného klienta. Worker může obsluhovat více serverových workspace se společnou kapacitou.
 
