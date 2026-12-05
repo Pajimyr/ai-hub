@@ -68,7 +68,7 @@ export interface LocalWorkerConfig {
 }
 export interface WorkerInfo {
   configuredWorkspaces?: string[]
-  providerHealth?: Record<string, { available: boolean; version: string; authenticated: boolean; checkedAt: number }>
+  providerHealth?: Record<string, { available: boolean; version: string; authenticated: boolean; models?: ReadonlyArray<import("./schema.ts").ModelInfo>; checkedAt: number }>
   providerSettings?: Record<string, import("./provider-settings.ts").ProviderSettings>
   local?: boolean
   enabled?: boolean

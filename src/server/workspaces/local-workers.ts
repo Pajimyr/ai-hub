@@ -6,7 +6,7 @@ import type { HarnessId } from "../../shared/schema.ts"
 import type { LocalWorkerConfig, WorkerInfo } from "../../shared/workspaces.ts"
 import type { HarnessRuntime } from "../harness/index.ts"
 import type { TurnRequest } from "../harness/types.ts"
-import { configuredProviderInfo } from "../harness/settings.ts"
+import { checkProvider, configuredProviderInfo } from "../harness/settings.ts"
 import { Broker } from "./broker.ts"
 import { workerDirectory } from "./files.ts"
 import { materializeSkills } from "./resources.ts"
@@ -32,7 +32,7 @@ export class LocalWorkers {
     Object.assign(worker, config, {
       local: true, workspaces: [...new Set([...worker.workspaces, workspaceId])], approved: [...new Set([...worker.approved, workspaceId])],
       providerIds: config.providers,
-      providers: this.runtime.infos.filter(info => config.providers.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker!.providerSettings?.[info.id]), available: worker!.providerHealth?.[info.id]?.available ?? info.available })),
+      providers: this.runtime.infos.filter(info => config.providers.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker!.providerSettings?.[info.id], worker!.providerHealth?.[info.id]?.models), available: worker!.providerHealth?.[info.id]?.available ?? info.available })),
       os: process.platform, lastSeen: config.enabled ? Date.now() : 0
     })
     if (!config.enabled) for (const [id, run] of this.active)
@@ -76,7 +76,18 @@ export class LocalWorkers {
 
   async tick() {
     for (const worker of this.broker.disk.value.workers.filter(w => w.local && w.enabled)) {
-      worker.providers = this.runtime.infos.filter(p => worker.providerIds?.includes(p.id)).map(info => ({ ...configuredProviderInfo(info, worker.providerSettings?.[info.id]), available: worker.providerHealth?.[info.id]?.available ?? info.available }))
+      // Upgrade saved profiles whose health was recorded before model discovery existed.
+      for (const id of worker.providerIds ?? []) {
+        const settings = worker.providerSettings?.[id]
+        if (settings && !worker.providerHealth?.[id]?.models) {
+          const health = await checkProvider(id, settings)
+          if (worker.providerSettings?.[id] === settings) {
+            worker.providerHealth = { ...worker.providerHealth, [id]: health }
+            this.broker.disk.save()
+          }
+        }
+      }
+      worker.providers = this.runtime.infos.filter(p => worker.providerIds?.includes(p.id)).map(info => ({ ...configuredProviderInfo(info, worker.providerSettings?.[info.id], worker.providerHealth?.[info.id]?.models), available: worker.providerHealth?.[info.id]?.available ?? info.available }))
       const result = this.broker.poll(worker, { capacity: worker.capacity, workspaces: worker.workspaces,
         roots: worker.roots, providers: worker.providers, os: process.platform,
         active: [...this.active].filter(([, run]) => run.workerId === worker.id).map(([id]) => id) })

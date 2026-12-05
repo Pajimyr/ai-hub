@@ -306,7 +306,7 @@ export class WorkspaceHub {
       const health = await checkProvider(providerId, config)
       if (checkOnly) return health
       worker.providerHealth = { ...worker.providerHealth, [providerId]: health }
-      if (!checkOnly) worker.providers = this.providers.infos.filter(info => worker.providerIds?.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker.providerSettings?.[info.id]), available: worker.providerHealth?.[info.id]?.available ?? info.available }))
+      if (!checkOnly) worker.providers = this.providers.infos.filter(info => worker.providerIds?.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker.providerSettings?.[info.id], worker.providerHealth?.[info.id]?.models), available: worker.providerHealth?.[info.id]?.available ?? info.available }))
       this.broker.disk.save()
       return health
     }

@@ -2,7 +2,7 @@ import { homedir } from "node:os"
 import type { CodexOptions } from "@openai/codex-sdk"
 import type { Options } from "@anthropic-ai/claude-agent-sdk"
 import type { ProviderSettings } from "../../shared/provider-settings.ts"
-import type { HarnessRuntimeInfo } from "../../shared/schema.ts"
+import type { HarnessRuntimeInfo, ModelInfo } from "../../shared/schema.ts"
 
 export const providerPath = (path: string) => path.replace(/^~(?=$|\/)/, homedir())
 export const providerEnvironment = (settings?: ProviderSettings) => {
@@ -19,7 +19,8 @@ export const claudeProviderOptions = (settings?: ProviderSettings): Options => s
   env: { ...providerEnvironment(settings), ...(settings.homePath ? { CLAUDE_CONFIG_DIR: providerPath(settings.homePath) } : {}) },
   extraArgs: { ...settings.extraArgs }
 } : {}
-export const configuredProviderInfo = (info: HarnessRuntimeInfo, settings?: ProviderSettings): HarnessRuntimeInfo => {
+export const configuredProviderInfo = (info: HarnessRuntimeInfo, settings?: ProviderSettings, discoveredModels?: ReadonlyArray<ModelInfo>): HarnessRuntimeInfo => {
+  if (discoveredModels) info = { ...info, models: discoveredModels }
   if (!settings) return info
   const models = new Map([...(info.models.length ? info.models : [{ id: "default", label: "Podle nastavení CLI", efforts: [] }]), ...settings.customModels].map(model => [model.id, model]))
   const order = settings.modelOrder
@@ -39,7 +40,10 @@ export const checkProvider = async (id: "codex" | "claude", settings: ProviderSe
   const options = { env: { ...env, NODE_ENV: process.env.NODE_ENV }, timeout: 10_000, maxBuffer: 1024 * 1024 }
   const version = await exec(binary, ["--version"], options).then(result => result.stdout.trim().split("\n")[0]!.slice(0, 100), () => "")
   const authenticated = version ? await exec(binary, id === "codex" ? ["login", "status"] : ["auth", "status"], options).then(() => true, () => false) : false
-  return { available: !!version, version, authenticated, checkedAt: Date.now() }
+  const models = version ? await (id === "codex"
+    ? (await import("./codex.ts")).readCodexModels(settings)
+    : (await import("./claude.ts")).readClaudeModels(settings)) : []
+  return { available: !!version, version, authenticated, models, checkedAt: Date.now() }
 }
 
 export const codexDiscoveryOptions = (settings?: ProviderSettings) => {

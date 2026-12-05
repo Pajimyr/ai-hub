@@ -245,8 +245,8 @@ export const runCodex = async (input: CodexRunRequest, harness = new CodexHarnes
   }
 }
 
-export const readCodexModels = (): Promise<ReadonlyArray<ModelInfo>> =>
-  new CodexHarness().commands.listModels.run({ cwd: homedir() })
+export const readCodexModels = (settings?: import("../../shared/provider-settings.ts").ProviderSettings): Promise<ReadonlyArray<ModelInfo>> =>
+  new CodexHarness().commands.listModels.run({ cwd: homedir(), connection: codexDiscoveryOptions(settings) })
 
 export const executeCodex = async (request: TurnRequest, harness = new CodexHarness()): Promise<void> => {
   const result = await runCodex(request, harness)

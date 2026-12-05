@@ -144,7 +144,7 @@ while (true) {
       roots,
       workspaceRoots,
       providerHealth,
-      providers: providers.infos.map(info => ({ ...configuredProviderInfo(info, providerSettings[info.id]), available: providerHealth[info.id]?.available ?? info.available })),
+      providers: providers.infos.map(info => ({ ...configuredProviderInfo(info, providerSettings[info.id], providerHealth[info.id]?.models), available: providerHealth[info.id]?.available ?? info.available })),
       active: [...active.keys()]
     })
     workspaces = result.workspaces ?? advertisedWorkspaces

@@ -58,3 +58,41 @@ it("persists a configured worker and only publishes masked environment values", 
     await reopened.close()
   } finally { await hub.close(); rmSync(dir, { recursive: true, force: true }) }
 })
+
+it("refreshes discovered models with the worker's saved CLI profile", async () => {
+  const { vi } = await import("vitest")
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs")
+  const { tmpdir } = await import("node:os")
+  const { join } = await import("node:path")
+  const { WorkspaceHub } = await import("../src/server/workspaces/hub.ts")
+  const codex = await import("../src/server/harness/codex.ts")
+  const claude = await import("../src/server/harness/claude.ts")
+  const models = [{ id: "profile-model", label: "Profile model", efforts: [] }]
+  const discoverCodex = vi.spyOn(codex, "readCodexModels").mockResolvedValue(models)
+  const discoverClaude = vi.spyOn(claude, "readClaudeModels").mockResolvedValue(models)
+  const dir = mkdtempSync(join(tmpdir(), "ai-hub-models-"))
+  const binary = join(dir, "profile-cli")
+  writeFileSync(binary, "#!/bin/sh\necho fixture-cli\n", { mode: 0o700 })
+  const hub = new WorkspaceHub(dir, "token", { ...fixtureRuntime, infos: fixtureRuntime.infos.map(info => ({ ...info, available: false, models: [] })) })
+  try {
+    const worker = hub.view("owner").workers.find(item => item.local)!
+    const settings = { ...emptyProviderSettings(), binaryPath: binary, homePath: dir }
+    for (const id of ["codex", "claude"] as const) {
+      await hub.configureWorkerProvider("local", "owner", worker.id, id, settings)
+      expect(id === "codex" ? discoverCodex : discoverClaude).toHaveBeenCalledWith(settings)
+    }
+    await hub.localWorkers.tick()
+    expect(hub.view("owner").workers.find(item => item.id === worker.id)?.providers.every(info => info.models.some(model => model.id === "profile-model"))).toBe(true)
+    for (const health of Object.values(hub.broker.disk.value.workers.find(item => item.id === worker.id)!.providerHealth!)) delete health.models
+    hub.broker.disk.save()
+    const reopened = new WorkspaceHub(dir, "token", fixtureRuntime)
+    try {
+      await reopened.localWorkers.tick()
+      expect(reopened.view("owner").workers.find(item => item.id === worker.id)?.providers.every(info => info.models.some(model => model.id === "profile-model"))).toBe(true)
+    } finally { await reopened.close() }
+  } finally {
+    await hub.close()
+    vi.restoreAllMocks()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
