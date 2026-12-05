@@ -4,6 +4,7 @@ import { CodexInteruptHarnessCommand } from "./commands/CodexInteruptHarnessComm
 import { CodexPromptHarnessCommand } from "./commands/CodexPromptHarnessCommand";
 
 export class CodexHarness implements Harness {
+  readonly run = () => {};
   readonly info: HarnessInfo = {
     id: "codex163841",
     name: "Codex",

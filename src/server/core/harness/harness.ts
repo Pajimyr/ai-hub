@@ -9,4 +9,5 @@ export type HarnessInfo = {
 export interface Harness {
   readonly info: HarnessInfo;
   readonly commands: HarnessCommands;
+  readonly run: () => void;
 }
