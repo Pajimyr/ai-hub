@@ -254,3 +254,7 @@
   .workspace-trigger .ws-type, .workspace-account, .workspace-worker > span { display: none; }
   .workspace-worker { margin-left: auto; }
 }
+.desktop-update { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--raised); font-size: 12px; flex: none; }
+.desktop-update > span { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
+.desktop-update progress { height: 6px; width: 100px; accent-color: var(--accent); }
+.desktop-update .btn { flex: none; font-size: 12px; }

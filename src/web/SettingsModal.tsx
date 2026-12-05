@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import type { Approval, PermissionMode, ProjectInfo, ProviderInfo, Settings, Thread } from "../shared/schema.ts"
 import { isRunning } from "../shared/threads.ts"
 import { api } from "./api.ts"
+import { DesktopUpdateSettings } from "./DesktopUpdates.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
 import { Icon, type IconName } from "./Icon.tsx"
@@ -85,6 +86,7 @@ function General({ settings, providers, onSave }: Pick<Props, "settings" | "prov
 
   return (
     <>
+      <DesktopUpdateSettings />
       <div className="s-sec">
         <h3>Výchozí AI pro nový thread</h3>
         <div className="s-card">
