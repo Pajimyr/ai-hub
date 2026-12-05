@@ -79,7 +79,7 @@ export function HarnessDialog({ thread, onClose, onSelect, onSettings }: {
   }
 
   return <dialog ref={dialog} className="harness-dialog" onClose={onClose} aria-labelledby="agent-title">
-    <div className="agent-heading"><div><h2 id="agent-title">Správa agenta</h2><p>{thread.provider === "claude" ? "Claude Code" : thread.provider === "codex" ? "Codex" : "Demo"} · {thread.title}</p></div><button type="button" className="icon-btn" aria-label="Zavřít správu agenta" onClick={onClose}><Icon name="x" /></button></div>
+    <div className="agent-heading"><div><h2 id="agent-title">Správa agenta</h2><p>{summary?.name ?? thread.provider} · {thread.title}</p></div><button type="button" className="icon-btn" aria-label="Zavřít správu agenta" onClick={onClose}><Icon name="x" /></button></div>
     <div role="tablist" aria-label="Správa agenta" className="agent-tabs">{tabs.map((entry) => <button key={entry.id} id={`agent-tab-${entry.id}`} type="button" role="tab" aria-selected={tab === entry.id} aria-controls="agent-content" onClick={() => { setTab(entry.id); setError(undefined) }}>{entry.label}</button>)}</div>
     {(error || readError) && <p role="alert" className="agent-error">{error || readError}</p>}
     <section id="agent-content" role="tabpanel" aria-labelledby={`agent-tab-${tab}`} className="agent-content" aria-busy={loading || busy}>

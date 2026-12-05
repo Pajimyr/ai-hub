@@ -6,6 +6,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test("shows provider limitations without calling unsupported discovery", async ({ page }) => {
+  await page.route("**/harness*", (route) => route.fulfill({ json: { available: true, capabilities: {} } }))
   await page.getByRole("button", { name: "Správa agenta", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Správa agenta" })
   await expect(dialog.getByRole("button", { name: "Zhutnit kontext", exact: true })).toBeDisabled()

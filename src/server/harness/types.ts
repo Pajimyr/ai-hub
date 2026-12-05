@@ -1,17 +1,15 @@
 import type {
   Approval,
   Attachment,
-  CommandInfo,
   Decision,
   PermissionMode,
-  ProviderInfo,
   ToolPart,
   Usage
 } from "../../shared/schema.ts"
 
 export type StoredFile = Attachment & { readonly path: string }
 
-export type ProviderEvent =
+export type HarnessEvent =
   | { readonly type: "session"; readonly id: string }
   | { readonly type: "activity"; readonly activity: "thinking" | "writing" | "working" }
   /** Text deltas with the same `block` belong to one paragraph of the answer. */
@@ -42,13 +40,6 @@ export interface TurnRequest {
   readonly mode: PermissionMode
   /** Aborted when the user interrupts. `run` must stop the CLI and then settle. */
   readonly signal: AbortSignal
-  readonly emit: (event: ProviderEvent) => void
+  readonly emit: (event: HarnessEvent) => void
   readonly ask: (request: ApprovalRequest) => Promise<Decision>
-}
-
-export interface Provider {
-  readonly info: ProviderInfo
-  readonly run: (request: TurnRequest) => Promise<void>
-  /** Slash commands available in the given folder. */
-  readonly commands: (cwd: string) => Promise<ReadonlyArray<CommandInfo>>
 }

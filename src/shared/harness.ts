@@ -13,6 +13,7 @@ export type HarnessAction = typeof HarnessAction.Type
 export interface NativeSession { readonly id: string; readonly title: string; readonly updatedAt: number }
 export interface NativeMessage { readonly id: string; readonly role: "user" | "assistant"; readonly text: string }
 export interface HarnessView {
+  readonly name?: string
   readonly capabilities: Readonly<Record<string, boolean>>
   readonly available: boolean
   readonly sessionId?: string

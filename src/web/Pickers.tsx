@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { ModelInfo, PermissionMode, ProviderId, ProviderInfo } from "../shared/schema.ts"
+import type { ModelInfo, PermissionMode, HarnessId, HarnessRuntimeInfo } from "../shared/schema.ts"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 
@@ -28,21 +28,21 @@ export const modeHelp: Record<PermissionMode, string> = {
 
 export const modeOrder: ReadonlyArray<PermissionMode> = ["plan", "ask", "auto-edit", "full"]
 
-export const modeLabel = (provider: ProviderId, mode: PermissionMode) =>
+export const modeLabel = (provider: HarnessId, mode: PermissionMode) =>
   modeNames[mode][provider === "codex" ? "codex" : "claude"]
 
 export const confirmFull = "Agent bude moct spouštět cokoli a měnit libovolné soubory bez ptaní."
 
-export const modelLabel = (providers: ReadonlyArray<ProviderInfo>, provider: ProviderId, model: string) =>
-  providers.find((p) => p.id === provider)?.models.find((m) => m.id === model)?.label ?? model
+export const modelLabel = (harnesses: ReadonlyArray<HarnessRuntimeInfo>, provider: HarnessId, model: string) =>
+  harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)?.label ?? model
 
 interface MenuProps {
-  readonly providers: ReadonlyArray<ProviderInfo>
-  readonly provider: ProviderId
+  readonly harnesses: ReadonlyArray<HarnessRuntimeInfo>
+  readonly provider: HarnessId
   readonly model: string
   /** Empty string is the CLI default. */
   readonly effort: string
-  readonly onChange: (provider: ProviderId, model: string) => void
+  readonly onChange: (provider: HarnessId, model: string) => void
   readonly onEffort: (effort: string) => void
   readonly onDone: () => void
 }
@@ -54,16 +54,16 @@ const modelButton = (m: ModelInfo, model: string, pick: (id: string) => void) =>
 )
 
 /** Provider and model side by side, effort underneath, like the T3 picker. */
-export function ModelMenu({ providers, provider, model, effort, onChange, onEffort, onDone }: MenuProps) {
+export function ModelMenu({ harnesses, provider, model, effort, onChange, onEffort, onDone }: MenuProps) {
   const [shown, setShown] = useState(provider)
-  const models = providers.find((p) => p.id === shown)?.models ?? []
-  const current = providers.find((p) => p.id === provider)?.models.find((m) => m.id === model)
+  const models = harnesses.find((p) => p.id === shown)?.models ?? []
+  const current = harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)
   const older = models.filter((m) => m.older)
   return (
     <div className="mm">
       <div className="col">
-        <div className="ph">Poskytovatel</div>
-        {providers.map((p) => (
+        <div className="ph">Harness</div>
+        {harnesses.map((p) => (
           <button
             key={p.id}
             type="button"
@@ -119,20 +119,20 @@ export function ModelMenu({ providers, provider, model, effort, onChange, onEffo
 }
 
 interface ChipProps {
-  readonly providers: ReadonlyArray<ProviderInfo>
-  readonly provider: ProviderId
+  readonly harnesses: ReadonlyArray<HarnessRuntimeInfo>
+  readonly provider: HarnessId
   readonly model: string
   readonly effort: string
   readonly disabled?: boolean
-  readonly onChange: (provider: ProviderId, model: string) => void
+  readonly onChange: (provider: HarnessId, model: string) => void
   readonly onEffort: (effort: string) => void
 }
 
 /** Model chip and effort chip in the composer footer. */
-export function ModelChips({ providers, provider, model, effort, disabled, onChange, onEffort }: ChipProps) {
+export function ModelChips({ harnesses, provider, model, effort, disabled, onChange, onEffort }: ChipProps) {
   const [menu, setMenu] = useState<{ anchor: Anchor }>()
   const [effortMenu, setEffortMenu] = useState<{ anchor: Anchor }>()
-  const current = providers.find((p) => p.id === provider)?.models.find((m) => m.id === model)
+  const current = harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)
   return (
     <>
       <button
@@ -145,7 +145,7 @@ export function ModelChips({ providers, provider, model, effort, disabled, onCha
         onClick={(event) => setMenu({ anchor: anchorOf(event.currentTarget) })}
       >
         <Icon name="spark" size="s" />
-        {modelLabel(providers, provider, model)}
+        {modelLabel(harnesses, provider, model)}
         <Icon name="chev-d" size="x" />
       </button>
       {current && current.efforts.length > 0 && (
@@ -165,7 +165,7 @@ export function ModelChips({ providers, provider, model, effort, disabled, onCha
       {menu && (
         <Popover anchor={menu.anchor} up onClose={() => setMenu(undefined)} label="Model">
           <ModelMenu
-            providers={providers}
+            harnesses={harnesses}
             provider={provider}
             model={model}
             effort={effort}
@@ -200,7 +200,7 @@ export function ModelChips({ providers, provider, model, effort, disabled, onCha
 }
 
 interface ModeProps {
-  readonly provider: ProviderId
+  readonly provider: HarnessId
   readonly mode: PermissionMode
   readonly disabled?: boolean
   readonly onChange: (mode: PermissionMode) => void

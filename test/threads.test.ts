@@ -14,7 +14,7 @@ const answer = (status: Message["status"], at = 100, durationMs = 10): Message =
 const make = (id: string, patch: Partial<Thread> = {}): Thread => ({
   id,
   title: id,
-  provider: "demo",
+  provider: "claude",
   model: "demo-fast",
   cwd: "/tmp",
   mode: "ask",
@@ -34,7 +34,7 @@ const approval = (questions?: Approval["questions"]): Approval => ({
 
 describe("sections", () => {
   it("keeps resumed native sessions visible even before local messages exist", () => {
-    const resumed = make("resumed", { messages: [], session: { provider: "demo", cwd: "/tmp", id: "native" } })
+    const resumed = make("resumed", { messages: [], session: { provider: "claude", cwd: "/tmp", id: "native" } })
     expect(isDraft(resumed)).toBe(false)
     expect(isDraft(make("draft", { messages: [] }))).toBe(true)
     expect(groupThreads([resumed], 0, {}).active).toEqual([resumed])

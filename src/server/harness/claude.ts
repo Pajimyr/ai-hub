@@ -11,7 +11,7 @@ import {
   type SDKUserMessage
 } from "@anthropic-ai/claude-agent-sdk"
 import type { ModelInfo, PermissionMode, Question, Usage } from "../../shared/schema.ts"
-import type { Provider, ProviderEvent, TurnRequest } from "./types.ts"
+import type { HarnessEvent, TurnRequest } from "./types.ts"
 import { isRecord, killTree, num, str, truncate, withFiles } from "./util.ts"
 
 const sdkModes: Record<PermissionMode, SdkMode> = {
@@ -63,7 +63,7 @@ export const claudeMapper = () => {
   const streamed = new Set<string>()
   let compacted = false
 
-  const total = (): ProviderEvent => ({
+  const total = (): HarnessEvent => ({
     type: "usage",
     usage: {
       input: finished.input + current.input,
@@ -72,7 +72,7 @@ export const claudeMapper = () => {
     }
   })
 
-  return (message: unknown): ReadonlyArray<ProviderEvent> => {
+  return (message: unknown): ReadonlyArray<HarnessEvent> => {
     if (!isRecord(message)) return []
     const nested = typeof message.parent_tool_use_id === "string"
 
@@ -122,7 +122,7 @@ export const claudeMapper = () => {
       const id = str(message.message.id)
       // After compaction the CLI repeats kept messages; those are not new output.
       const unstreamed = message.type === "assistant" && !nested && !compacted && !streamed.has(id)
-      return content.flatMap((block: unknown, index): ReadonlyArray<ProviderEvent> => {
+      return content.flatMap((block: unknown, index): ReadonlyArray<HarnessEvent> => {
         if (!isRecord(block)) return []
         if (unstreamed && block.type === "text") {
           return [{ type: "delta", block: `${id}:${index}`, text: str(block.text) }]
@@ -154,7 +154,7 @@ export const claudeMapper = () => {
     }
 
     if (message.type === "result") {
-      const events: Array<ProviderEvent> = [{ type: "usage", usage: toUsage(message.usage) }]
+      const events: Array<HarnessEvent> = [{ type: "usage", usage: toUsage(message.usage) }]
       if (message.is_error === true) {
         const errors = Array.isArray(message.errors) ? message.errors.join("\n") : ""
         events.push({
@@ -228,7 +228,7 @@ const contentFor = (request: TurnRequest): SDKUserMessage["message"]["content"] 
   ]
 }
 
-const commands = (cwd: string) => new ClaudeHarness().commands.listSkills.run({ cwd })
+export const listClaudeCommands = (cwd: string) => new ClaudeHarness().commands.listSkills.run({ cwd })
 
 /** Used when the CLI cannot be asked. */
 const fallbackModels: ReadonlyArray<ModelInfo> = [{ id: "default", label: "Podle nastavení CLI", efforts: [] }]
@@ -249,9 +249,8 @@ export const readClaudeModels = (): Promise<ReadonlyArray<ModelInfo>> =>
     })).catch(() => fallbackModels)
 
 /** Runs one turn through the user's own Claude Code: same tools, settings, MCP servers and CLAUDE.md. */
-const run = async (request: TurnRequest): Promise<void> => {
+export const runClaude = async (request: TurnRequest, harness = new ClaudeHarness()): Promise<void> => {
   if (request.signal.aborted) return
-  const harness = new ClaudeHarness()
   const state = harness.state
   let child: ChildProcess | undefined
   let stopped: Promise<void> | undefined
@@ -324,9 +323,3 @@ const run = async (request: TurnRequest): Promise<void> => {
     await stopped
   }
 }
-
-export const claudeProvider = (available: boolean, models: ReadonlyArray<ModelInfo>): Provider => ({
-  info: { id: "claude", name: "Claude Code", available, models },
-  run,
-  commands
-})

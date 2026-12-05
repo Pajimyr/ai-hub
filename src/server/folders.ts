@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import type { FolderListing, Issue, IssueList } from "../shared/schema.ts"
-import { isRecord, num, str } from "./providers/util.ts"
+import { isRecord, num, str } from "./harness/util.ts"
 
 export const listFolders = (path: string, hidden: boolean): FolderListing => ({
   path,

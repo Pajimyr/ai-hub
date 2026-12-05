@@ -6,8 +6,8 @@ import { join } from "node:path"
 import type { query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ClaudeHarness } from "../src/core/harness/providers/claude/index.ts"
-import { claudeProvider, readClaudeModels } from "../src/server/providers/claude.ts"
-import type { TurnRequest, ProviderEvent } from "../src/server/providers/types.ts"
+import { runClaude, readClaudeModels } from "../src/server/harness/claude.ts"
+import type { TurnRequest, HarnessEvent } from "../src/server/harness/types.ts"
 
 type QueryInput = Parameters<typeof query>[0]
 const sdk = vi.hoisted(() => ({ query: vi.fn(), fork: vi.fn(), history: vi.fn(), sessions: vi.fn(), settings: vi.fn(), spawn: vi.fn(), stop: vi.fn() }))
@@ -211,7 +211,7 @@ describe("Claude Agent SDK harness", () => {
     ], async (params) => {
       expect(await params.options!.canUseTool!("Bash", { command: "pwd" }, { toolUseID: "tool", requestId: "tool", signal: controller.signal })).toMatchObject({ behavior: "allow" })
     })
-    await claudeProvider(true, []).run({ ...input, resume: "prior", model: "chosen", effort: "high", instructions: "rules", signal: controller.signal, ask, emit })
+    await runClaude({ ...input, resume: "prior", model: "chosen", effort: "high", instructions: "rules", signal: controller.signal, ask, emit })
     expect(sdk.query.mock.calls[0]?.[0].options).toMatchObject({ resume: "prior", model: "chosen", effort: "high", permissionMode: "default", systemPrompt: { append: "rules" } })
     expect(ask).toHaveBeenCalledOnce()
     expect(emit).toHaveBeenCalledWith({ type: "delta", block: "msg:0", text: "hello" })
@@ -236,11 +236,11 @@ describe("Claude Agent SDK harness", () => {
     const emit = vi.fn()
     const context = { signal: new AbortController().signal, ask: async () => ({ behavior: "deny" as const }), emit }
     const compact = stream([result])
-    await claudeProvider(true, []).run({ ...input, ...context, resume: "prior", prompt: "/compact Keep decisions", execution: { mode: "compact" } })
+    await runClaude({ ...input, ...context, resume: "prior", prompt: "/compact Keep decisions", execution: { mode: "compact" } })
     expect(compact.received[0]?.message.content).toBe("/compact Keep decisions")
     stream([{ ...result, structured_output: { ok: true } }])
     const schema = { type: "object" }
-    await claudeProvider(true, []).run({ ...input, ...context, execution: { mode: "runTurn", schema } })
+    await runClaude({ ...input, ...context, execution: { mode: "runTurn", schema } })
     expect(sdk.query.mock.calls.at(-1)?.[0].options.outputFormat).toEqual({ type: "json_schema", schema })
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: "delta", block: "structured-output", text: expect.stringContaining('"ok": true') }))
   })
@@ -250,8 +250,8 @@ describe("Claude Agent SDK harness", () => {
       const path = join(directory, "image.png")
       await writeFile(path, "image bytes")
       const { received } = stream([result])
-      const events: ProviderEvent[] = []
-      await claudeProvider(true, []).run({ ...input, files: [{ id: "image", name: "image.png", mime: "image/png", size: 11, path }],
+      const events: HarnessEvent[] = []
+      await runClaude({ ...input, files: [{ id: "image", name: "image.png", mime: "image/png", size: 11, path }],
         signal: new AbortController().signal, ask: async () => ({ behavior: "deny" }), emit: (event) => events.push(event)
       })
       expect(received[0]?.message.content).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image", source: expect.objectContaining({ data: Buffer.from("image bytes").toString("base64") }) })]))
@@ -261,7 +261,7 @@ describe("Claude Agent SDK harness", () => {
 
   it("does not start a cancelled provider run", async () => {
     const controller = new AbortController(); controller.abort()
-    await claudeProvider(true, []).run({ ...input, signal: controller.signal, ask: async () => ({ behavior: "deny" }), emit: vi.fn() })
+    await runClaude({ ...input, signal: controller.signal, ask: async () => ({ behavior: "deny" }), emit: vi.fn() })
     expect(sdk.query).not.toHaveBeenCalled()
   })
   it("preserves question answers in the chat approval path", async () => {
@@ -271,7 +271,7 @@ describe("Claude Agent SDK harness", () => {
         { toolUseID: "question", requestId: "request", signal: params.options!.abortController!.signal })
       expect(answer).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Which option?": "First" } } })
     })
-    await claudeProvider(true, []).run({ ...input, signal: new AbortController().signal, ask, emit: vi.fn() })
+    await runClaude({ ...input, signal: new AbortController().signal, ask, emit: vi.fn() })
     expect(ask).toHaveBeenCalledWith(expect.objectContaining({ title: "Claude se ptá", questions: [expect.objectContaining({ id: "Which option?" })] }))
   })
 
@@ -284,7 +284,7 @@ describe("Claude Agent SDK harness", () => {
       controller.abort()
     })
     const emit = vi.fn()
-    await claudeProvider(true, []).run({ ...input, signal: controller.signal, ask: async () => ({ behavior: "deny" }), emit })
+    await runClaude({ ...input, signal: controller.signal, ask: async () => ({ behavior: "deny" }), emit })
     expect(sdk.spawn).toHaveBeenCalledWith("claude", [], expect.objectContaining({ detached: true, env: expect.objectContaining({ KEEP: "yes" }) }))
     expect(sdk.spawn.mock.calls[0]?.[2].env.CLAUDECODE).toBeUndefined()
     expect(sdk.spawn.mock.calls[0]?.[2].env.CLAUDE_CODE_ENTRYPOINT).toBeUndefined()

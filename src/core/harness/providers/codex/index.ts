@@ -16,7 +16,7 @@ import { CodexSessionInfoHarnessCommand } from "./commands/CodexSessionInfoHarne
 import { CodexCapabilitiesHarnessCommand } from "./commands/CodexCapabilitiesHarnessCommand.ts"
 
 export class CodexHarness implements Harness<CodexPromptPayload, CodexState> {
-  readonly info: HarnessInfo = { id: "codex163841", name: "Codex", company: "OpenAI" }
+  readonly info: HarnessInfo = { id: "codex", name: "Codex", company: "OpenAI" }
   readonly state: CodexState = { completion: Promise.resolve(), listeners: new Set() }
   readonly commands = {
     listModels: new CodexListModelsHarnessCommand(),

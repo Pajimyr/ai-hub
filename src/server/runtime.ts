@@ -6,7 +6,7 @@ import { readToken } from "./token.ts"
 type Application = ReturnType<typeof createNextApi>
 const shared = globalThis as typeof globalThis & { aiHubApplication?: Promise<Application> }
 
-/** One store, provider registry and agent lifecycle across requests and development reloads. */
+/** One store, harness registry and agent lifecycle across requests and development reloads. */
 export const getApplication = (): Promise<Application> => shared.aiHubApplication ??= (async () => {
   const dataDir = process.env.AI_HUB_DATA ?? join(homedir(), ".local", "share", "ai-hub")
   const token = readToken(dataDir)

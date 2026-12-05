@@ -1,10 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises"
-import type { Provider } from "./types.ts"
+import type { TurnRequest } from "../../src/server/harness/types.ts"
 
 /** Offline fake model, so the UI can be tried without spending any tokens. */
-export const demoProvider: Provider = {
+export const fixtureHarness = {
   info: {
-    id: "demo",
+    id: "claude" as const,
     name: "Demo (bez AI)",
     available: true,
     models: [
@@ -13,7 +13,7 @@ export const demoProvider: Provider = {
     ]
   },
   commands: async () => [{ name: "tool", description: "Ukáže schvalování příkazu", argumentHint: "" }],
-  run: async ({ ask, emit, mode, model, prompt, signal }) => {
+  run: async ({ ask, emit, mode, model, prompt, signal }: TurnRequest) => {
     const slow = model === "demo-slow"
     const lastLine = prompt.trim().split("\n").at(-1) ?? ""
     const words = `Tohle je **demo** odpověď, žádná AI za ní není. Napsal(a) jsi: „${lastLine}“. `
@@ -31,7 +31,7 @@ export const demoProvider: Provider = {
             title: "Demo chce spustit příkaz",
             detail: "echo ahoj",
             canRemember: true,
-            rememberKey: "demo"
+            rememberKey: "claude"
           })).behavior !== "deny"
         if (signal.aborted) return
         emit({ type: "tool", tool: { id: tool.id, status: allowed ? "done" : "denied", output: allowed ? "ahoj" : "" } })
@@ -47,4 +47,10 @@ export const demoProvider: Provider = {
     emit({ type: "usage", usage: { input: Math.ceil(prompt.length / 4), cached: 0, output: words.length } })
     emit({ type: "completed" })
   }
+}
+
+export const fixtureRuntime = {
+  infos: [fixtureHarness.info],
+  execute: async (_id: import("../../src/shared/schema.ts").HarnessId, request: TurnRequest) => fixtureHarness.run(request),
+  commands: async () => fixtureHarness.commands()
 }

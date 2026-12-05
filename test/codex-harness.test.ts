@@ -1,12 +1,12 @@
 import { EventEmitter } from "node:events"
 import { PassThrough } from "node:stream"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { runCodex, codexProvider } from "../src/server/providers/codex.ts"
+import { runCodex, executeCodex } from "../src/server/harness/codex.ts"
 import type { Harness } from "../src/core/harness/harness.ts"
 import { CodexHarness } from "../src/core/harness/providers/codex/index.ts"
 import type { CodexPromptPayload } from "../src/core/harness/providers/codex/commands/CodexPromptHarnessCommand.ts"
 import type { CodexState } from "../src/core/harness/providers/codex/state.ts"
-import type { ProviderEvent, TurnRequest } from "../src/server/providers/types.ts"
+import type { HarnessEvent, TurnRequest } from "../src/server/harness/types.ts"
 import type { ThreadEvent } from "@openai/codex-sdk"
 
 const sdk = vi.hoisted(() => ({ constructor: vi.fn(), start: vi.fn(), resume: vi.fn(), stream: vi.fn(), nativeRun: vi.fn(), spawn: vi.fn(), stop: vi.fn() }))
@@ -23,7 +23,7 @@ const run = (input: RunInput, ctx: Context) => runCodex({ ...input, ...ctx })
 const input: RunInput = { model: "default", prompt: "hello", instructions: "", cwd: "/tmp", mode: "ask", files: [], effort: undefined, resume: undefined }
 const completed: ThreadEvent = { type: "turn.completed", usage: { input_tokens: 10, cached_input_tokens: 3, output_tokens: 4, cache_write_input_tokens: 0, reasoning_output_tokens: 0 } }
 function context(controller = new AbortController()) {
-  const events: ProviderEvent[] = []
+  const events: HarnessEvent[] = []
   const ctx: Context = { signal: controller.signal, emit: (event) => events.push(event), ask: async () => ({ behavior: "deny" }) }
   return { ctx, events }
 }
@@ -102,7 +102,7 @@ describe("Codex SDK harness", () => {
   })
   it("bridges SDK results into the provider actually used by chat and workers", async () => {
     const emit = vi.fn()
-    await codexProvider(true, []).run({ ...input, effort: undefined, resume: undefined, ...context().ctx, emit })
+    await executeCodex({ ...input, effort: undefined, resume: undefined, ...context().ctx, emit })
     expect(sdk.stream).toHaveBeenCalledOnce()
     expect(emit).toHaveBeenLastCalledWith({ type: "completed" })
   })
@@ -130,7 +130,7 @@ describe("Codex SDK harness", () => {
   it("uses the Harness lifecycle, generic prompt payload and metadata", async () => {
     const concrete = started()
     const harness: Harness<CodexPromptPayload, CodexState> = concrete
-    expect(harness.info).toEqual({ id: "codex163841", name: "Codex", company: "OpenAI" })
+    expect(harness.info).toEqual({ id: "codex", name: "Codex", company: "OpenAI" })
     expect(harness.run()).toBeUndefined()
     expect(harness.commands.prompt.run({ message: "hello", state: concrete.state })).toBeUndefined()
     await concrete.commands.wait.run(concrete.state)

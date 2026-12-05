@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { basename, extname, join } from "node:path"
 import type { Attachment } from "../shared/schema.ts"
-import type { StoredFile } from "./providers/types.ts"
+import type { StoredFile } from "./harness/types.ts"
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 

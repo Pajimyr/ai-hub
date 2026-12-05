@@ -6,7 +6,7 @@ import { Effect, Layer } from "effect"
 import { HttpRouter } from "effect/http"
 import { ChatLive } from "./chat.ts"
 import { apiRoutes, guard } from "./http.ts"
-import { ProvidersLive } from "./providers/index.ts"
+import { HarnessRuntimeLive } from "./harness/index.ts"
 import { StoreLive } from "./store.ts"
 import { readToken } from "./token.ts"
 
@@ -20,7 +20,7 @@ const Banner = Layer.effectDiscard(
   })
 )
 
-const Services = ChatLive.pipe(Layer.provide(Layer.mergeAll(StoreLive(dataDir), ProvidersLive)))
+const Services = ChatLive.pipe(Layer.provide(Layer.mergeAll(StoreLive(dataDir), HarnessRuntimeLive)))
 
 const Server = Layer.mergeAll(
   HttpRouter.serve(apiRoutes(token), { middleware: guard(token), disableLogger: true, disableListenLog: true }),

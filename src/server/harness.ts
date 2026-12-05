@@ -1,17 +1,17 @@
+import { createHarness } from "../core/harness/index.ts"
 import { ClaudeHarness } from "../core/harness/providers/claude/index.ts"
 import { CodexHarness } from "../core/harness/providers/codex/index.ts"
 import { isRecord, str } from "../core/harness/providers/runtime.ts"
-import type { ProviderId, ModelInfo } from "../shared/schema.ts"
+import type { HarnessId, ModelInfo } from "../shared/schema.ts"
 import type { HarnessSection, HarnessView, NativeMessage } from "../shared/harness.ts"
 
-export const harnessCapabilities = (provider: ProviderId): Readonly<Record<string, boolean>> =>
-  provider === "claude" ? new ClaudeHarness().commands.capabilities.run()
-    : provider === "codex" ? new CodexHarness().commands.capabilities.run() : {}
+export const harnessCapabilities = (provider: HarnessId): Readonly<Record<string, boolean>> =>
+  createHarness(provider).commands.capabilities.run()
 
 const text = (value: unknown): string => typeof value === "string" ? value : Array.isArray(value)
   ? value.filter(isRecord).map((part) => str(part.text) || (part.type === "image" ? "[Obrázek]" : "")).filter(Boolean).join("\n") : ""
 
-export const nativeHistory = async (provider: ProviderId, cwd: string, id: string): Promise<ReadonlyArray<NativeMessage>> => {
+export const nativeHistory = async (provider: HarnessId, cwd: string, id: string): Promise<ReadonlyArray<NativeMessage>> => {
   if (provider !== "claude") throw new Error("Provider nepodporuje historii sessions")
   const messages = await new ClaudeHarness().commands.sessionHistory.run({ id, options: { dir: cwd } })
   return messages.filter((message) => message.type !== "system" && !message.parent_tool_use_id).flatMap((message) => {
@@ -21,7 +21,7 @@ export const nativeHistory = async (provider: ProviderId, cwd: string, id: strin
 }
 
 /** Only displayable configuration is returned; credentials, env and raw SDK objects stay server-side. */
-export const inspectHarness = async (provider: ProviderId, cwd: string, section: HarnessSection, sessionId?: string): Promise<Partial<HarnessView>> => {
+export const inspectHarness = async (provider: HarnessId, cwd: string, section: HarnessSection, sessionId?: string): Promise<Partial<HarnessView>> => {
   const claude = new ClaudeHarness().commands
   const codex = new CodexHarness().commands
   if (section === "sessions") {
@@ -59,7 +59,7 @@ export const inspectHarness = async (provider: ProviderId, cwd: string, section:
   return {}
 }
 
-export const forkNativeSession = async (provider: ProviderId, cwd: string, sessionId: string): Promise<string> => {
+export const forkNativeSession = async (provider: HarnessId, cwd: string, sessionId: string): Promise<string> => {
   if (provider !== "claude") throw new Error("Provider nepodporuje větvení sessions")
   return (await new ClaudeHarness().commands.forkSession.run({ id: sessionId, options: { dir: cwd } })).sessionId
 }

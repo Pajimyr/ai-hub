@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { buildPrompt } from "../src/server/prompt.ts"
-import { slashCommand } from "../src/server/providers/util.ts"
+import { slashCommand } from "../src/server/harness/util.ts"
 import { replaceSlashCommand, slashTrigger } from "../src/web/triggers.ts"
 
 describe("slash commands", () => {

@@ -5,7 +5,7 @@ import { basename, dirname, extname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 import { isOfficeDocument } from "../shared/files.ts"
-import type { StoredFile } from "./providers/types.ts"
+import type { StoredFile } from "./harness/types.ts"
 
 const exec = promisify(execFile)
 let queue: Promise<unknown> = Promise.resolve()

@@ -81,7 +81,7 @@ export function App() {
   const search = useRef<HTMLInputElement>(null)
   const composerBox = useRef<HTMLDivElement | null>(null)
 
-  const { settings, providers, projects } = state
+  const { settings, harnesses, projects } = state
   // A link to a thread that is gone (a draft that was dropped) leads nowhere.
   const selectedId = state.loaded && wanted && !state.threads[wanted] ? undefined : wanted
   const thread: Thread | undefined = selectedId ? state.threads[selectedId] : undefined
@@ -115,8 +115,8 @@ export function App() {
 
   const defaults = () => {
     if (!settings) return undefined
-    const usable = providers.find((p) => p.id === settings.defaultProvider && p.available)
-    const provider = usable ?? providers.find((p) => p.available)
+    const usable = harnesses.find((p) => p.id === settings.defaultProvider && p.available)
+    const provider = usable ?? harnesses.find((p) => p.available)
     const model = usable ? settings.defaultModel : provider?.models[0]?.id
     return provider && model ? { provider: provider.id, model } : undefined
   }
@@ -349,7 +349,7 @@ export function App() {
   const chips = thread && (
     <>
       <ModelChips
-        providers={providers}
+        harnesses={harnesses}
         provider={thread.provider}
         model={thread.model}
         effort={thread.effort ?? ""}
@@ -563,7 +563,7 @@ export function App() {
       {settingsOpen && (
         <SettingsModal
           settings={settings}
-          providers={providers}
+          harnesses={harnesses}
           projects={projects}
           threads={Object.values(state.threads)}
           approvals={state.approvals}

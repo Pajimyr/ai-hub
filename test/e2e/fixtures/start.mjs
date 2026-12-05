@@ -11,10 +11,10 @@ const now = Date.now()
 await writeFile(join(directory, "token"), "fixture", { mode: 0o600 })
 await writeFile(join(directory, "data.json"), JSON.stringify({
   version: 2,
-  settings: { defaultProvider: "demo", defaultModel: "demo-fast", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" },
+  settings: { defaultProvider: "claude", defaultModel: "demo-fast", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" },
   projects: [{ id: "project-1", name: "ai-hub", path: project, createdAt: now }],
   threads: [{
-    id: "thread-1", title: "Původní konverzace", provider: "demo", model: "demo-fast", mode: "ask", projectId: "project-1",
+    id: "thread-1", title: "Původní konverzace", provider: "claude", model: "demo-fast", mode: "ask", projectId: "project-1",
     cwd: project, createdAt: now, updatedAt: now, lastVisitedAt: now + 1000,
     messages: [
       { id: "user-1", role: "user", text: "Zachovej vzhled a funkcionalitu.", createdAt: now, status: "done" },
@@ -22,9 +22,9 @@ await writeFile(join(directory, "data.json"), JSON.stringify({
     ]
   }]
 }), { mode: 0o600 })
-const server = spawn(process.execPath, ["scripts/web.mjs", "start"], {
+const server = spawn(process.execPath, ["--import", "tsx", "--import", "./test/e2e/fixtures/runtime.ts", "dist/web/server.js"], {
   stdio: "inherit",
-  env: { ...process.env, AI_HUB_DATA: directory, PORT: "5180" }
+  env: { ...process.env, AI_HUB_DATA: directory, PORT: "5180", HOSTNAME: "127.0.0.1", NODE_ENV: "production" }
 })
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.kill(signal))
 server.on("exit", async (code) => {

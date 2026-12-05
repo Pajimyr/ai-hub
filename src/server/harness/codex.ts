@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { CodexHarness } from "../../core/harness/providers/codex/index.ts"
 import { homedir } from "node:os"
 import type { CommandInfo, ModelInfo, PermissionMode, Question, ToolPart } from "../../shared/schema.ts"
-import type { Provider, ProviderEvent, TurnRequest } from "./types.ts"
+import type { HarnessEvent, TurnRequest } from "./types.ts"
 import { isRecord, str, truncate, withFiles, type JsonRecord } from "./util.ts"
 
 export const codexModes: Record<PermissionMode, Pick<ThreadOptions, "approvalPolicy" | "sandboxMode">> = {
@@ -28,8 +28,8 @@ const changesText = (changes: unknown) => {
 }
 
 /** Turns an app-server thread item into a tool call, or nothing for text and bookkeeping. */
-export const codexTool = (item: JsonRecord, finished: boolean): ProviderEvent | undefined => {
-  const tool = (name: string, summary: string, rest: Partial<ToolPart> = {}): ProviderEvent => ({
+export const codexTool = (item: JsonRecord, finished: boolean): HarnessEvent | undefined => {
+  const tool = (name: string, summary: string, rest: Partial<ToolPart> = {}): HarnessEvent => ({
     type: "tool",
     tool: { id: str(item.id), name, summary, status: toolStatus(item, finished), ...rest }
   })
@@ -136,7 +136,7 @@ export const listCodexCommands = async (cwd: string): Promise<ReadonlyArray<Comm
 }
 
 /** Convert SDK items to the existing UI protocol. SDK text updates are cumulative. */
-const sdkTool = (item: ThreadItem, finished: boolean): ProviderEvent | undefined => {
+const sdkTool = (item: ThreadItem, finished: boolean): HarnessEvent | undefined => {
   if (item.type === "todo_list") return {
     type: "tool", tool: { id: item.id, name: "Plán", summary: "", status: finished ? "done" : "running",
       detail: item.items.map((todo) => `${todo.completed ? "[x]" : "[ ]"} ${todo.text}`).join("\n") }
@@ -159,7 +159,7 @@ type CodexRunRequest = TurnRequest & {
 }
 type CodexRunResult = { status: "completed" } | { status: "interrupted" } | { status: "failed"; message: string }
 
-export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> => {
+export const runCodex = async (input: CodexRunRequest, harness = new CodexHarness()): Promise<CodexRunResult> => {
   const context = input
   if (context.signal.aborted) return { status: "interrupted" }
   try {
@@ -186,7 +186,6 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
       ...(input.effort ? { modelReasoningEffort: input.effort as ThreadOptions["modelReasoningEffort"] } : {})
     }
     const text = new Map<string, string>()
-    const harness = new CodexHarness()
     const state = harness.state
     harness.commands.configure.run({ state, options: { config } })
     if (input.resume) harness.commands.resumeSession.run({ state, id: input.resume, options })
@@ -248,14 +247,9 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
 export const readCodexModels = (): Promise<ReadonlyArray<ModelInfo>> =>
   new CodexHarness().commands.listModels.run({ cwd: homedir() })
 
-/** Chat owns its event protocol; the generic Harness only owns lifecycle and commands. */
-export const codexProvider = (available: boolean, models: ReadonlyArray<ModelInfo>): Provider => ({
-  info: { id: "codex", name: "Codex", available, models },
-  commands: listCodexCommands,
-  run: async (request) => {
-    const result = await runCodex(request)
-    if (result.status === "completed") request.emit({ type: "completed" })
-    else if (result.status === "failed") request.emit({ type: "error", message: result.message })
-    else if (!request.signal.aborted) throw new Error("Codex: tah byl přerušen")
-  }
-})
+export const executeCodex = async (request: TurnRequest, harness = new CodexHarness()): Promise<void> => {
+  const result = await runCodex(request, harness)
+  if (result.status === "completed") request.emit({ type: "completed" })
+  else if (result.status === "failed") request.emit({ type: "error", message: result.message })
+  else if (!request.signal.aborted) throw new Error("Codex: tah byl přerušen")
+}

@@ -4,7 +4,7 @@ import type { ServerEvent, Thread } from "../../src/shared/schema.ts"
 
 let browserErrors: string[] = []
 
-const settings = { defaultProvider: "demo", defaultModel: "demo-fast", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" }
+const settings = { defaultProvider: "claude", defaultModel: "demo-fast", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" }
 
 const readSnapshot = async () => {
   const response = await fetch("http://127.0.0.1:5180/api/events", { headers: { cookie: "aihub_token=fixture" } })
@@ -16,7 +16,7 @@ const readSnapshot = async () => {
 }
 
 const newThread = async (request: APIRequestContext, page: Page) => {
-  const response = await request.post("/api/threads", { data: { projectId: "project-1", provider: "demo", model: "demo-fast" } })
+  const response = await request.post("/api/threads", { data: { projectId: "project-1", provider: "claude", model: "demo-fast" } })
   const thread = await response.json() as Thread
   await page.goto(`/?view=thread#${thread.id}`)
   return thread

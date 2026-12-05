@@ -5,11 +5,11 @@ import { NodeServices } from "@effect/platform-node"
 import { Effect, Layer, ManagedRuntime, Schema, Stream } from "effect"
 import { Chat, ChatError, ChatLive } from "./chat.ts"
 import { COOKIE, reject, sameToken } from "./guard.ts"
-import { ProvidersLive } from "./providers/index.ts"
+import { HarnessRuntimeLive } from "./harness/index.ts"
 import { StoreLive } from "./store.ts"
 
-export const createNextApi = (dataDir: string, token: string, providers = ProvidersLive) => {
-  const runtime = ManagedRuntime.make(ChatLive.pipe(Layer.provide(Layer.mergeAll(StoreLive(dataDir), providers)), Layer.provide(NodeServices.layer)))
+export const createNextApi = (dataDir: string, token: string, harnessRuntime = HarnessRuntimeLive) => {
+  const runtime = ManagedRuntime.make(ChatLive.pipe(Layer.provide(Layer.mergeAll(StoreLive(dataDir), harnessRuntime)), Layer.provide(NodeServices.layer)))
   return {
     ready: () => runtime.runPromise(Chat),
     dispose: () => runtime.dispose(),

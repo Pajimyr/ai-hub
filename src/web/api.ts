@@ -7,7 +7,7 @@ import type {
   IssueList,
   IssueRef,
   Project,
-  ProviderId,
+  HarnessId,
   Settings,
   Thread,
   UpdateProjectBody,
@@ -54,7 +54,7 @@ export const api = {
   harnessAction: (id: string, action: HarnessAction) => request<HarnessActionResult>("POST", `/api/threads/${id}/harness`, action),
   createThread: (
     projectId: string | undefined,
-    provider: ProviderId,
+    provider: HarnessId,
     model: string,
   ) =>
     request<Thread>("POST", "/api/threads", {
@@ -89,7 +89,7 @@ export const api = {
       name: file.name,
       data: await base64(file),
     }),
-  commands: (provider: ProviderId, cwd: string) =>
+  commands: (provider: HarnessId, cwd: string) =>
     get<ReadonlyArray<CommandInfo>>("/api/commands", { provider, cwd }),
   interrupt: (id: string) => request("POST", `/api/threads/${id}/interrupt`),
   decide: (threadId: string, approvalId: string, decision: Decision) =>
