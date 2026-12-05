@@ -1,6 +1,6 @@
 {
   "name": "ai-hub",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -52,7 +52,8 @@
     "test:e2e": "npm run build && playwright test",
     "dev:server": "tsx watch src/server/main.ts",
     "worker": "tsx src/server/worker.ts",
-    "test:updater": "node scripts/install-electron.mjs && electron scripts/test-updater.cjs"
+    "test:updater": "node scripts/install-electron.mjs && electron scripts/test-updater.cjs",
+    "test:standalone": "node scripts/test-standalone.mjs"
   },
   "build": {
     "appId": "dev.ai-hub.app",

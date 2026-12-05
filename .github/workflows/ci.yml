@@ -87,6 +87,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify standalone outside the build checkout
+        run: npm run test:standalone
+
       # Výsledný build se uloží ke commitu a dá se stáhnout z karty Actions.
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
