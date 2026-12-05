@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { WorkspacesView } from "../shared/workspaces.ts"
+import { DesktopUpdateNotice } from "./DesktopUpdates.tsx"
 import { App } from "./App.tsx"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
@@ -92,6 +93,7 @@ export function Workspaces() {
             {view?.account.name}
           </span>
         </header>
+        <DesktopUpdateNotice />
         {workspace && (
           <App
             key={workspace.id}

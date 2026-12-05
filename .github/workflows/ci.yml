@@ -46,6 +46,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Verify desktop updater against a local release feed
+        run: xvfb-run -a npm run test:updater -- --no-sandbox
+
   audit:
     name: npm audit
     runs-on: ubuntu-24.04
