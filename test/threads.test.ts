@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Approval, Message, Thread } from "../src/shared/schema.ts"
-import { badgeOf, groupThreads, organize, organizing, resume, sectionOf, snoozePresets, wake } from "../src/shared/threads.ts"
+import { badgeOf, groupThreads, isDraft, organize, organizing, resume, sectionOf, snoozePresets, wake } from "../src/shared/threads.ts"
 
 const answer = (status: Message["status"], at = 100, durationMs = 10): Message => ({
   id: `m${at}`,
@@ -33,6 +33,12 @@ const approval = (questions?: Approval["questions"]): Approval => ({
 })
 
 describe("sections", () => {
+  it("keeps resumed native sessions visible even before local messages exist", () => {
+    const resumed = make("resumed", { messages: [], session: { provider: "demo", cwd: "/tmp", id: "native" } })
+    expect(isDraft(resumed)).toBe(false)
+    expect(isDraft(make("draft", { messages: [] }))).toBe(true)
+    expect(groupThreads([resumed], 0, {}).active).toEqual([resumed])
+  })
   it("lets snoozed beat settled beat pinned beat active", () => {
     const now = 1000
     expect(sectionOf(make("t"), now)).toBe("active")

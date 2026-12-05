@@ -1,3 +1,5 @@
+import type { HarnessAction, HarnessActionResult, HarnessSection, HarnessView, HarnessExecution } from "../shared/harness.ts"
+import { harnessCapabilities, inspectHarness, nativeHistory, forkNativeSession } from "./harness.ts"
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
@@ -43,6 +45,8 @@ export class ChatError extends Data.TaggedError("ChatError")<{
 type ChatEffect<A = void> = Effect.Effect<A, ChatError>
 
 export class Chat extends Context.Service<Chat, {
+  readonly harnessView: (id: string, section: HarnessSection, sessionId?: string) => ChatEffect<HarnessView>
+  readonly harnessAction: (id: string, action: HarnessAction) => ChatEffect<HarnessActionResult>
   readonly events: Stream.Stream<ServerEvent>
   readonly createThread: (projectId: string | undefined, provider: ProviderId, model: string) => ChatEffect<Thread>
   readonly createProject: (path: string) => ChatEffect<Project>
@@ -230,7 +234,8 @@ export const ChatLive = Layer.effect(
       reply: Message,
       prompt: string,
       attached: ReadonlyArray<StoredFile>,
-      resume: string | undefined
+      resume: string | undefined,
+      execution?: HarnessExecution
     ) => {
       const answer = answerBuilder()
       let sessionId = resume
@@ -286,6 +291,7 @@ export const ChatLive = Layer.effect(
           aborted = true
         })
         const request: TurnRequest = {
+          execution,
           model: thread.model,
           effort: thread.effort,
           prompt,
@@ -349,7 +355,8 @@ export const ChatLive = Layer.effect(
       id: string,
       text: string,
       attachmentIds: ReadonlyArray<string>,
-      issues: ReadonlyArray<IssueRef>
+      issues: ReadonlyArray<IssueRef>,
+      execution?: HarnessExecution
     ) =>
       Effect.gen(function*() {
         let thread = yield* requireThread(id)
@@ -420,7 +427,7 @@ export const ChatLive = Layer.effect(
         yield* publish({ type: "activity", threadId: id, activity: "waiting" })
         yield* store.save
         // startImmediately: the exit handler is installed before anyone can interrupt.
-        yield* FiberMap.run(running, id, runTurn(next, reply, prompt, attached, resume), { startImmediately: true })
+        yield* FiberMap.run(running, id, runTurn(next, reply, prompt, attached, resume, execution), { startImmediately: true })
       })
 
     /** Wakes snoozes that ran out and tells clients when a project folder appears or vanishes. */
@@ -553,6 +560,59 @@ export const ChatLive = Layer.effect(
             yield* store.save
           })
         ),
+
+      harnessView: (id, section, requestedSession) => Effect.gen(function*() {
+        const thread = yield* requireThread(id)
+        if (requestedSession && !/^[\w-]{1,200}$/.test(requestedSession)) return yield* new ChatError({ status: 400, message: "Neplatné ID session" })
+        const capabilities = harnessCapabilities(thread.provider)
+        const available = providers[thread.provider].info.available
+        const sessionId = thread.session?.provider === thread.provider && thread.session.cwd === thread.cwd ? thread.session.id : undefined
+        if (section === "summary") return { capabilities, available, ...(sessionId ? { sessionId } : {}) }
+        const feature = { sessions: "listSessions", history: "sessionHistory", models: "listModels", skills: "listSkills", mcp: "listMcpServers", configuration: "readConfiguration" }[section]
+        if (!capabilities[feature] || !available) return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
+        const detail = yield* Effect.tryPromise({ try: () => inspectHarness(thread.provider, thread.cwd, section, requestedSession || sessionId), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Načtení selhalo" }) })
+        return { capabilities, available, ...(sessionId ? { sessionId } : {}), ...detail }
+      }),
+
+      harnessAction: (id, action) => lock.withPermit(Effect.gen(function*() {
+        const source = yield* requireThread(id)
+        if (yield* FiberMap.has(running, id)) return yield* new ChatError({ status: 409, message: "Nejdřív zastav probíhající odpověď" })
+        const capabilities = harnessCapabilities(source.provider)
+        if (!providers[source.provider].info.available || !capabilities[action.action === "newSession" ? "startSession" : action.action]) {
+          return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
+        }
+        if (action.action === "compact" || action.action === "runTurn") {
+          if (action.action === "compact" && (!source.session || source.session.provider !== source.provider || source.session.cwd !== source.cwd)) return yield* new ChatError({ status: 409, message: "Nejdřív spusť konverzaci se session" })
+          const text = action.action === "compact" ? `/compact ${action.instructions ?? ""}`.trim() : action.message.trim()
+          if (text.length > 100_000 || (action.action === "runTurn" && action.schema && JSON.stringify(action.schema).length > 100_000)) return yield* new ChatError({ status: 400, message: "Zadání nebo schéma je příliš dlouhé" })
+          yield* send(id, text, [], [], { mode: action.action, ...(action.action === "runTurn" && action.schema ? { schema: action.schema } : {}) })
+          return {}
+        }
+        let sessionId: string | undefined
+        let messages: ReadonlyArray<Message> = []
+        if (action.action !== "newSession") {
+          sessionId = action.sessionId.trim()
+          if (!sessionId || !/^[\w-]{1,200}$/.test(sessionId)) return yield* new ChatError({ status: 400, message: "Neplatné ID session" })
+          if (source.session?.id === sessionId) messages = source.messages
+          else if (capabilities.sessionHistory) {
+            const history = yield* Effect.tryPromise({ try: () => nativeHistory(source.provider, source.cwd, sessionId!), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Historii nelze načíst" }) })
+            messages = history.map((entry) => ({ id: randomUUID(), role: entry.role, text: entry.text, status: "done" as const, createdAt: Date.now() }))
+          }
+          if (action.action === "forkSession") sessionId = yield* Effect.tryPromise({ try: () => forkNativeSession(source.provider, source.cwd, sessionId!), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Větvení selhalo" }) })
+        }
+        const now = Date.now()
+        const created: Thread = {
+          id: randomUUID(), title: action.action === "forkSession" ? `${source.title} (větev)` : action.action === "newSession" ? "Nový thread" : `Session ${sessionId?.slice(0, 8)}`,
+          provider: source.provider, model: source.model, mode: source.mode, cwd: source.cwd,
+          ...(source.projectId ? { projectId: source.projectId } : {}), ...(source.effort ? { effort: source.effort } : {}),
+          createdAt: now, updatedAt: now, returnedAt: now,
+          messages: messages.map((message) => ({ ...message, id: randomUUID(), attachments: undefined })),
+          ...(sessionId ? { session: { provider: source.provider, id: sessionId, cwd: source.cwd } } : {})
+        }
+        yield* putThread(created)
+        yield* store.save
+        return { thread: created }
+      })),
 
       send: (id, text, attachments, issues) => lock.withPermit(send(id, text, attachments, issues)),
 

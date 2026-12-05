@@ -1,3 +1,4 @@
+import type { HarnessAction, HarnessActionResult, HarnessSection, HarnessView } from "../shared/harness.ts"
 import type {
   Attachment,
   CommandInfo,
@@ -48,6 +49,9 @@ const request = async <A>(
 };
 
 export const api = {
+  harnessView: (id: string, section: HarnessSection = "summary", sessionId?: string) =>
+    get<HarnessView>(`/api/threads/${id}/harness`, { section, ...(sessionId ? { sessionId } : {}) }),
+  harnessAction: (id: string, action: HarnessAction) => request<HarnessActionResult>("POST", `/api/threads/${id}/harness`, action),
   createThread: (
     projectId: string | undefined,
     provider: ProviderId,

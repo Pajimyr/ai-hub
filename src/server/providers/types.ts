@@ -29,6 +29,7 @@ export type ApprovalRequest = Omit<Approval, "id"> & {
 }
 
 export interface TurnRequest {
+  readonly execution?: import("../../shared/harness.ts").HarnessExecution
   readonly model: string
   readonly effort: string | undefined
   readonly prompt: string

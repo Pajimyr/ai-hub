@@ -4,6 +4,7 @@ import "../web/styles.css"
 import "../web/attachments.css"
 import "../web/sidebar.css"
 import "../web/settings.css"
+import "../web/harness.css"
 
 export const metadata: Metadata = {
   title: "ai-hub",

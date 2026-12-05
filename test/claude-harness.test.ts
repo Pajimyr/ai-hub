@@ -1,3 +1,4 @@
+import { inspectHarness, nativeHistory } from "../src/server/harness.ts"
 import { PassThrough } from "node:stream"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -218,6 +219,31 @@ describe("Claude Agent SDK harness", () => {
     expect(cleaned).toHaveBeenCalledOnce()
   })
 
+  it("exposes displayable configuration and history without returning credentials or tool payloads", async () => {
+    sdk.settings.mockResolvedValue({ effective: { model: "chosen", env: { API_KEY: "secret" }, apiKey: "secret", language: "cs" } })
+    const config = await inspectHarness("claude", "/tmp", "configuration")
+    expect(config.configuration).toEqual([{ name: "Pracovní adresář", value: "/tmp" }, { name: "model", value: "chosen" }, { name: "language", value: "cs" }])
+    expect(JSON.stringify(config)).not.toContain("secret")
+    sdk.history.mockResolvedValue([
+      { type: "user", uuid: "u", message: { content: "hello" } },
+      { type: "assistant", uuid: "a", message: { content: [{ type: "text", text: "answer" }, { type: "tool_use", input: { token: "secret" } }] } },
+      { type: "system", uuid: "s", message: { content: "internal" } }
+    ])
+    expect(await nativeHistory("claude", "/tmp", "native")).toEqual([{ id: "u", role: "user", text: "hello" }, { id: "a", role: "assistant", text: "answer" }])
+    expect(sdk.history).toHaveBeenLastCalledWith("native", { dir: "/tmp" })
+  })
+  it("dispatches UI compact and structured runs through native commands", async () => {
+    const emit = vi.fn()
+    const context = { signal: new AbortController().signal, ask: async () => ({ behavior: "deny" as const }), emit }
+    const compact = stream([result])
+    await claudeProvider(true, []).run({ ...input, ...context, resume: "prior", prompt: "/compact Keep decisions", execution: { mode: "compact" } })
+    expect(compact.received[0]?.message.content).toBe("/compact Keep decisions")
+    stream([{ ...result, structured_output: { ok: true } }])
+    const schema = { type: "object" }
+    await claudeProvider(true, []).run({ ...input, ...context, execution: { mode: "runTurn", schema } })
+    expect(sdk.query.mock.calls.at(-1)?.[0].options.outputFormat).toEqual({ type: "json_schema", schema })
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: "delta", block: "structured-output", text: expect.stringContaining('"ok": true') }))
+  })
   it("preserves image attachments in the real provider path", async () => {
     const directory = await mkdtemp(join(tmpdir(), "claude-harness-"))
     try {

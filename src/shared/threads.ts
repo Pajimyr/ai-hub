@@ -15,8 +15,8 @@ export const sectionOf = (thread: Thread, now: number): Section => {
 
 export const isRunning = (thread: Thread): boolean => thread.messages.at(-1)?.status === "streaming"
 
-/** A thread nobody has written to yet is a draft; the sidebar does not list it. */
-export const isDraft = (thread: Thread): boolean => thread.messages.length === 0
+/** An empty thread without a native session is a draft; the sidebar does not list it. */
+export const isDraft = (thread: Thread): boolean => thread.messages.length === 0 && !thread.session
 
 /** What a thread shows in the sidebar, strongest first. */
 export type Badge = "approval" | "question" | "working" | "failed" | "woke" | "done"

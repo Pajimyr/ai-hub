@@ -61,6 +61,16 @@ describe("Codex SDK harness", () => {
     expect(events).toContainEqual(expect.objectContaining({ type: "tool", tool: expect.objectContaining({ status: "error", output: "failed" }) }))
     expect(events).toContainEqual({ type: "usage", usage: { input: 10, cached: 3, output: 4 } })
   })
+  it("executes the UI runTurn path with structured output and maps the result to chat events", async () => {
+    sdk.nativeRun.mockResolvedValue({ items: [{ id: "json", type: "agent_message", text: '{"ok":true}' }], finalResponse: '{"ok":true}', usage: completed.usage })
+    const { ctx, events } = context()
+    const schema = { type: "object" }
+    expect(await run({ ...input, execution: { mode: "runTurn", schema } }, ctx)).toEqual({ status: "completed" })
+    expect(sdk.nativeRun).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ outputSchema: schema }))
+    expect(sdk.stream).not.toHaveBeenCalled()
+    expect(events).toContainEqual({ type: "delta", block: "json", text: '{"ok":true}' })
+    expect(events).toContainEqual({ type: "usage", usage: { input: 10, cached: 3, output: 4 } })
+  })
   it("resumes sessions with model, effort and sandbox without overriding native auth", async () => {
     await run({ ...input, resume: "prior", model: "chosen", effort: "high", instructions: "Project rules" }, context().ctx)
     expect(sdk.resume).toHaveBeenCalledWith("prior", expect.objectContaining({ model: "chosen", modelReasoningEffort: "high", approvalPolicy: "untrusted", sandboxMode: "workspace-write", workingDirectory: "/tmp" }))

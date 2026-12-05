@@ -1,8 +1,9 @@
+import * as native from "../src/server/harness.ts"
 import { mkdtemp, rm, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Layer } from "effect"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { createNextApi } from "../src/server/next-api.ts"
 import { getApplication } from "../src/server/runtime.ts"
 import { readdir } from "node:fs/promises"
@@ -161,6 +162,44 @@ describe("native Next.js API route handlers", () => {
     expect((await request("/api/settings", "PUT", { defaultProvider: "demo", defaultModel: "demo-fast", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" })).status).toBe(200)
     expect((await request(`/api/threads/${thread.id}`, "DELETE", {})).status).toBe(200)
     expect((await request(`/api/projects/${project.id}`, "DELETE", {})).status).toBe(200)
+  })
+
+  it("authenticates and validates harness controls and rejects unsupported commands", async () => {
+    const thread = await (await request("/api/threads", "POST", { provider: "demo", model: "demo-fast" })).json() as Thread
+    const path = `/api/threads/${thread.id}/harness`
+    expect((await request(path, "GET", undefined, false)).status).toBe(401)
+    expect(await (await request(path)).json()).toMatchObject({ available: true, capabilities: {} })
+    expect((await request(`${path}?section=invalid`)).status).toBe(400)
+    expect((await request(`${path}?sessionId=../secret`)).status).toBe(400)
+    expect((await request(`${path}?section=sessions`)).status).toBe(409)
+    expect((await request(path, "POST", { action: "runTurn", message: "hello" })).status).toBe(409)
+    expect((await request(path, "POST", { action: "forkSession" })).status).toBe(400)
+    expect((await request("/api/threads/missing/harness")).status).toBe(404)
+  })
+
+  it("resumes and forks into persisted threads without replacing the source conversation", async () => {
+    const caps = vi.spyOn(native, "harnessCapabilities").mockReturnValue({ resumeSession: true, forkSession: true, sessionHistory: true })
+    const history = vi.spyOn(native, "nativeHistory").mockResolvedValue([{ id: "old", role: "user", text: "Native history" }])
+    const fork = vi.spyOn(native, "forkNativeSession").mockResolvedValue("forked-session")
+    try {
+      const source = await (await request("/api/threads", "POST", { provider: "demo", model: "demo-fast" })).json() as Thread
+      const path = `/api/threads/${source.id}/harness`
+      expect((await request(path, "POST", { action: "resumeSession", sessionId: "../invalid" })).status).toBe(400)
+      for (const action of ["resumeSession", "forkSession"]) {
+        const response = await request(path, "POST", { action, sessionId: "native-session" })
+        expect(response.status).toBe(200)
+        const { thread } = await response.json() as { thread: Thread }
+        expect(thread.id).not.toBe(source.id)
+        expect(thread.cwd).toBe(source.cwd)
+        expect(thread.session?.id).toBe(action === "forkSession" ? "forked-session" : "native-session")
+        expect(thread.messages[0]?.text).toBe("Native history")
+        const saved = JSON.parse(await readFile(join(directory, "data.json"), "utf8")) as { threads: Thread[] }
+        expect(saved.threads.find((entry) => entry.id === source.id)?.messages).toEqual([])
+        expect(saved.threads.some((entry) => entry.id === thread.id)).toBe(true)
+      }
+      expect(history).toHaveBeenCalledWith("demo", source.cwd, "native-session")
+      expect(fork).toHaveBeenCalledWith("demo", source.cwd, "native-session")
+    } finally { caps.mockRestore(); history.mockRestore(); fork.mockRestore() }
   })
 
 })

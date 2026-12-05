@@ -1,4 +1,4 @@
-import { type ThreadOptions, type CodexOptions, type ThreadItem } from "@openai/codex-sdk"
+import { type ThreadOptions, type CodexOptions, type ThreadItem, type ThreadEvent } from "@openai/codex-sdk"
 import { join } from "node:path"
 import { CodexHarness } from "../../core/harness/providers/codex/index.ts"
 import { homedir } from "node:os"
@@ -191,7 +191,7 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
     harness.commands.configure.run({ state, options: { config } })
     if (input.resume) harness.commands.resumeSession.run({ state, id: input.resume, options })
     else harness.commands.startSession.run({ state, options })
-    const unsubscribe = harness.commands.subscribeEvents.run({ state, listener: (event) => {
+    const consume = (event: ThreadEvent) => {
         if (event.type === "thread.started") context.emit({ type: "session", id: event.thread_id })
         else if (event.type === "turn.completed") {
           context.emit({ type: "usage", usage: { input: event.usage.input_tokens, cached: event.usage.cached_input_tokens, output: event.usage.output_tokens } })
@@ -212,15 +212,29 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
           }
         }
       }
-    })
+    const unsubscribe = harness.commands.subscribeEvents.run({ state, listener: consume })
     const interrupt = () => harness.commands.interrupt.run(harness.state)
     context.signal.addEventListener("abort", interrupt, { once: true })
     try {
       if (context.signal.aborted) return { status: "interrupted" }
       harness.run()
-      harness.commands.prompt.run({ state, message: withFiles(input.prompt, input.files),
-        images: input.files.filter((file) => file.mime.startsWith("image/")).map((file) => file.path)
-      })
+      if (input.execution?.mode === "runTurn") {
+        const result = await harness.commands.runTurn.run({ state,
+          input: [{ type: "text", text: withFiles(input.prompt, input.files) }, ...input.files.filter((file) => file.mime.startsWith("image/")).map((file) => ({ type: "local_image" as const, path: file.path }))],
+          options: input.execution.schema ? { outputSchema: input.execution.schema } : undefined
+        })
+        if (!context.signal.aborted) {
+          const session = state.thread?.id
+          if (session) consume({ type: "thread.started", thread_id: session })
+          for (const item of result.items) consume({ type: "item.completed", item })
+          if (!result.items.some((item) => item.type === "agent_message") && result.finalResponse) context.emit({ type: "delta", block: "result", text: result.finalResponse })
+          if (result.usage) consume({ type: "turn.completed", usage: result.usage })
+        }
+      } else {
+        harness.commands.prompt.run({ state, message: withFiles(input.prompt, input.files),
+          images: input.files.filter((file) => file.mime.startsWith("image/")).map((file) => file.path)
+        })
+      }
       await harness.commands.wait.run(state)
       return context.signal.aborted ? { status: "interrupted" } : { status: "completed" }
     } finally { context.signal.removeEventListener("abort", interrupt); unsubscribe() }

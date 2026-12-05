@@ -300,7 +300,16 @@ const run = async (request: TurnRequest): Promise<void> => {
     } })
     if (request.resume) harness.commands.resumeSession.run({ state, id: request.resume })
     else harness.commands.startSession.run({ state })
-    harness.commands.prompt.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request) })
+    if (request.execution?.mode === "compact") {
+      await harness.commands.compact.run({ state, instructions: request.prompt.replace(/^\/compact\s*/, "") })
+    } else if (request.execution?.mode === "runTurn") {
+      const result = await harness.commands.runTurn.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request),
+        options: request.execution.schema ? { outputFormat: { type: "json_schema", schema: request.execution.schema } } : undefined
+      })
+      if (!request.signal.aborted && result.subtype === "success" && result.structured_output !== undefined) {
+        request.emit({ type: "delta", block: "structured-output", text: `\n\n\`\`\`json\n${JSON.stringify(result.structured_output, null, 2)}\n\`\`\`` })
+      }
+    } else harness.commands.prompt.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request) })
     await harness.commands.wait.run(state)
     if (!request.signal.aborted) request.emit({ type: "completed" })
   } catch (error) {
