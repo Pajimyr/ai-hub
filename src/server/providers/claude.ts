@@ -1,13 +1,13 @@
+import { ClaudeHarness } from "../../core/harness/providers/claude/index.ts"
+export { findExecutable } from "../../core/harness/providers/claude/executable.ts"
 import { spawn, type ChildProcess } from "node:child_process"
-import { accessSync, constants, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { delimiter, dirname, join } from "node:path"
+import { dirname } from "node:path"
 import {
-  query,
   type CanUseTool,
   type EffortLevel,
   type PermissionMode as SdkMode,
-  type Query,
   type SDKUserMessage
 } from "@anthropic-ai/claude-agent-sdk"
 import type { ModelInfo, PermissionMode, Question, Usage } from "../../shared/schema.ts"
@@ -210,95 +210,32 @@ const permissionHandler = (request: TurnRequest): CanUseTool => async (toolName,
   return { behavior: "allow", updatedInput: input }
 }
 
-export const findExecutable = (name: string): string | undefined => {
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const file = join(dir, name)
-    try {
-      accessSync(file, constants.X_OK)
-      return file
-    } catch {
-      // Not in this directory.
-    }
-  }
-  return undefined
-}
-
 const INLINE_IMAGE_LIMIT = 3.5 * 1024 * 1024
 
 /**
- * Images go inline so the model sees them right away. Streaming input has to
- * stay open until the turn ends, or permission replies cannot be delivered.
+ * Images go inline so the model sees them right away. Larger attachments remain
+ * available through their file paths.
  */
-const promptFor = (request: TurnRequest, ended: Promise<void>): string | AsyncIterable<SDKUserMessage> => {
+const contentFor = (request: TurnRequest): SDKUserMessage["message"]["content"] => {
   const text = withFiles(request.prompt, request.files)
-  const images = request.files.filter((f) => f.mime.startsWith("image/") && f.size <= INLINE_IMAGE_LIMIT)
-  if (images.length === 0) return text
-  return (async function*() {
-    yield {
-      type: "user",
-      parent_tool_use_id: null,
-      message: {
-        role: "user",
-        content: [
-          ...images.map((image) => ({
-            type: "image" as const,
-            source: {
-              type: "base64" as const,
-              media_type: image.mime as "image/png",
-              data: readFileSync(image.path).toString("base64")
-            }
-          })),
-          { type: "text" as const, text }
-        ]
-      }
-    }
-    await ended
-  })()
+  const images = request.files.filter((file) => file.mime.startsWith("image/") && file.size <= INLINE_IMAGE_LIMIT)
+  if (!images.length) return text
+  return [
+    ...images.map((image) => ({ type: "image" as const, source: {
+      type: "base64" as const, media_type: image.mime as "image/png", data: readFileSync(image.path).toString("base64")
+    } })),
+    { type: "text" as const, text }
+  ]
 }
 
-/** Starts the CLI only to ask it something; no message is sent, so nothing is billed. */
-const inspect = async <A>(cwd: string, ask: (session: Query) => Promise<A>): Promise<A> => {
-  const executable = findExecutable("claude")
-  if (!executable) throw new Error("Claude Code CLI nebylo nalezeno")
-  const idle = Promise.withResolvers<void>()
-  const abort = new AbortController()
-  const session = query({
-    // eslint-disable-next-line require-yield
-    prompt: (async function*(): AsyncGenerator<SDKUserMessage> {
-      await idle.promise
-    })(),
-    options: {
-      abortController: abort,
-      cwd,
-      pathToClaudeCodeExecutable: executable,
-      settingSources: ["user", "project", "local"]
-    }
-  })
-  try {
-    return await Promise.race([
-      ask(session),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Claude neodpověděl včas")), 20_000).unref())
-    ])
-  } finally {
-    idle.resolve()
-    abort.abort()
-  }
-}
-
-const commands = (cwd: string) =>
-  inspect(cwd, async (session) =>
-    (await session.supportedCommands()).map((c) => ({
-      name: c.name,
-      description: c.description,
-      argumentHint: String(c.argumentHint ?? "")
-    })))
+const commands = (cwd: string) => new ClaudeHarness().commands.listSkills.run({ cwd })
 
 /** Used when the CLI cannot be asked. */
 const fallbackModels: ReadonlyArray<ModelInfo> = [{ id: "default", label: "Podle nastavení CLI", efforts: [] }]
 
 export const readClaudeModels = (): Promise<ReadonlyArray<ModelInfo>> =>
-  inspect(homedir(), async (session) =>
-    (await session.supportedModels()).map((model) => {
+  new ClaudeHarness().commands.listModels.run({ cwd: homedir() }).then((models) =>
+    models.map((model) => {
       const extra = model as typeof model & { overflow?: boolean; resolvedModel?: string }
       // "Default" says nothing, so name the model it stands for.
       const resolved = model.value === "default" ? model.description.split(" · ")[0] : undefined
@@ -313,71 +250,68 @@ export const readClaudeModels = (): Promise<ReadonlyArray<ModelInfo>> =>
 
 /** Runs one turn through the user's own Claude Code: same tools, settings, MCP servers and CLAUDE.md. */
 const run = async (request: TurnRequest): Promise<void> => {
-  const executable = findExecutable("claude")
-  if (!executable) throw new Error("Claude Code CLI nebylo nalezeno")
-
-  const abort = new AbortController()
+  if (request.signal.aborted) return
+  const harness = new ClaudeHarness()
+  const state = harness.state
   let child: ChildProcess | undefined
   let stopped: Promise<void> | undefined
-  const onAbort = () => {
-    stopped = child ? killTree(child) : Promise.resolve()
-    abort.abort()
-  }
-  if (request.signal.aborted) return
-  request.signal.addEventListener("abort", onAbort, { once: true })
-
-  const map = claudeMapper()
-  const ended = Promise.withResolvers<void>()
   let stderr = ""
-  try {
-    const stream = query({
-      prompt: promptFor(request, ended.promise),
-      options: {
-        // Attachments live outside the project; reading them needs no extra approval.
-        ...(request.files[0] ? { additionalDirectories: [dirname(dirname(request.files[0].path))] } : {}),
-        abortController: abort,
-        cwd: request.cwd,
-        ...(request.model === "default" ? {} : { model: request.model }),
-        ...(request.resume ? { resume: request.resume } : {}),
-        ...(request.effort ? { effort: request.effort as EffortLevel } : {}),
-        permissionMode: sdkModes[request.mode],
-        allowDangerouslySkipPermissions: request.mode === "full",
-        canUseTool: permissionHandler(request),
-        includePartialMessages: true,
-        settingSources: ["user", "project", "local"],
-        tools: { type: "preset", preset: "claude_code" },
-        systemPrompt: {
-          type: "preset",
-          preset: "claude_code",
-          ...(request.instructions ? { append: request.instructions } : {})
-        },
-        pathToClaudeCodeExecutable: executable,
-        // Own process group, so an interrupt also takes down running commands.
-        spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
-          // Without this the CLI thinks it runs nested when the server is started from Claude Code.
-          const { CLAUDECODE: _a, CLAUDE_CODE_ENTRYPOINT: _b, ...clean } = env
-          const spawned = spawn(command, args, { cwd, env: { ...clean, NODE_ENV: process.env.NODE_ENV }, detached: true, stdio: ["pipe", "pipe", "pipe"] })
-          spawned.stderr.on("data", (chunk) => {
-            stderr = (stderr + chunk).slice(-2000)
-          })
-          child = spawned
-          return spawned
-        }
-      }
-    })
-    for await (const message of stream) {
-      if (request.signal.aborted) break
-      for (const event of map(message)) request.emit(event)
-      if (message.type === "result") ended.resolve()
+  const onAbort = () => {
+    harness.commands.interrupt.run(state)
+    stopped = child ? killTree(child) : Promise.resolve()
+  }
+  const map = claudeMapper()
+  const unsubscribe = harness.commands.subscribeEvents.run({ state, listener: (message) => {
+    for (const event of map(message)) {
+      // Termination is reported only after SDK and process cleanup finish.
+      if (event.type !== "completed" && event.type !== "error") request.emit(event)
     }
+  } })
+  request.signal.addEventListener("abort", onAbort, { once: true })
+  try {
+    harness.commands.configure.run({ state, options: {
+      // Attachments live outside the project; reading them needs no extra approval.
+      ...(request.files[0] ? { additionalDirectories: [dirname(dirname(request.files[0].path))] } : {}),
+      cwd: request.cwd,
+      ...(request.model === "default" ? {} : { model: request.model }),
+      ...(request.effort ? { effort: request.effort as EffortLevel } : {}),
+      permissionMode: sdkModes[request.mode],
+      allowDangerouslySkipPermissions: request.mode === "full",
+      canUseTool: permissionHandler(request),
+      includePartialMessages: true,
+      settingSources: ["user", "project", "local"],
+      tools: { type: "preset", preset: "claude_code" },
+      systemPrompt: {
+        type: "preset",
+        preset: "claude_code",
+        ...(request.instructions ? { append: request.instructions } : {})
+      },
+      // Own process group, so an interrupt also takes down running commands.
+      spawnClaudeCodeProcess: ({ command, args, cwd, env }) => {
+        // Without this the CLI thinks it runs nested when the server is started from Claude Code.
+        const { CLAUDECODE: _a, CLAUDE_CODE_ENTRYPOINT: _b, ...clean } = env
+        const spawned = spawn(command, args, { cwd, env: { ...clean, NODE_ENV: process.env.NODE_ENV }, detached: true, stdio: ["pipe", "pipe", "pipe"] })
+        spawned.stderr.on("data", (chunk) => {
+          stderr = (stderr + chunk).slice(-2000)
+        })
+        child = spawned
+        return spawned
+      }
+    } })
+    if (request.resume) harness.commands.resumeSession.run({ state, id: request.resume })
+    else harness.commands.startSession.run({ state })
+    harness.commands.prompt.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request) })
+    await harness.commands.wait.run(state)
+    if (!request.signal.aborted) request.emit({ type: "completed" })
   } catch (error) {
     if (!request.signal.aborted) {
       const reason = error instanceof Error ? error.message : String(error)
       throw new Error([reason, stderr.trim()].filter(Boolean).join("\n"), { cause: error })
     }
   } finally {
-    ended.resolve()
+    unsubscribe()
     request.signal.removeEventListener("abort", onAbort)
+    await harness.commands.dispose.run(state)
     await stopped
   }
 }

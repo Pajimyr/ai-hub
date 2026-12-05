@@ -72,3 +72,9 @@ export interface SessionHistoryHarnessCommand<Payload, Result> extends HarnessCo
 export interface ReadConfigurationHarnessCommand<Payload, Result> extends HarnessCommand<Payload, Result> {
   readonly kind: "read-configuration";
 }
+export interface ListSessionsHarnessCommand<Payload, Result> extends HarnessCommand<Payload, Result> {
+  readonly kind: "list-sessions";
+}
+export interface DisposeHarnessCommand<Payload, Result = Promise<void>> extends HarnessCommand<Payload, Result> {
+  readonly kind: "dispose";
+}

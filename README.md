@@ -146,3 +146,13 @@ try {
 Stejné společné kontrakty existují pro `compact`, `review`, `steer`, `approve`, `forkSession` a `sessionHistory`. Codex je v `capabilities` označuje jako nepodporované TypeScript SDK. Další adaptéry je mohou implementovat podle svého transportu. Modely, skills a MCP konfiguraci Codex zjišťuje stávajícím read-only app-server transportem; všechny tahy dál provádí oficiální SDK. MCP seznam popisuje konfiguraci, nikoli stav připojení serverů.
 
 `CodexHarness` nemá konfigurační constructor, `CodexHarnessOptions` ani `promptContext`. Inicializace, konfigurace, práce se sessions a eventy procházejí výše uvedenými commandy.
+
+### Claude Code SDK Harness
+
+`ClaudeHarness` používá stejné společné command kontrakty a pravidlo bez constructorů jako Codex. Provider chatu spouští SDK pouze přes `configure`, `startSession` / `resumeSession`, `subscribeEvents`, `prompt`, `wait` a `dispose`.
+
+Implementovaných je 20 commandů: základních 14 jako u Codexu, dále `approve`, `compact`, `forkSession`, `sessionHistory`, `listSessions` a `dispose`. Schvalování a odpovědi na otázky dál obsluhuje existující UI. Streamovaný vstup zůstává otevřený, dokud tah neskončí, aby SDK mohlo doručit permission odpovědi. Přerušení zamítne čekající approvals, zavře SDK query a server počká na ukončení skupiny procesů.
+
+Přihlášení Claude Code, MCP a skills se dědí ze stávající konfigurace. Configure přijímá SDK `Options`, včetně modelu, effort, permission mode, systémových instrukcí, MCP serverů, pluginů a structured output. `listSkills` vrací SDK `supportedCommands()`, tedy skills i vestavěné slash příkazy. Discovery modelů, commandů a MCP používá SDK control metody bez modelového promptu. Compact odesílá nativní `/compact`; fork a historie používají přímo SDK funkce. Review a steering tento adaptér v capabilities nehlásí jako dostupné.
+
+Příklad pro Claude má stejný postup jako Codex: vytvořit `new ClaudeHarness()`, vzít `state`, nakonfigurovat a otevřít session commandem, přihlásit listener a spustit prompt. `runTurn` vrací finální SDK result, `sessionInfo` místní stav session. Kontrakty jsou v `commands.ts`; SDK typy jsou jen v konkrétní implementaci.

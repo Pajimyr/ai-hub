@@ -1,3 +1,5 @@
 import { CodexHarness } from "./providers/codex";
 
-export const harnesses = [new CodexHarness()];
+import { ClaudeHarness } from "./providers/claude";
+
+export const harnesses = [new CodexHarness(), new ClaudeHarness()];
