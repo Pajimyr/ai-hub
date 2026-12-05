@@ -46,6 +46,7 @@ type ChatEffect<A = void> = Effect.Effect<A, ChatError>
 export class Chat extends Context.Service<Chat, {
   readonly harnessView: (id: string, section: HarnessSection, sessionId?: string) => ChatEffect<HarnessView>
   readonly harnessAction: (id: string, action: HarnessAction) => ChatEffect<HarnessActionResult>
+  readonly refreshHarnesses: ChatEffect
   readonly events: Stream.Stream<ServerEvent>
   readonly createThread: (projectId: string | undefined, provider: HarnessId, model: string, automation?: boolean) => ChatEffect<Thread>
   readonly createProject: (path: string) => ChatEffect<Project>
@@ -194,7 +195,7 @@ export const ChatLive = Layer.effect(
 
     const requireModel = (provider: HarnessId, model: string): ChatEffect => {
       const info = harnessInfo(provider)
-      if (!info) return Effect.fail(new ChatError({ status: 400, message: `Neznámý harness ${provider}` }))
+      if (!info) return Effect.fail(new ChatError({ status: 400, message: `Provider ${provider} není povolený na žádném workeru tohoto workspace. Otevřete Nastavení → Workery.` }))
       return info.models.some((m) => m.id === model)
         ? Effect.void
         : Effect.fail(new ChatError({ status: 400, message: `Neznámý model ${model} pro ${info.name}` }))
@@ -471,13 +472,17 @@ export const ChatLive = Layer.effect(
       }
     }
 
-    /** Wakes snoozes that ran out and tells clients when a project folder appears or vanishes. */
-    const tick = Effect.gen(function*() {
+    const refreshHarnesses = Effect.sync(() => {
       const infos = harnessRuntime.infos
       if (JSON.stringify(infos) !== announcedHarnessRuntime) {
         announcedHarnessRuntime = JSON.stringify(infos)
         emit({ type: "harnesses", harnesses: infos })
       }
+    })
+
+    /** Wakes snoozes that ran out and tells clients when a project folder appears or vanishes. */
+    const tick = Effect.gen(function*() {
+      yield* refreshHarnesses
       const now = Date.now()
       const due = store.threads().filter((t) => t.snoozedUntil !== undefined && t.snoozedUntil <= now)
       for (const thread of due) yield* putThread(wake(thread, now))
@@ -488,6 +493,7 @@ export const ChatLive = Layer.effect(
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(tick, Effect.sleep("15 seconds"))))
 
     return {
+      refreshHarnesses,
       // Subscribe before reading the snapshot so nothing falls between the two.
       events: Stream.unwrap(
         Effect.map(PubSub.subscribe(hub), (subscription) =>
@@ -809,7 +815,8 @@ export const ChatLive = Layer.effect(
       updateSettings: (settings) =>
         lock.withPermit(
           Effect.gen(function*() {
-            yield* requireModel(settings.defaultProvider, settings.defaultModel)
+            if (settings.defaultProvider !== store.settings().defaultProvider || settings.defaultModel !== store.settings().defaultModel)
+              yield* requireModel(settings.defaultProvider, settings.defaultModel)
             store.putSettings(settings)
             yield* publish({ type: "settings", settings })
             yield* store.save

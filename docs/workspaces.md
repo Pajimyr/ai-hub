@@ -8,7 +8,11 @@ Přepínač v horní liště nabízí dostupné workspaces a odkaz do nastavení
 
 Záložka Workspace dělí správu na Přehled, Členové, Nástroje, Workery, Automatizace a Historii. Nový workspace lze založit i z nabídky přepínače.
 
-Lokální workspace má jediného vlastníka a agenty spouští v procesu lokální aplikace. Zavření Electronu ukončí jeho server i tyto agenty. Pokud byl server spuštěný samostatně, zůstává běžet do svého ukončení. Serverový workspace používá samostatné workery a pokračuje bez otevřeného klienta. Worker může obsluhovat více serverových workspace se společnou kapacitou.
+Lokální workspace má jediného vlastníka a používá spravovaný lokální worker v procesu aplikace. Existující lokální workspaces jej dostanou automaticky, aby mohly pokračovat v práci. V Nastavení → Workery lze worker zapnout nebo vypnout a nastavit jeho providery, povolené adresáře a kapacitu. Zavření Electronu ukončí server i lokální worker. Serverový workspace může používat lokální worker na zařízení serveru i samostatné vzdálené workery a pokračuje bez otevřeného klienta.
+
+Vlastník workspace, který zároveň provozuje zařízení AI Hubu, vytvoří worker tlačítkem **+ Lokální worker**, vybere providery a adresáře a klikne na **Vytvořit a spustit lokální worker**. Není potřeba kopírovat token ani spouštět terminál. V desktopové aplikaci běží na tomto počítači, při připojení vzdáleným prohlížečem běží na serveru. Ostatní vlastníci serverových workspace tím nezískávají možnost spouštět procesy na zařízení provozovatele.
+
+Provideři se povolují pouze u workerů. Nabídka modelů workspace vychází z povolených providerů jeho připojených a schválených workerů. V threadu lze z této nabídky vybrat model, globální nastavení výchozího providera se nenabízí. Bez workeru zobrazí vytvoření threadu pokyn k jeho zapnutí. Vypnutí lokálního workeru zastaví jeho běžící úlohy a zabrání spouštění dalších. Konfigurace zůstane uložená i po restartu.
 
 Thready si zachovávají sekce, snooze, settle, připínání a schvalování z původního rozhraní. Produktová issues se nezavádějí. Automaticky vytvořené thready se neslučují s prázdným ručním konceptem.
 

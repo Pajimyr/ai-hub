@@ -156,6 +156,9 @@ describe("worker scheduling and durable recovery", () => {
     broker.disk.value.jobs[0]!.requestedWorker = "different"
     expect(broker.poll(worker, pollInput(["a"])).jobs).toEqual([])
     delete broker.disk.value.jobs[0]!.requestedWorker
+    worker.providerIds = []
+    expect(broker.poll(worker, pollInput(["a"])).jobs).toEqual([])
+    worker.providerIds = ["claude"]
     expect(broker.poll(worker, pollInput(["a"])).jobs).toHaveLength(1)
   })
   it("never reassigns running work after coordinator restart or missing worker", () => {
@@ -212,6 +215,9 @@ describe("worker scheduling and durable recovery", () => {
     const path = dir(),
       first = hub(path),
       w = first.create("owner", "Server", "server")
+    const worker = first.broker.register("owner", "Remote")
+    worker.approved = [w.id]
+    first.broker.poll(worker, pollInput([w.id]))
     const chat = await first.chat(w.id),
       runtime = first.runtime(w.id)
     const thread = await runtime.runPromise(chat.createThread(undefined, "claude", "demo-fast"))
@@ -233,6 +239,9 @@ describe("worker scheduling and durable recovery", () => {
 const setupPipeline = () => {
   const h = hub(),
     w = h.create("owner", "Server", "server")
+  const worker = h.broker.register("owner", "Remote")
+  worker.approved = [w.id]
+  h.broker.poll(worker, pollInput([w.id]))
   const pipeline: Pipeline = {
     id: "p",
     name: "Test",
@@ -391,4 +400,41 @@ it("maps untrusted webhook text as HTTP data without changing URL or headers", (
     url: "https://example.com",
     body: { title: payload, issue: { id: 1 } }
   })
+})
+
+
+describe("managed local workers", () => {
+  it("creates a worker from the client, gates providers and stops execution when disabled", async () => {
+    const h = hub(), w = h.create("owner", "Team", "server")
+    const worker = h.configureLocalWorker(w.id, "owner", { enabled: true, providers: ["claude"], roots: ["/"], capacity: 1 })
+    expect(worker).not.toHaveProperty("token")
+    expect(h.broker.runtime(w.id, providers.infos, () => ({ threadId: "t", actorId: "owner", resources: emptyResources() })).infos.map(p => p.id)).toEqual(["claude"])
+    const chat = await h.chat(w.id), runtime = h.runtime(w.id)
+    const thread = await runtime.runPromise(chat.createThread(undefined, "claude", "demo-fast"))
+    await runtime.runPromise(chat.send(thread.id, "local worker", [], [], () => h.noteActor(w.id, thread.id, "owner")))
+    await wait(async () => { await h.tickLocalWorkers(); return h.broker.disk.value.jobs[0]?.status === "done" })
+    expect(h.broker.disk.value.jobs[0]?.workerId).toBe(worker.id)
+    h.configureLocalWorker(w.id, "owner", { enabled: false, providers: ["claude"], roots: ["/"], capacity: 1 })
+    expect(h.view("owner").workers.find(item => item.id === worker.id)?.enabled).toBe(false)
+    expect(h.broker.runtime(w.id, providers.infos, () => ({ threadId: "t", actorId: "owner", resources: emptyResources() })).infos).toEqual([])
+  })
+})
+
+
+it("stops a managed local worker and never starts its waiting execution", async () => {
+  let starts = 0
+  const controlled = new WorkspaceHub(dir(), "token", { ...providers, execute: async (_id, request) => {
+    starts++
+    await new Promise<void>(resolve => request.signal.addEventListener("abort", () => resolve(), { once: true }))
+  } })
+  hubs.push(controlled)
+  const workspace = controlled.workspace("local")
+  const request = { cwd: controlled.dataDir, model: "demo-fast", effort: undefined, prompt: "test", instructions: "", mode: "ask" as const, resume: undefined, files: [], signal: new AbortController().signal, emit: () => {}, ask: async () => ({ behavior: "deny" as const }) }
+  const first = controlled.localWorkers.execute(workspace.id, "claude", { ...request, replyId: "first" }).catch(error => error)
+  await wait(() => starts === 1)
+  const waiting = controlled.localWorkers.execute(workspace.id, "claude", { ...request, replyId: "waiting" }).catch(error => error)
+  controlled.configureLocalWorker(workspace.id, "owner", { enabled: false, providers: ["claude"], roots: [controlled.dataDir], capacity: 1 })
+  expect(await first).toBeInstanceOf(Error)
+  expect(await waiting).toBeInstanceOf(Error)
+  expect(starts).toBe(1)
 })

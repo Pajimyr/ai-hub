@@ -1,13 +1,52 @@
 import { useState } from "react"
+import type { HarnessId } from "../../shared/schema.ts"
 import type { WorkerInfo } from "../../shared/workspaces.ts"
 import { workerCommand } from "./model.ts"
 import { Empty, Heading, Item, Split, useWorkspaceControls } from "./shared.tsx"
+
+function LocalWorkerEditor({ worker, done }: { worker?: WorkerInfo; done?: () => void }) {
+  const { view, busy, action, run } = useWorkspaceControls()
+  const [enabled, setEnabled] = useState(worker?.enabled ?? true)
+  const [providers, setProviders] = useState<readonly HarnessId[]>(worker?.providerIds ?? (view.localProviders ?? []).filter(p => p.available).map(p => p.id))
+  const [roots, setRoots] = useState((worker?.roots ?? view.localRoots ?? []).join("\n"))
+  const [capacity, setCapacity] = useState(worker?.capacity ?? 1)
+  return <form className="ws-fields" onSubmit={event => {
+    event.preventDefault()
+    void run(async () => {
+      await action("local-worker", { enabled, providers, roots: roots.split("\n").map(p => p.trim()).filter(Boolean), capacity })
+      done?.()
+    }, "Lokální worker uložen")
+  }}>
+    <p>Worker běží na zařízení, kde je spuštěný AI Hub. V desktopové aplikaci je to tento počítač. Ve vzdáleném webovém klientovi je to server.</p>
+    <label><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} /> Zapnutý</label>
+    <h3>Provideři workeru</h3>
+    {(view.localProviders ?? []).map(provider => <label key={provider.id}>
+      <input type="checkbox" checked={providers.includes(provider.id)} onChange={event => setProviders(event.target.checked ? [...providers, provider.id] : providers.filter(id => id !== provider.id))} />
+      {provider.name}{provider.available ? "" : " · CLI není dostupné"}
+    </label>)}
+    <label>Povolené adresáře, každý na samostatném řádku<textarea className="ta" aria-label="Povolené adresáře" rows={4} value={roots} onChange={event => setRoots(event.target.value)} /></label>
+    <label>Kapacita<input type="number" min={1} max={64} value={capacity} onChange={event => setCapacity(Number(event.target.value))} /></label>
+    <button className="btn pri" disabled={busy || !roots.trim() || (enabled && !providers.length)} type="submit">{worker ? "Uložit worker" : "Vytvořit a spustit lokální worker"}</button>
+  </form>
+}
+
+function RemoteWorkerProviders({ worker }: { worker: WorkerInfo }) {
+  const { view, action, run } = useWorkspaceControls()
+  const [selected, setSelected] = useState<readonly HarnessId[]>(worker.providerIds ?? worker.providers.map(p => p.id))
+  return <fieldset><legend>Provideři workeru</legend>
+    {(view.localProviders ?? worker.providers).map(provider => <label key={provider.id}>
+      <input type="checkbox" checked={selected.includes(provider.id)} onChange={event => setSelected(event.target.checked ? [...selected, provider.id] : selected.filter(id => id !== provider.id))} />{provider.name}
+    </label>)}
+    <button className="btn" onClick={() => void run(() => action("worker-providers", { workerId: worker.id, providers: selected }))}>Uložit providery</button>
+    <p>Worker nabídne jen povolené providery, jejichž CLI má dostupné na svém zařízení.</p>
+  </fieldset>
+}
 
 function WorkerStatus({ worker }: { worker: WorkerInfo }) {
   const { workspace, view, owner, now, action, confirm, run } = useWorkspaceControls()
   const consent = worker.workspaces.includes(workspace.id)
   const approved = worker.approved.includes(workspace.id)
-  const online = now - worker.lastSeen < 10_000
+  const online = worker.local ? worker.enabled : now - worker.lastSeen < 10_000
   return (
     <>
       <dl className="ws-facts">
@@ -33,6 +72,7 @@ function WorkerStatus({ worker }: { worker: WorkerInfo }) {
         ))}
       </ul>
       {!worker.roots.length && <p>Worker zatím neohlásil povolené adresáře.</p>}
+      {!worker.local && worker.ownerId === view.account.id && <RemoteWorkerProviders worker={worker} />}
       <h3>Agenti na zařízení</h3>
       <p>{worker.providers.map((provider) => provider.name).join(", ") || "Zatím žádní"}</p>
       <p>
@@ -226,7 +266,7 @@ function WorkerWizard({ done, onCredential }: { done: () => void; onCredential: 
   )
 }
 export function WorkspaceWorkers() {
-  const { workspace, view, now, confirm, onDirtyChange } = useWorkspaceControls()
+  const { workspace, view, now, owner, confirm, onDirtyChange } = useWorkspaceControls()
   const [selected, setSelected] = useState<string>()
   const [hasCredential, setHasCredential] = useState(false)
   const credential = (visible: boolean) => {
@@ -255,28 +295,31 @@ export function WorkspaceWorkers() {
       list={
         <>
           <div className="ws-list-head">Zařízení</div>
-          {view.workers.map((item) => (
+          {view.workers.filter(item => !item.local || item.workspaces.includes(workspace.id)).map((item) => (
             <Item
               key={item.id}
               title={item.name}
-              subtitle={`${now - item.lastSeen < 10_000 ? "Online" : "Offline"} · ${item.approved.includes(workspace.id) ? "Schváleno" : item.workspaces.includes(workspace.id) ? "Čeká na schválení" : "Nezpřístupněno"}`}
+              subtitle={`${item.local ? item.enabled ? "Zapnutý" : "Vypnutý" : now - item.lastSeen < 10_000 ? "Online" : "Offline"} · ${item.approved.includes(workspace.id) ? "Schváleno" : item.workspaces.includes(workspace.id) ? "Čeká na schválení" : "Nezpřístupněno"}`}
               selected={item.id === selected}
               onClick={() => leave(item.id)}
             />
           ))}
+          {owner && view.canManageLocalWorkers && !view.workers.some(w => w.local && w.workspaces.includes(workspace.id)) && <button className="btn ws-list-add" onClick={() => leave("local")}>+ Lokální worker</button>}
           <button className="btn ws-list-add" onClick={() => leave("new")}>
             + Připojit zařízení
           </button>
         </>
       }
     >
-      {selected === "new" ? (
+      {selected === "local" ? (
+        <><Heading title="Lokální worker" /><LocalWorkerEditor done={() => setSelected(undefined)} /></>
+      ) : selected === "new" ? (
         <WorkerWizard onCredential={credential} done={() => setSelected(undefined)} />
       ) : worker ? (
         <>
           <Heading title={worker.name} hint="Připojení k tomuto workspace" />
           <div className="ws-fields ws-scroll">
-            <WorkerStatus worker={worker} />
+            {worker.local && owner && view.canManageLocalWorkers ? <LocalWorkerEditor key={worker.id + JSON.stringify(worker.providerIds) + worker.enabled} worker={worker} /> : <WorkerStatus worker={worker} />}
           </div>
         </>
       ) : (

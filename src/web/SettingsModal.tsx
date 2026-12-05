@@ -6,8 +6,7 @@ import { DesktopUpdateSettings } from "./DesktopUpdates.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
 import { Icon, type IconName } from "./Icon.tsx"
-import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
-import { effortNames, modeHelp, modeLabel, modelLabel, ModelMenu, modeOrder } from "./Pickers.tsx"
+import { modeHelp, modeLabel, modeOrder } from "./Pickers.tsx"
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { canManage } from "../shared/workspaces.ts"
@@ -56,15 +55,13 @@ const Row = ({ title, hint, children, column }: { title: string; hint?: string; 
   </div>
 )
 
-function General({ settings, harnesses, onSave }: Pick<Props, "settings" | "harnesses" | "onSave">) {
-  const [menu, setMenu] = useState<Anchor>()
+function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
   const [risk, setRisk] = useState(false)
   const [prompt, setPrompt] = useState(settings.systemPrompt)
   const latest = useRef({ settings, onSave })
   useEffect(() => {
     latest.current = { settings, onSave }
   })
-  const model = harnesses.find((p) => p.id === settings.defaultProvider)?.models.find((m) => m.id === settings.defaultModel)
 
   // Typing saves after a short pause, so every keystroke is not a request.
   useEffect(() => {
@@ -79,42 +76,9 @@ function General({ settings, harnesses, onSave }: Pick<Props, "settings" | "harn
     }
   }, [prompt])
 
-  const withoutEffort = (): Omit<Settings, "defaultEffort"> => {
-    const { defaultEffort: _effort, ...rest } = settings
-    return rest
-  }
-
   return (
     <>
       <DesktopUpdateSettings />
-      <div className="s-sec">
-        <h3>Výchozí AI pro nový thread</h3>
-        <div className="s-card">
-          <Row title="Model" hint="Použije se, když v pickeru nic nezměníš">
-            <button type="button" className="sel" aria-haspopup="menu" onClick={(event) => setMenu(anchorOf(event.currentTarget))}>
-              <Icon name="spark" size="s" />
-              {modelLabel(harnesses, settings.defaultProvider, settings.defaultModel)}
-              <Icon name="chev-d" size="x" />
-            </button>
-          </Row>
-          {model && model.efforts.length > 0 && (
-            <Row title="Effort" hint="Hloubka uvažování. Vyšší je pomalejší a dražší.">
-              <div className="seg">
-                {["", ...model.efforts].map((e) => (
-                  <button
-                    key={e}
-                    type="button"
-                    aria-pressed={(settings.defaultEffort ?? "") === e}
-                    onClick={() => onSave(e ? { ...settings, defaultEffort: e } : withoutEffort())}
-                  >
-                    {e ? (effortNames[e] ?? e) : "Výchozí"}
-                  </button>
-                ))}
-              </div>
-            </Row>
-          )}
-        </div>
-      </div>
       <div className="s-sec">
         <h3>Výchozí oprávnění</h3>
         <div className="s-card">
@@ -166,19 +130,6 @@ function General({ settings, harnesses, onSave }: Pick<Props, "settings" | "harn
           Změny se ukládají hned.
         </div>
       </div>
-      {menu && (
-        <Popover anchor={menu} onClose={() => setMenu(undefined)} label="Model">
-          <ModelMenu
-            harnesses={harnesses}
-            provider={settings.defaultProvider}
-            model={settings.defaultModel}
-            effort={settings.defaultEffort ?? ""}
-            onChange={(defaultProvider, defaultModel) => onSave({ ...withoutEffort(), defaultProvider, defaultModel })}
-            onEffort={(e) => onSave(e ? { ...settings, defaultEffort: e } : withoutEffort())}
-            onDone={() => setMenu(undefined)}
-          />
-        </Popover>
-      )}
       {risk && (
         <ConfirmDialog
           title="Plný přístup jako výchozí?"
@@ -415,7 +366,7 @@ function Projects({ projects, threads, approvals, onError }: Pick<Props, "projec
   )
 }
 
-export function SettingsModal({ settings, harnesses, projects, threads, approvals, initial, onSave, onClose, onError }: Props) {
+export function SettingsModal({ settings, projects, threads, approvals, initial, onSave, onClose, onError }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const [page, setPage] = useState<Page>(initial ?? "general")
@@ -559,7 +510,7 @@ export function SettingsModal({ settings, harnesses, projects, threads, approval
           ) : (
             <div className="s-in">
               {page === "general" ? (
-                <General settings={settings} harnesses={harnesses} onSave={onSave} />
+                <General settings={settings} onSave={onSave} />
               ) : (
                 <Appearance settings={settings} onSave={onSave} />
               )}

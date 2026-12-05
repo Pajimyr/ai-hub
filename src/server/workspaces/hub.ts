@@ -10,13 +10,14 @@ import {
   type ResourceConfig,
   type Role,
   type Workspace,
+  type LocalWorkerConfig,
   type WorkspacesView
 } from "../../shared/workspaces.ts"
 import { Chat, ChatLive } from "../chat.ts"
 import { HarnessRuntime } from "../harness/index.ts"
 import { StoreLive } from "../store.ts"
 import { Broker } from "./broker.ts"
-import { materializeSkills } from "./resources.ts"
+import { LocalWorkers } from "./local-workers.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
 
@@ -54,6 +55,7 @@ const runtimeFor = (dataDir: string, providers: HarnessRuntime["Service"]) =>
   )
 export class WorkspaceHub {
   readonly disk: Disk<HubData>
+  readonly localWorkers: LocalWorkers
   readonly broker: Broker
   readonly runtimes = new Map<string, ReturnType<typeof runtimeFor>>()
   readonly active = new Map<string, { actorId: string; workerId?: string }>()
@@ -78,6 +80,8 @@ export class WorkspaceHub {
       actors: {}
     }))
     this.broker = new Broker(dataDir)
+    this.localWorkers = new LocalWorkers(this.broker, providers, dataDir)
+    for (const w of this.disk.value.workspaces) if (w.kind === "local" && w.members[this.disk.value.accounts[0]!.id] === "owner") this.localWorkers.ensure(w.id, Object.keys(w.members)[0]!)
   }
   account(token: string) {
     return this.disk.value.accounts.find((a) => sameToken(a.token, token))
@@ -98,6 +102,7 @@ export class WorkspaceHub {
     return this.workspace(id)
   }
   create(actorId: string, name: string, kind: Workspace["kind"]) {
+    if (kind === "local" && actorId !== this.disk.value.accounts[0]?.id) throw new HubError(403, "Lokální workspace vytváří provozovatel tohoto zařízení")
     const w: Workspace = {
       id: randomUUID(),
       name: requireName(name),
@@ -107,6 +112,7 @@ export class WorkspaceHub {
       resources: emptyResources(),
       pipelines: []
     }
+    if (kind === "local") this.localWorkers.ensure(w.id, actorId)
     this.disk.value.workspaces.push(w)
     this.disk.save()
     return w
@@ -203,13 +209,11 @@ export class WorkspaceHub {
     let runtime = this.runtimes.get(id)
     if (!runtime) {
       const resources = () => this.workspace(id).resources
+      const localWorkers = this.localWorkers
       const providers: HarnessRuntime["Service"] = workspace.kind === "local" ? {
-        ...this.providers,
-        execute: (harnessId, request) => {
-          const captured = structuredClone(resources())
-          return this.providers.execute(harnessId, { ...request, resources: captured,
-            skillsRoot: materializeSkills(captured, join(this.dataDir, "workspaces", id, "skill-snapshots")) })
-        }
+        get infos() { return localWorkers.infos(id) },
+        commands: (harnessId, cwd) => localWorkers.infos(id).some(info => info.id === harnessId && info.available) ? this.providers.commands(harnessId, cwd) : Promise.resolve([]),
+        execute: (harnessId, request) => localWorkers.execute(id, harnessId, { ...request, resources: structuredClone(resources()) })
       } : this.broker.runtime(id, this.providers.infos, (threadId) => ({
         threadId,
         ...(this.disk.value.actors[`${id}:${threadId}`] ?? { actorId: Object.keys(workspace.members)[0]! }),
@@ -247,7 +251,14 @@ export class WorkspaceHub {
     this.disk.value.actors[`${id}:${threadId}`] = entry
     this.disk.save()
   }
+  configureLocalWorker(id: string, actorId: string, config: LocalWorkerConfig) {
+    this.manage(id, actorId, true)
+    if (actorId !== this.disk.value.accounts[0]?.id) throw new HubError(403, "Lokální worker smí spravovat pouze provozovatel tohoto zařízení")
+    return this.localWorkers.configure(id, actorId, config)
+  }
+  tickLocalWorkers() { return this.localWorkers.tick() }
   async close() {
+    await this.localWorkers.close()
     await Promise.all([...this.runtimes.values()].map((r) => r.dispose()))
   }
 }

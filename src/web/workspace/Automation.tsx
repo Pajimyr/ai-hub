@@ -104,6 +104,9 @@ function StepEditor({
   back: () => void
   onDirty: (dirty: boolean) => void
 }) {
+  const { workspace, view } = useWorkspaceControls()
+  const providers = [...new Map(view.workers.filter(worker => worker.workspaces.includes(workspace.id) && worker.approved.includes(workspace.id) && (!worker.local || worker.enabled))
+    .flatMap(worker => worker.providers.filter(provider => provider.available)).map(provider => [provider.id, provider])).values()]
   const [draft, setDraft] = useState<Step>(step)
   const parsed = (() => {
     try {
@@ -170,8 +173,8 @@ function StepEditor({
                   value={draft.provider ?? "claude"}
                   onChange={(event) => update({ provider: event.target.value as HarnessId })}
                 >
-                  <option>claude</option>
-                  <option>codex</option>
+                  {!providers.some(provider => provider.id === (draft.provider ?? "claude")) && <option value={draft.provider ?? "claude"} disabled>{draft.provider ?? "claude"} · worker není dostupný</option>}
+                  {providers.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
                 </select>
               </label>
               <label>

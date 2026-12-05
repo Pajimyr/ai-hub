@@ -82,7 +82,7 @@ export class Broker {
       workspaces: input.workspaces,
       roots: input.roots,
       workspaceRoots: input.workspaceRoots,
-      providers: input.providers,
+      providers: worker.providerIds ? input.providers.filter(p => worker.providerIds!.includes(p.id)) : input.providers,
       os: input.os,
       lastSeen: Date.now()
     })
@@ -197,14 +197,10 @@ export class Broker {
   ): HarnessRuntime["Service"] {
     const providerInfo = (info: HarnessRuntimeInfo) => {
       const providerId = info.id
-      const models = new Map(info.models.map((m) => [m.id, m]))
-      for (const worker of this.disk.value.workers)
-        if (worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId)) {
-          for (const model of worker.providers.find((p) => p.id === providerId)?.models ?? [])
-            models.set(model.id, model)
-        }
-      if (models.size === 0)
-        models.set("default", { id: "default", label: "Podle nastavení workeru", efforts: [] })
+      const offerings = this.disk.value.workers.filter(worker => worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId) && (!worker.local || worker.enabled))
+        .flatMap(worker => worker.providers.filter(p => p.id === providerId && p.available))
+      if (!offerings.length) return undefined
+      const models = new Map(offerings.flatMap(p => p.models).map(m => [m.id, m]))
       return { ...info, available: true, models: [...models.values()] }
     }
     const previous = (threadId: string) =>
@@ -216,7 +212,7 @@ export class Broker {
         const job = previous(threadId)
         if (job) this.cancel(job.id)
       },
-      get infos() { return infos.map(providerInfo) },
+      get infos() { return infos.flatMap(info => { const offered = providerInfo(info); return offered ? [offered] : [] }) },
       commands: async () => [],
       execute: async (providerId, request) => {
         const ctx = context(request.threadId ?? "")
