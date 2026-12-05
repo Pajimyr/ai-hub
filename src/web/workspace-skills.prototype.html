@@ -15,6 +15,9 @@
 @media(max-width:600px){.skills-layout .split-body{grid-template-columns:1fr}.skill-top{padding:17px 17px 0}.skills-layout .inspector{padding:20px 17px}.skills-layout .split-list{padding:16px}.skills-layout .split-list .row-copy small{font-size:10px}.skills-layout .split-list .row-copy strong{font-size:12px}.skills-layout .split-list .row{padding:12px 8px}.skill-tabs{gap:20px}.skills-layout .back{display:inline-flex}.skills-layout .skill-context-label{margin-bottom:14px}.skill-top h1{font-size:18px}.skills-layout .split-list .btn{width:auto}.skills-layout .source-link{max-width:62%}}
 .skills-layout .skill-inspector{padding:0;overflow:hidden;display:flex;flex-direction:column;min-height:0}.skill-inspector-scroll{padding:22px 18px;overflow:auto;min-height:0;flex:1}.skill-inspector-footer{flex:none;border-top:1px solid var(--line);padding:12px 18px;background:var(--bg)}.skill-inspector-footer .actions{border:0;margin:0;padding:0}.skill-inspector-footer .hint{font-size:9px;margin-top:8px}.skill-inspector-footer .btn{min-height:31px}
 .skills-layout{grid-template-rows:minmax(0,1fr)}.skills-layout>.right{min-height:0}
+
+.skills-layout .skills-list-frame{padding:0;display:flex;flex-direction:column;overflow:hidden;min-height:0}.skills-list-scroll{min-height:0;flex:1;overflow:auto;padding:14px 8px}.catalog-pick-hint{font-size:9px;color:var(--soft);line-height:1.55;padding:0 6px;margin:6px 0 12px}.catalog-pick-row{display:flex;align-items:center;gap:4px;padding-left:6px;border-radius:4px}.catalog-pick-row.previewed{background:var(--hover)}.skills-layout .catalog-pick-row .row{padding:8px 6px;min-width:0;flex:1}.catalog-pick-row .row:hover{background:transparent}.skill-pick-control{min-height:32px;display:flex;align-items:center;justify-content:center;width:16px;flex:none;cursor:pointer}.skills-layout .skill-pick-control input{width:13px;height:13px;min-width:13px;max-width:13px;margin:0;padding:0;accent-color:var(--strong);cursor:pointer}.skill-pick-installed{display:grid;place-items:center;width:16px;flex:none;color:var(--soft)}.skill-pick-installed svg{width:12px;height:12px}.skills-bulk-actions{border-top:1px solid var(--line);padding:10px;display:grid;gap:7px;flex:none;background:var(--bg)}.skills-layout .skills-bulk-actions .btn{margin:0;min-height:32px;padding:7px;font-size:10px;white-space:normal;text-align:center}.skills-bulk-actions>small{font-size:9px;text-align:center}.bulk-selection-count{display:flex;justify-content:space-between;align-items:center;font-size:9px;color:var(--soft)}.bulk-selection-count button{font-size:9px;padding:0;color:var(--soft)}.skills-layout .catalog-pick-row .row-copy strong{font-size:11px}.skills-layout .catalog-pick-row .row-copy small{font-size:9px}
+@media(max-width:600px){.skills-list-scroll{padding:16px}.skills-bulk-actions{padding:12px 16px}.skills-layout .skills-bulk-actions .btn{width:100%;font-size:11px}.catalog-pick-hint{font-size:10px}.skills-layout .catalog-pick-row .row-copy strong{font-size:12px}.skills-layout .catalog-pick-row .row{padding:12px 8px}.bulk-selection-count{font-size:10px}.skills-layout .skill-pick-control input{width:16px;height:16px;min-width:16px;max-width:16px}.skill-pick-control{width:20px}}
 </style></head><body><div class="proto" id="app"></div>
 <script>
 'use strict';
@@ -93,7 +96,7 @@ const skillFixture = () => ({
   local: { catalogs: ['team'], installed: [installedFixture('team', 'release-checklist', 'e461ca2')] }
 });
 let skillWorkspaces = skillFixture();
-const sk = { mode: 'catalogs', repo: 'tomas', picked: 'research', filter: '', adding: false, reviewing: false, checking: false, copying: false };
+const sk = { mode: 'catalogs', repo: 'tomas', picked: 'research', filter: '', adding: false, reviewing: false, checking: false, copying: false, selectedKeys: [] };
 s.variant = 'C'; s.section = 'skills'; s.selected = null;
 const skillStore = () => skillWorkspaces[s.workspace];
 const activeRepo = () => skillStore().catalogs.includes(sk.repo) ? skillRepos.find(repo => repo.id === sk.repo) : undefined;
@@ -113,9 +116,10 @@ function skillList() {
   const repo = activeRepo();
   if (!repo) return `<div class="section-label"><span>REPOZITÁŘE</span><span>${skillStore().catalogs.length}</span></div>${catalogRows()}<button class="btn quiet" data-action="sk-add">${icon('plus')}Přidat katalog</button><p class="hint">Každý katalog odpovídá jednomu veřejnému repozitáři.</p>`;
   const items = repo.skills.filter(skill => (skill.name + ' ' + skill.summary).toLowerCase().includes(sk.filter.toLowerCase()));
-  return `<button class="catalog-back" data-action="sk-mode" data-id="catalogs">${icon('back')}Všechny katalogy</button><button class="catalog-current" data-action="sk-repo-info" title="Informace o katalogu"><strong>${esc(repo.name)}</strong><small>${repo.skills.length} skills ${icon('down')}</small></button><input id="skill-search" type="search" value="${esc(sk.filter)}" placeholder="Hledat v katalogu…" aria-label="Hledat v katalogu"><div class="skill-items">${items.map(skill => {
+  return `<button class="catalog-back" data-action="sk-mode" data-id="catalogs">${icon('back')}Všechny katalogy</button><button class="catalog-current" data-action="sk-repo-info" title="Informace o katalogu"><strong>${esc(repo.name)}</strong><small>${repo.skills.length} skills ${icon('down')}</small></button><input id="skill-search" type="search" value="${esc(sk.filter)}" placeholder="Hledat v katalogu…" aria-label="Hledat v katalogu"><p class="catalog-pick-hint">Zaškrtni skills k instalaci.</p><div class="skill-items">${items.map(skill => {
     const installed = skillStore().installed.some(copy => copy.source === repo.url && copy.key === skill.key);
-    return `<button class="row ${sk.picked === skill.key ? 'selected' : ''}" data-action="sk-pick-catalog" data-id="${skill.key}" title="${esc(skill.name)}"><span class="glyph">${icon('skills')}</span><span class="row-copy"><strong>${esc(skill.name)}</strong><small>${installed ? 'Nainstalováno' : esc(skill.summary)}</small></span>${installed ? icon('check', 'installed-check') : ''}</button>`;
+    const checked = sk.selectedKeys.includes(skill.key);
+    return `<div class="catalog-pick-row ${sk.picked === skill.key ? 'previewed' : ''}">${installed ? `<span class="skill-pick-installed" title="Už nainstalováno">${icon('check')}</span>` : `<label class="skill-pick-control" title="Vybrat ${esc(skill.name)} k instalaci"><input type="checkbox" data-skill-select="${skill.key}" aria-label="Vybrat ${esc(skill.name)} k instalaci" ${checked ? 'checked' : ''}></label>`}<button class="row" data-action="sk-pick-catalog" data-id="${skill.key}" title="Prohlédnout ${esc(skill.name)}"><span class="row-copy"><strong>${esc(skill.name)}</strong><small>${installed ? 'Nainstalováno' : esc(skill.summary)}</small></span>${icon('chevron','row-chevron')}</button></div>`;
   }).join('') || '<p class="hint">Žádné skills neodpovídají hledání.</p>'}</div>`;
 }
 function catalogRows() {
@@ -141,7 +145,7 @@ function skillInspector() {
     const installed = skillStore().installed.find(copy => copy.source === repo.url && copy.key === skill.key);
     if (sk.reviewing && installed) return skillUpdateReview(installed, repo, skill);
     const current = installed?.revision === repo.revision;
-    return `<button class="back" data-action="sk-mobile-list">${icon('back')}Skills v katalogu</button><div class="detail-title"><span class="glyph">${icon('skills')}</span><div><h2>${esc(skill.name)}</h2><small>${esc(repo.name)} · ${esc(repo.revision)}</small></div></div><span class="skill-context-label">SKILL V KATALOGU</span>${skillContent(skill)}<div class="install-target"><small>${installed ? 'Nainstalovaná kopie' : 'Cílový workspace'}</small><strong>${esc(workspaceName())}</strong>${installed ? `<span class="${current ? 'good-text' : ''}">${current ? icon('check') + ' Stejná verze je nainstalovaná' : 'Nainstalováno: ' + esc(installed.revision)}</span>` : '<span>Vytvoří se samostatná kopie v tomto workspace.</span>'}</div><div class="actions">${current ? `<button class="btn" data-action="sk-go-installed">${icon('check')}Zobrazit nainstalovaný skill</button>` : installed ? `<button class="btn primary" data-action="sk-review-update">Zobrazit aktualizaci</button>` : `<button class="btn primary install-button" data-action="sk-install">${icon('plus')}Instalovat do ${esc(workspaceName())}</button>`}</div>`;
+    return `<button class="back" data-action="sk-mobile-list">${icon('back')}Skills v katalogu</button><div class="detail-title"><span class="glyph">${icon('skills')}</span><div><h2>${esc(skill.name)}</h2><small>${esc(repo.name)} · ${esc(repo.revision)}</small></div></div><span class="skill-context-label">SKILL V KATALOGU</span>${skillContent(skill)}<div class="install-target"><small>${installed ? 'Nainstalovaná kopie' : 'Instalovat vybrané do'}</small><strong>${esc(workspaceName())}</strong>${installed ? `<span class="${current ? 'good-text' : ''}">${current ? icon('check') + ' Stejná verze je nainstalovaná' : 'Nainstalováno: ' + esc(installed.revision)}</span>` : '<span>Výběr potvrdíš společně tlačítkem pod seznamem.</span>'}</div><div class="actions">${current ? `<button class="btn" data-action="sk-go-installed">${icon('check')}Zobrazit nainstalovaný skill</button>` : installed ? `<button class="btn primary" data-action="sk-review-update">Zobrazit aktualizaci</button>` : `<button class="btn install-button" data-action="sk-toggle-current">${icon(sk.selectedKeys.includes(skill.key) ? 'check' : 'plus')}${sk.selectedKeys.includes(skill.key) ? 'Vybráno · odebrat z výběru' : 'Vybrat k instalaci'}</button>`}</div>`;
   }
   const skill = installedSkill();
   if (!skill) return `<div class="skill-welcome"><span class="glyph">${icon('skills')}</span><h2>Nainstalované skills</h2><p>Vyber kopii ve workspace, nebo otevři katalogy a přidej další.</p><button class="btn" data-action="sk-mode" data-id="catalogs">Procházet katalogy ${icon('chevron')}</button></div>`;
@@ -154,15 +158,19 @@ function skillInspectorFrame() {
   const index = sk.adding ? -1 : html.lastIndexOf('<div class="actions">');
   return `<div class="inspector skill-inspector"><div class="skill-inspector-scroll">${index < 0 ? html : html.slice(0, index)}</div>${index < 0 ? '' : `<div class="skill-inspector-footer">${html.slice(index)}</div>`}</div>`;
 }
+function skillListFrame() {
+  const bulk = sk.mode === 'catalogs' && activeRepo() && !sk.adding;
+  return `<div class="split-list skills-list-frame"><div class="skills-list-scroll">${skillList()}</div>${bulk ? `<div class="skills-bulk-actions"><div class="bulk-selection-count"><span>Vybráno ${sk.selectedKeys.length}</span>${sk.selectedKeys.length ? '<button data-action="sk-clear-selection">Zrušit výběr</button>' : ''}</div><button class="btn primary" data-action="sk-install-selected" ${sk.selectedKeys.length ? '' : 'disabled'}>Instalovat vybrané (${sk.selectedKeys.length})</button><small>do ${esc(workspaceName())}</small></div>` : ''}</div>`;
+}
 function skillLayout() {
   const selected = sk.adding || (sk.mode === 'installed' ? installedSkill() : sk.picked && activeRepo());
-  return `<div class="shell variant-c skills-layout ${selected ? 'has-selection' : ''}">${navC()}<div class="right">${crumb()}${skillHeader()}<div class="split-body"><div class="split-list">${skillList()}</div>${skillInspectorFrame()}</div>${overlay()}</div></div>`;
+  return `<div class="shell variant-c skills-layout ${selected ? 'has-selection' : ''}">${navC()}<div class="right">${crumb()}${skillHeader()}<div class="split-body">${skillListFrame()}${skillInspectorFrame()}</div>${overlay()}</div></div>`;
 }
 function render() {
-  const relevant = s.section === 'skills' ? { zobrazeni: sk.mode, katalog: activeRepo()?.url ?? null, vybranySkill: sk.picked, kontrolaVerze: sk.checking, potvrzeniAktualizace: sk.reviewing, katalogyWorkspace: skillStore().catalogs, nainstalovaneKopie: skillStore().installed.map(({ key, source, revision }) => ({ key, source, revision })) } : { sekce: s.section, vybranaPolozka: s.selected };
+  const relevant = s.section === 'skills' ? { zobrazeni: sk.mode, katalog: activeRepo()?.url ?? null, vybranySkill: sk.picked, skillsKInstalaci: sk.selectedKeys, kontrolaVerze: sk.checking, potvrzeniAktualizace: sk.reviewing, katalogyWorkspace: skillStore().catalogs, nainstalovaneKopie: skillStore().installed.map(({ key, source, revision }) => ({ key, source, revision })) } : { sekce: s.section, vybranaPolozka: s.selected };
   document.getElementById('app').innerHTML = `${s.open ? VariantC() : `<div class="shell"><div class="empty" style="grid-column:1/-1">${icon('settings')}<h2>Nastavení zavřeno</h2><button class="btn primary" data-action="open">Otevřít nastavení</button></div></div>`}<details class="proto-state"><summary>Stav prototypu · C / ${esc(s.section)} · pouze ukázková data</summary><pre>${esc(JSON.stringify({workspace: workspaceName(), ...relevant}, null, 2))}</pre></details><div class="proto-controls"><span class="copy"><strong>C · Skills a katalogy</strong><small>Ukázková data · bez připojení k aplikaci</small></span><span class="separator"></span><button data-action="sk-reset" title="Obnovit ukázková data" aria-label="Obnovit ukázková data">${icon('history')}</button></div>`;
 }
-function resetSkillSelection() { sk.picked = null; sk.filter = ''; sk.adding = false; sk.reviewing = false; sk.checking = false; sk.copying = false; }
+function resetSkillSelection() { sk.picked = null; sk.filter = ''; sk.adding = false; sk.reviewing = false; sk.checking = false; sk.copying = false; sk.selectedKeys = []; }
 function selectedSkillPair() {
   if (sk.mode === 'catalogs') { const repo = activeRepo(), latest = catalogSkill(); return { repo, latest, installed: skillStore().installed.find(copy => copy.source === repo?.url && copy.key === latest?.key) }; }
   const installed = installedSkill(), repo = installed && repoForInstalled(installed); return { repo, installed, latest: repo?.skills.find(item => item.key === installed.key) };
@@ -187,6 +195,14 @@ document.addEventListener('click', event => {
   if (action === 'workspace') { resetSkillSelection(); sk.repo = null; sk.mode = 'installed'; return render(); }
   if (action === 'section' && id === 'skills') { s.section = 'skills'; return render(); }
   if (!action.startsWith('sk-')) return;
+  if (action === 'sk-toggle-current') {
+    const skill = catalogSkill(); if (!skill) return;
+    sk.selectedKeys = sk.selectedKeys.includes(skill.key) ? sk.selectedKeys.filter(key => key !== skill.key) : [...sk.selectedKeys, skill.key];
+    if (matchMedia('(max-width:600px)').matches) sk.picked = null;
+    return render();
+  }
+  if (action === 'sk-clear-selection') { sk.selectedKeys = []; return render(); }
+  if (action === 'sk-install-selected') return installSelectedSkills();
   if (action === 'sk-mode') { resetSkillSelection(); sk.mode = id; sk.repo = null; return render(); }
   if (action === 'sk-open-repo') { resetSkillSelection(); sk.repo = id; sk.mode = 'catalogs'; return render(); }
   if (action === 'sk-pick-installed' || action === 'sk-pick-catalog') { sk.picked = id; sk.adding = false; sk.reviewing = false; sk.checking = false; return render(); }
@@ -203,6 +219,28 @@ document.addEventListener('click', event => {
   if (action === 'sk-remove-repo') { const repo = activeRepo(); if (!repo) return; return confirmAction('Odebrat katalog?', `Repozitář ${repo.name} zmizí z katalogů ${workspaceName()}. Nainstalované kopie skills zůstanou beze změn.`, 'Odebrat katalog', () => { skillStore().catalogs = skillStore().catalogs.filter(id => id !== repo.id); resetSkillSelection(); sk.repo = null; notify('Katalog odebrán, nainstalované skills zůstaly'); }); }
   if (action === 'sk-uninstall') { const skill = installedSkill(); if (!skill) return; return confirmAction('Odebrat skill z workspace?', `Odstraní se kopie ${skill.name} v ${workspaceName()}. Zdrojový katalog ani ostatní workspaces se nezmění.`, 'Odebrat skill', () => { skillStore().installed = skillStore().installed.filter(copy => skillKey(copy) !== skillKey(skill)); sk.picked = null; notify('Kopie odebrána z workspace'); }); }
   if (action === 'sk-reset') { data = structuredClone(initial); skillRepos = structuredClone(repoFixtures); skillWorkspaces = skillFixture(); resetSkillSelection(); s.workspace = 'server'; s.section = 'skills'; s.open = true; s.confirm = null; sk.mode = 'catalogs'; sk.repo = 'tomas'; sk.picked = 'research'; return notify('Ukázková data obnovena'); }
+});
+function installSelectedSkills() {
+  const repo = activeRepo(); if (!repo) return;
+  const selected = repo.skills.filter(skill => sk.selectedKeys.includes(skill.key) && !skillStore().installed.some(copy => copy.source === repo.url && copy.key === skill.key));
+  if (!selected.length) return;
+  const perform = () => {
+    const copies = selected.map(skill => ({ ...structuredClone(skill), source: repo.url, repoName: repo.name, revision: repo.revision }));
+    for (const copy of copies) {
+      const index = skillStore().installed.findIndex(item => item.key === copy.key);
+      if (index >= 0) skillStore().installed[index] = copy; else skillStore().installed.push(copy);
+    }
+    sk.mode = 'installed'; sk.picked = skillKey(copies[0]); sk.selectedKeys = []; sk.reviewing = false; sk.checking = false;
+    notify(`Instalace dokončena: ${copies.length} ${copies.length === 1 ? 'skill' : 'skills'} v ${workspaceName()}`);
+  };
+  const conflicts = selected.filter(skill => skillStore().installed.some(copy => copy.key === skill.key && copy.source !== repo.url));
+  if (conflicts.length) return confirmAction('Nahradit stejnojmenné skills?', `${conflicts.map(skill => skill.name).join(', ')} už mají v tomto workspace kopii z jiného katalogu. Instalace tyto kopie nahradí.`, 'Nahradit a instalovat výběr', perform);
+  perform();
+}
+document.addEventListener('change', event => {
+  const key = event.target.dataset?.skillSelect; if (!key) return;
+  sk.selectedKeys = event.target.checked ? [...new Set([...sk.selectedKeys, key])] : sk.selectedKeys.filter(item => item !== key);
+  render(); [...document.querySelectorAll('[data-skill-select]')].find(input => input.dataset.skillSelect === key)?.focus();
 });
 document.addEventListener('input', event => {
   if (event.target.id !== 'skill-search') return;
