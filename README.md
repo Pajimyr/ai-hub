@@ -45,9 +45,9 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 
 ### Struktura a ověření
 
-- `src/app`: kořenový layout, stránka a API route, která volá obnovený Effect router přímo. Interaktivní workspace se načítá v browseru, aby URL hash, uložený sidebar a portály fungovaly stejně jako před migrací.
+- `src/app`: kořenový layout, stránka a samostatné Next.js Route Handlers pro všech 19 původních API endpointů. Interaktivní workspace se načítá v browseru, aby URL hash, uložený sidebar a portály fungovaly stejně jako před migrací.
 - `src/web`: původní komponenty, hooky a nezměněné CSS.
-- `src/server`: původní backend obnovený z historie před `1815fa1`, včetně Claude Agent SDK, Codex app-serveru, úložiště, schvalování a příloh. `application.ts` přizpůsobuje původní router rozhraní Request/Response; `runtime.ts` udržuje jednu instanci služeb i při vývojovém reloadu. Next.js ji připraví při startu přes `src/instrumentation.ts`. `main.ts` zůstává volitelným samostatným vstupem pouze pro API.
+- `src/server`: původní backend obnovený z historie před `1815fa1`, včetně Claude Agent SDK, Codex app-serveru, úložiště, schvalování a příloh. `next-api.ts` zajišťuje autentizaci, validaci, streamování a sdílený Effect runtime; `runtime.ts` udržuje jednu instanci služeb i při vývojovém reloadu. `http.ts` a `application.ts` zůstávají pro volitelné samostatné API. Next.js ji připraví při startu přes `src/instrumentation.ts`. `main.ts` zůstává volitelným samostatným vstupem pouze pro API.
 - `src/shared`: původní schémata a pomocné funkce společné webu i backendu. `src/core` zůstává rozpracovaným novým harness rozhraním.
 - `scripts/prepare-web-assets.mjs`: z původního SVG vytváří obě rychlosti animace a kopíruje lokální PDF worker. Spouští se automaticky před vývojem i buildem.
 - `npm test`: původní parsery, stav, řazení threadů a slash příkazy plus integrace skutečného API (přihlášení, ochrana Origin, streamované Demo odpovědi, zápis dat, soubory a schvalování).
