@@ -1,10 +1,10 @@
 import type { InteruptHarnessCommand } from "../../../commands.ts"
-import type { CodexCommandState } from "./CodexPromptHarnessCommand.ts"
+import type { CodexState } from "../state.ts"
 
-export class CodexInteruptHarnessCommand implements InteruptHarnessCommand<CodexCommandState> {
+export class CodexInteruptHarnessCommand implements InteruptHarnessCommand<CodexState> {
   readonly kind = "interrupt"
 
-  readonly run = (state: CodexCommandState): void => {
+  readonly run = (state: CodexState): void => {
     state.active?.abort()
   }
 }

@@ -1,12 +1,10 @@
 import { type ThreadOptions, type CodexOptions, type ThreadItem } from "@openai/codex-sdk"
 import { join } from "node:path"
 import { CodexHarness } from "../../core/harness/providers/codex/index.ts"
-import { spawn } from "node:child_process"
 import { homedir } from "node:os"
-import { createInterface } from "node:readline"
 import type { CommandInfo, ModelInfo, PermissionMode, Question, ToolPart } from "../../shared/schema.ts"
 import type { Provider, ProviderEvent, TurnRequest } from "./types.ts"
-import { isRecord, killTree, num, str, truncate, withFiles, type JsonRecord } from "./util.ts"
+import { isRecord, str, truncate, withFiles, type JsonRecord } from "./util.ts"
 
 export const codexModes: Record<PermissionMode, Pick<ThreadOptions, "approvalPolicy" | "sandboxMode">> = {
   plan: { approvalPolicy: "never", sandboxMode: "read-only" },
@@ -132,102 +130,9 @@ export const answerServerRequest = async (
   return undefined
 }
 
-interface Handlers {
-  readonly notification: (method: string, params: JsonRecord) => void
-  /** Returns undefined for requests we do not support. */
-  readonly serverRequest: (method: string, params: JsonRecord) => Promise<unknown>
-  readonly failed: (error: Error) => void
-}
-
-/** A `codex app-server` process speaking JSON lines over stdio. */
-const connect = (cwd: string, handlers: Handlers) => {
-  const child = spawn("codex", ["app-server"], { cwd, detached: true, stdio: ["pipe", "pipe", "pipe"] })
-
-  let stderr = ""
-  child.stderr.on("data", (chunk) => {
-    stderr = (stderr + chunk).slice(-2000)
-  })
-  child.stdin.on("error", () => {})
-
-  const send = (message: unknown) => {
-    if (child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`)
-  }
-  let nextId = 0
-  const pending = new Map<number, { resolve: (value: JsonRecord) => void; reject: (error: Error) => void }>()
-  const call = (method: string, params: unknown) =>
-    new Promise<JsonRecord>((resolve, reject) => {
-      const id = ++nextId
-      pending.set(id, { resolve, reject })
-      send({ id, method, params })
-    })
-
-  createInterface({ input: child.stdout }).on("line", (line) => {
-    let message: unknown
-    try {
-      message = JSON.parse(line)
-    } catch {
-      return
-    }
-    if (!isRecord(message)) return
-    const params = isRecord(message.params) ? message.params : {}
-    if (typeof message.method === "string") {
-      if (message.id === undefined) return handlers.notification(message.method, params)
-      const id = message.id
-      void handlers.serverRequest(message.method, params).then(
-        (result) =>
-          send(result === undefined ? { id, error: { code: -32601, message: "Unsupported" } } : { id, result }),
-        () => send({ id, error: { code: -32603, message: "Failed" } })
-      )
-      return
-    }
-    const waiting = pending.get(num(message.id))
-    if (!waiting) return
-    pending.delete(num(message.id))
-    if (isRecord(message.error)) waiting.reject(new Error(str(message.error.message)))
-    else waiting.resolve(isRecord(message.result) ? message.result : {})
-  })
-
-  const fail = (reason: string) => {
-    const error = new Error([reason, stderr.trim()].filter(Boolean).join("\n"))
-    for (const waiting of pending.values()) waiting.reject(error)
-    pending.clear()
-    handlers.failed(error)
-  }
-  child.on("error", (error) => fail(error.message))
-  child.on("exit", (code) => fail(`codex app-server skončil (kód ${code})`))
-
-  let stopped: Promise<void> | undefined
-  return {
-    call,
-    stop: () => (stopped ??= killTree(child)),
-    initialize: async () => {
-      await call("initialize", {
-        clientInfo: { name: "ai-hub", title: "ai-hub", version: "0.1.0" },
-        capabilities: null
-      })
-      send({ method: "initialized" })
-    }
-  }
-}
-
-type Connection = ReturnType<typeof connect>
-
-const listSkills = async (connection: Connection, cwd: string): Promise<ReadonlyArray<JsonRecord>> => {
-  const result = await connection.call("skills/list", { cwds: [cwd] })
-  const entry = Array.isArray(result.data) ? result.data.find(isRecord) : undefined
-  const skills = entry && Array.isArray(entry.skills) ? entry.skills : []
-  return skills.filter(isRecord).filter((skill) => skill.enabled !== false)
-}
-
 export const listCodexCommands = async (cwd: string): Promise<ReadonlyArray<CommandInfo>> => {
-  const connection = connect(cwd, { notification: () => {}, serverRequest: async () => undefined, failed: () => {} })
-  try {
-    await connection.initialize()
-    const skills = await listSkills(connection, cwd)
-    return skills.map((s) => ({ name: str(s.name), description: str(s.shortDescription) || str(s.description), argumentHint: "" }))
-  } finally {
-    await connection.stop()
-  }
+  const skills = await new CodexHarness().commands.listSkills.run({ cwd })
+  return skills.map((skill) => ({ name: str(skill.name), description: str(skill.shortDescription) || str(skill.description), argumentHint: "" }))
 }
 
 /** Convert SDK items to the existing UI protocol. SDK text updates are cumulative. */
@@ -265,23 +170,10 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
     if (instructions) config.developer_instructions = instructions
     if (input.resources) {
       // Workspace resources replace inherited MCPs rather than adding to them.
-      const discovery = connect(input.cwd, { notification: () => {}, serverRequest: async () => undefined, failed: () => {} })
-      const stopDiscovery = () => { void discovery.stop() }
-      const timeout = setTimeout(stopDiscovery, 15_000)
-      context.signal.addEventListener("abort", stopDiscovery, { once: true })
-      try {
-        if (context.signal.aborted) return { status: "interrupted" }
-        await discovery.initialize()
-        const effective = await discovery.call("config/read", { cwd: input.cwd, includeLayers: false })
-        const inherited = isRecord(effective.config) && isRecord(effective.config.mcp_servers) ? effective.config.mcp_servers : {}
-        config.mcp_servers = {
-          ...Object.fromEntries(Object.keys(inherited).map((name) => [name, { enabled: false }])),
-          ...Object.fromEntries(input.resources.mcps.map((mcp) => [mcp.name, { url: mcp.url, enabled: true }]))
-        }
-      } finally {
-        clearTimeout(timeout)
-        context.signal.removeEventListener("abort", stopDiscovery)
-        await discovery.stop()
+      const inherited = await new CodexHarness().commands.listMcpServers.run({ cwd: input.cwd, signal: context.signal })
+      config.mcp_servers = {
+        ...Object.fromEntries(Object.keys(inherited).map((name) => [name, { enabled: false }])),
+        ...Object.fromEntries(input.resources.mcps.map((mcp) => [mcp.name, { url: mcp.url, enabled: true }]))
       }
     }
     if (context.signal.aborted) return { status: "interrupted" }
@@ -294,10 +186,12 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
       ...(input.effort ? { modelReasoningEffort: input.effort as ThreadOptions["modelReasoningEffort"] } : {})
     }
     const text = new Map<string, string>()
-    const harness = new CodexHarness({
-      codex: { config }, thread: options, resume: input.resume,
-      images: input.files.filter((file) => file.mime.startsWith("image/")).map((file) => file.path),
-      onEvent: (event) => {
+    const harness = new CodexHarness()
+    const state = harness.state
+    harness.commands.configure.run({ state, options: { config } })
+    if (input.resume) harness.commands.resumeSession.run({ state, id: input.resume, options })
+    else harness.commands.startSession.run({ state, options })
+    const unsubscribe = harness.commands.subscribeEvents.run({ state, listener: (event) => {
         if (event.type === "thread.started") context.emit({ type: "session", id: event.thread_id })
         else if (event.type === "turn.completed") {
           context.emit({ type: "usage", usage: { input: event.usage.input_tokens, cached: event.usage.cached_input_tokens, output: event.usage.output_tokens } })
@@ -324,10 +218,12 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
     try {
       if (context.signal.aborted) return { status: "interrupted" }
       harness.run()
-      harness.commands.prompt.run({ message: withFiles(input.prompt, input.files), ...harness.promptContext })
-      await harness.completion
+      harness.commands.prompt.run({ state, message: withFiles(input.prompt, input.files),
+        images: input.files.filter((file) => file.mime.startsWith("image/")).map((file) => file.path)
+      })
+      await harness.commands.wait.run(state)
       return context.signal.aborted ? { status: "interrupted" } : { status: "completed" }
-    } finally { context.signal.removeEventListener("abort", interrupt) }
+    } finally { context.signal.removeEventListener("abort", interrupt); unsubscribe() }
   } catch (error) {
     return context.signal.aborted ? { status: "interrupted" } : {
       status: "failed", message: error instanceof Error ? error.message : String(error)
@@ -335,39 +231,8 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
   }
 }
 
-const parseModel = (model: JsonRecord): ModelInfo => ({
-  id: str(model.model),
-  label: str(model.displayName) || str(model.model),
-  description: str(model.description),
-  efforts: (Array.isArray(model.supportedReasoningEfforts) ? model.supportedReasoningEfforts : [])
-    .filter(isRecord)
-    .map((e) => str(e.reasoningEffort))
-})
-
-export const readCodexModels = async (): Promise<ReadonlyArray<ModelInfo>> => {
-  // "default" leaves model and effort to the user's config.toml.
-  const configured: ModelInfo = { id: "default", label: "Podle nastavení CLI", efforts: [] }
-  const connection = connect(homedir(), {
-    notification: () => {},
-    serverRequest: async () => undefined,
-    failed: () => {}
-  })
-  const timeout = setTimeout(() => void connection.stop(), 15_000)
-  try {
-    await connection.initialize()
-    const result = await connection.call("model/list", {})
-    const models = (Array.isArray(result.data) ? result.data : [])
-      .filter(isRecord)
-      .filter((m) => m.hidden !== true)
-      .map(parseModel)
-    return [configured, ...models]
-  } catch {
-    return [configured]
-  } finally {
-    clearTimeout(timeout)
-    await connection.stop()
-  }
-}
+export const readCodexModels = (): Promise<ReadonlyArray<ModelInfo>> =>
+  new CodexHarness().commands.listModels.run({ cwd: homedir() })
 
 /** Chat owns its event protocol; the generic Harness only owns lifecycle and commands. */
 export const codexProvider = (available: boolean, models: ReadonlyArray<ModelInfo>): Provider => ({

@@ -117,10 +117,32 @@ Existující `CodexHarness` v `src/core/harness` spouští SDK i z Provideru pou
 
 TypeScript SDK neposkytuje callback pro interaktivní schvalování v UI ani samostatné operace `/compact` a `/review`. Sandbox a approval policy se předávají SDK. `codex app-server` slouží pouze ke zjišťování modelů, skills a zděděné MCP konfigurace, nikoli k exekuci tahů.
 
-Harness zachovává původní kontrakt: metadata `id`, `name`, `company`, inicializaci `run(): void`, `commands.prompt.run(payload)` a `commands.interrupt.run(payload)`. SDK konfigurace, session a streamování patří konkrétnímu `CodexHarness`; serverový Provider překládá SDK události do událostí chatu a čeká na dokončení konkrétního adaptéru.
+Harness zachovává původní kontrakt: metadata `id`, `name`, `company`, inicializaci `run(): void`, `commands.prompt.run(payload)` a `commands.interrupt.run(payload)`. SDK konfigurace, session a streamování patří konkrétnímu `CodexHarness`; serverový Provider překládá SDK události do událostí chatu a čeká přes command `wait`.
 
 ### Command payloads a lint
 
 `harness-command/no-constructor` v `npm run lint` zakazuje deklaraci constructoru v implementacích `HarnessCommand`, včetně odvozených rozhraní a tříd. Zakázaný je i prázdný constructor nebo constructor s volitelnými parametry. Pravidlo sleduje relativní importy, aliasy a re-exporty; ostatní třídy mohou konstruktory dál používat.
 
-Vstupy commandu patří do generického payloadu `run(payload)`. `PromptHarnessCommand<Payload>` a `InteruptHarnessCommand<Payload>` předávají tento typ do `HarnessCommand<Payload>`; `Harness` a `HarnessCommands` jej zachovávají pro volající. Výchozí payloady zůstávají `string` a `void`. Codex commandy se vytvářejí bez argumentů a SDK thread, stav přerušení a callback událostí dostávají v payloadu.
+Vstupy commandu patří do generického payloadu `run(payload)`. `PromptHarnessCommand<Payload>` a `InteruptHarnessCommand<Payload>` předávají tento typ do `HarnessCommand<Payload>`; `Harness` a `HarnessCommands` jej zachovávají pro volající. Výchozí payloady zůstávají `string` a `void`. Codex commandy se vytvářejí bez argumentů. Vstupy dostávají v payloadu; SDK klient a session zůstávají ve stavu konkrétního adaptéru.
+
+### Společné harness commandy
+
+`src/core/harness/commands.ts` definuje kontrakty nezávislé na SDK pro Codex, OpenCode, Claude Code a Pi. Každý adaptér používá své payloady a výsledky přes `HarnessCommand<Payload, Result>`. Commandy se vytvářejí bez constructoru a jejich implementace patří do `run(payload)`.
+
+Codex implementuje `configure`, `startSession`, `resumeSession`, `subscribeEvents`, `prompt`, `runTurn`, `interrupt`, `wait`, `sessionInfo`, `capabilities`, `listModels`, `listSkills`, `listMcpServers` a `readConfiguration`. Configure přijímá všechny podporované SDK volby, session commandy model, reasoning effort, sandbox, pracovní složku, síťové a vyhledávací nastavení i další přístupné adresáře. Prompt podporuje stream, obrázky, AbortSignal, JSON output schema a ostatní SDK turn options. RunTurn poskytuje jednorázový SDK výsledek včetně usage.
+
+```ts
+const harness = new CodexHarness()
+const state = harness.state
+harness.commands.configure.run({ state, options: { config: { developer_instructions: "Project rules" } } })
+harness.commands.startSession.run({ state, options: { workingDirectory: "/project" } })
+const unsubscribe = harness.commands.subscribeEvents.run({ state, listener: console.log })
+try {
+  harness.commands.prompt.run({ state, message: "Explain this project" })
+  await harness.commands.wait.run(state)
+} finally { unsubscribe() }
+```
+
+Stejné společné kontrakty existují pro `compact`, `review`, `steer`, `approve`, `forkSession` a `sessionHistory`. Codex je v `capabilities` označuje jako nepodporované TypeScript SDK. Další adaptéry je mohou implementovat podle svého transportu. Modely, skills a MCP konfiguraci Codex zjišťuje stávajícím read-only app-server transportem; všechny tahy dál provádí oficiální SDK. MCP seznam popisuje konfiguraci, nikoli stav připojení serverů.
+
+`CodexHarness` nemá konfigurační constructor, `CodexHarnessOptions` ani `promptContext`. Inicializace, konfigurace, práce se sessions a eventy procházejí výše uvedenými commandy.

@@ -1,44 +1,40 @@
-import { Codex, type CodexOptions, type Thread, type ThreadEvent, type ThreadOptions } from "@openai/codex-sdk"
+import { CodexListModelsHarnessCommand } from "./commands/CodexListModelsHarnessCommand.ts"
+import { CodexListSkillsHarnessCommand } from "./commands/CodexListSkillsHarnessCommand.ts"
+import { CodexListMcpServersHarnessCommand } from "./commands/CodexListMcpServersHarnessCommand.ts"
+import { CodexReadConfigurationHarnessCommand } from "./commands/CodexReadConfigurationHarnessCommand.ts"
 import type { Harness, HarnessInfo } from "../../harness.ts"
-import { CodexPromptHarnessCommand, type CodexCommandState, type CodexPromptPayload } from "./commands/CodexPromptHarnessCommand.ts"
+import type { CodexState } from "./state.ts"
+import { CodexPromptHarnessCommand, type CodexPromptPayload } from "./commands/CodexPromptHarnessCommand.ts"
 import { CodexInteruptHarnessCommand } from "./commands/CodexInteruptHarnessCommand.ts"
+import { CodexConfigureHarnessCommand } from "./commands/CodexConfigureHarnessCommand.ts"
+import { CodexStartSessionHarnessCommand } from "./commands/CodexStartSessionHarnessCommand.ts"
+import { CodexResumeSessionHarnessCommand } from "./commands/CodexResumeSessionHarnessCommand.ts"
+import { CodexSubscribeEventsHarnessCommand } from "./commands/CodexSubscribeEventsHarnessCommand.ts"
+import { CodexRunTurnHarnessCommand } from "./commands/CodexRunTurnHarnessCommand.ts"
+import { CodexWaitHarnessCommand } from "./commands/CodexWaitHarnessCommand.ts"
+import { CodexSessionInfoHarnessCommand } from "./commands/CodexSessionInfoHarnessCommand.ts"
+import { CodexCapabilitiesHarnessCommand } from "./commands/CodexCapabilitiesHarnessCommand.ts"
 
-/** SDK-specific configuration belongs to this implementation, not to Harness. */
-export interface CodexHarnessOptions {
-  readonly codex?: CodexOptions
-  readonly thread?: ThreadOptions
-  readonly resume?: string
-  readonly images?: ReadonlyArray<string>
-  readonly onEvent?: (event: ThreadEvent) => void
-}
-
-export class CodexHarness implements Harness<CodexPromptPayload, CodexCommandState> {
+export class CodexHarness implements Harness<CodexPromptPayload, CodexState> {
   readonly info: HarnessInfo = { id: "codex163841", name: "Codex", company: "OpenAI" }
-  private thread: Thread | undefined
-  readonly state: CodexCommandState = {}
+  readonly state: CodexState = { completion: Promise.resolve(), listeners: new Set() }
   readonly commands = {
+    listModels: new CodexListModelsHarnessCommand(),
+    listSkills: new CodexListSkillsHarnessCommand(),
+    listMcpServers: new CodexListMcpServersHarnessCommand(),
+    readConfiguration: new CodexReadConfigurationHarnessCommand(),
+    configure: new CodexConfigureHarnessCommand(),
+    startSession: new CodexStartSessionHarnessCommand(),
+    resumeSession: new CodexResumeSessionHarnessCommand(),
+    subscribeEvents: new CodexSubscribeEventsHarnessCommand(),
     prompt: new CodexPromptHarnessCommand(),
-    interrupt: new CodexInteruptHarnessCommand()
+    runTurn: new CodexRunTurnHarnessCommand(),
+    interrupt: new CodexInteruptHarnessCommand(),
+    wait: new CodexWaitHarnessCommand(),
+    sessionInfo: new CodexSessionInfoHarnessCommand(),
+    capabilities: new CodexCapabilitiesHarnessCommand()
   }
-
-  constructor(private readonly options: CodexHarnessOptions = {}) {}
-
-  get promptContext(): Omit<CodexPromptPayload, "message"> {
-    this.run()
-    return { thread: this.thread!, state: this.state, images: this.options.images, onEvent: this.options.onEvent }
-  }
-
-  /** The server adapter awaits cleanup without changing the command's void contract. */
-  get completion(): Promise<void> {
-    return this.commands.prompt.completion
-  }
-
   readonly run = (): void => {
-    if (this.thread) return
-    const codex = new Codex(this.options.codex)
-    this.thread = this.options.resume
-      ? codex.resumeThread(this.options.resume, this.options.thread)
-      : codex.startThread(this.options.thread)
+    if (!this.state.client) this.commands.configure.run({ state: this.state })
   }
-
 }

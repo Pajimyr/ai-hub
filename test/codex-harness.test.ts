@@ -4,18 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { runCodex, codexProvider } from "../src/server/providers/codex.ts"
 import type { Harness } from "../src/core/harness/harness.ts"
 import { CodexHarness } from "../src/core/harness/providers/codex/index.ts"
-import type { CodexPromptPayload, CodexCommandState } from "../src/core/harness/providers/codex/commands/CodexPromptHarnessCommand.ts"
+import type { CodexPromptPayload } from "../src/core/harness/providers/codex/commands/CodexPromptHarnessCommand.ts"
+import type { CodexState } from "../src/core/harness/providers/codex/state.ts"
 import type { ProviderEvent, TurnRequest } from "../src/server/providers/types.ts"
 import type { ThreadEvent } from "@openai/codex-sdk"
 
-const sdk = vi.hoisted(() => ({ constructor: vi.fn(), start: vi.fn(), resume: vi.fn(), stream: vi.fn(), spawn: vi.fn(), stop: vi.fn() }))
+const sdk = vi.hoisted(() => ({ constructor: vi.fn(), start: vi.fn(), resume: vi.fn(), stream: vi.fn(), nativeRun: vi.fn(), spawn: vi.fn(), stop: vi.fn() }))
 vi.mock("@openai/codex-sdk", () => ({ Codex: class {
   constructor(options: unknown) { sdk.constructor(options) }
   startThread = sdk.start
   resumeThread = sdk.resume
 } }))
 vi.mock("node:child_process", async (original) => ({ ...await original<object>(), spawn: sdk.spawn }))
-vi.mock("../src/server/providers/util.ts", async (original) => ({ ...await original<object>(), killTree: sdk.stop }))
+vi.mock("../src/core/harness/providers/runtime.ts", async (original) => ({ ...await original<object>(), killTree: sdk.stop }))
 type RunInput = Omit<Parameters<typeof runCodex>[0], "signal" | "emit" | "ask">
 type Context = Pick<TurnRequest, "signal" | "emit" | "ask">
 const run = (input: RunInput, ctx: Context) => runCodex({ ...input, ...ctx })
@@ -29,11 +30,17 @@ function context(controller = new AbortController()) {
 function stream(events: ThreadEvent[]) {
   sdk.stream.mockResolvedValue({ events: (async function*() { yield* events })() })
 }
+function started() {
+  const harness = new CodexHarness()
+  harness.run()
+  harness.commands.startSession.run({ state: harness.state })
+  return harness
+}
 beforeEach(() => {
   vi.clearAllMocks()
   sdk.stop.mockResolvedValue(undefined)
-  sdk.start.mockReturnValue({ runStreamed: sdk.stream })
-  sdk.resume.mockReturnValue({ runStreamed: sdk.stream })
+  sdk.start.mockReturnValue({ runStreamed: sdk.stream, run: sdk.nativeRun })
+  sdk.resume.mockReturnValue({ runStreamed: sdk.stream, run: sdk.nativeRun })
   stream([completed])
 })
 describe("Codex SDK harness", () => {
@@ -111,29 +118,29 @@ describe("Codex SDK harness", () => {
   })
 
   it("uses the Harness lifecycle, generic prompt payload and metadata", async () => {
-    const concrete = new CodexHarness()
-    const harness: Harness<CodexPromptPayload, CodexCommandState> = concrete
+    const concrete = started()
+    const harness: Harness<CodexPromptPayload, CodexState> = concrete
     expect(harness.info).toEqual({ id: "codex163841", name: "Codex", company: "OpenAI" })
     expect(harness.run()).toBeUndefined()
-    expect(harness.commands.prompt.run({ message: "hello", ...concrete.promptContext })).toBeUndefined()
-    await concrete.completion
+    expect(harness.commands.prompt.run({ message: "hello", state: concrete.state })).toBeUndefined()
+    await concrete.commands.wait.run(concrete.state)
     expect(sdk.stream).toHaveBeenCalledWith([{ type: "text", text: "hello" }], { signal: expect.any(AbortSignal) })
     expect(sdk.constructor).toHaveBeenCalledOnce()
   })
 
   it("reuses one SDK thread across successive prompt commands", async () => {
-    const harness = new CodexHarness()
-    harness.commands.prompt.run({ message: "first", ...harness.promptContext })
-    await harness.completion
+    const harness = started()
+    harness.commands.prompt.run({ message: "first", state: harness.state })
+    await harness.commands.wait.run(harness.state)
     stream([completed])
-    harness.commands.prompt.run({ message: "second", ...harness.promptContext })
-    await harness.completion
+    harness.commands.prompt.run({ message: "second", state: harness.state })
+    await harness.commands.wait.run(harness.state)
     expect(sdk.start).toHaveBeenCalledOnce()
     expect(sdk.stream).toHaveBeenCalledTimes(2)
   })
 
   it("interrupts and cleans up through the original void command", async () => {
-    const harness = new CodexHarness()
+    const harness = started()
     const cleaned = vi.fn()
     sdk.stream.mockImplementation(async (_input, options) => ({ events: (async function*() {
       try {
@@ -141,24 +148,139 @@ describe("Codex SDK harness", () => {
         yield { type: "turn.started" }
       } finally { cleaned() }
     })() }))
-    harness.commands.prompt.run({ message: "hello", ...harness.promptContext })
+    harness.commands.prompt.run({ message: "hello", state: harness.state })
     expect(harness.commands.interrupt.run(harness.state)).toBeUndefined()
-    await harness.completion
+    await harness.commands.wait.run(harness.state)
     expect(cleaned).toHaveBeenCalledOnce()
   })
 
   it("keeps independent runs isolated when one command is interrupted", async () => {
-    const first = new CodexHarness()
-    const second = new CodexHarness()
+    const first = started()
+    const second = started()
     const signals: AbortSignal[] = []
     sdk.stream.mockImplementation(async (_input, options) => {
       signals.push(options.signal)
       return { events: (async function*() { yield completed })() }
     })
-    first.commands.prompt.run({ message: "first", ...first.promptContext })
-    second.commands.prompt.run({ message: "second", ...second.promptContext })
+    first.commands.prompt.run({ message: "first", state: first.state })
+    second.commands.prompt.run({ message: "second", state: second.state })
     first.commands.interrupt.run(first.state)
-    await Promise.all([first.completion, second.completion])
+    await Promise.all([first.commands.wait.run(first.state), second.commands.wait.run(second.state)])
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
   })
+  it("configures SDK options and manages sessions through separate commands", () => {
+    const harness = new CodexHarness()
+    const state = harness.state
+    expect(harness.commands.sessionInfo.run(state)).toEqual({ id: null, running: false, configured: false })
+    expect(() => harness.commands.startSession.run({ state })).toThrow("configure")
+    harness.commands.configure.run({ state, options: { env: { CODEX_HOME: "/tmp/configured" } } })
+    expect(sdk.constructor).toHaveBeenLastCalledWith({ env: { CODEX_HOME: "/tmp/configured" } })
+    harness.commands.startSession.run({ state, options: { workingDirectory: "/tmp", model: "selected" } })
+    expect(sdk.start).toHaveBeenLastCalledWith({ workingDirectory: "/tmp", model: "selected" })
+    harness.commands.resumeSession.run({ state, id: "existing", options: { sandboxMode: "read-only" } })
+    expect(sdk.resume).toHaveBeenLastCalledWith("existing", { sandboxMode: "read-only" })
+    expect(harness.commands.sessionInfo.run(state)).toEqual({ id: "existing", running: false, configured: true })
+  })
+
+  it("subscribes and unsubscribes events without carrying callbacks through the prompt", async () => {
+    const harness = started()
+    const state = harness.state
+    const listener = vi.fn()
+    const unsubscribe = harness.commands.subscribeEvents.run({ state, listener })
+    stream([{ type: "thread.started", thread_id: "new-id" }, completed])
+    harness.commands.prompt.run({ state, message: "first" })
+    expect(harness.commands.sessionInfo.run(state).running).toBe(true)
+    await harness.commands.wait.run(state)
+    expect(listener).toHaveBeenCalledTimes(2)
+    expect(harness.commands.sessionInfo.run(state).id).toBe("new-id")
+    unsubscribe()
+    stream([completed])
+    harness.commands.prompt.run({ state, message: "second" })
+    await harness.commands.wait.run(state)
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it("passes structured output and SDK turn options through both execution commands", async () => {
+    const harness = started()
+    const state = harness.state
+    const outputSchema = { type: "object", properties: { ready: { type: "boolean" } } }
+    const options = { outputSchema, cyberAccessProgram: "standard" as const }
+    harness.commands.prompt.run({ state, message: "json", options })
+    await harness.commands.wait.run(state)
+    expect(sdk.stream).toHaveBeenLastCalledWith([{ type: "text", text: "json" }], expect.objectContaining(options))
+    const result = { items: [], finalResponse: '{"ready":true}', usage: completed.usage }
+    sdk.nativeRun.mockResolvedValue(result)
+    expect(await harness.commands.runTurn.run({ state, input: "json", options })).toEqual(result)
+    await harness.commands.wait.run(state)
+    expect(sdk.nativeRun).toHaveBeenCalledWith("json", expect.objectContaining(options))
+  })
+
+  it("guards the active session against concurrent prompts and reconfiguration", async () => {
+    const harness = started()
+    const state = harness.state
+    harness.commands.prompt.run({ state, message: "first" })
+    expect(() => harness.commands.prompt.run({ state, message: "second" })).toThrow("zpracovává")
+    expect(() => harness.commands.runTurn.run({ state, input: "second" })).toThrow("zpracovává")
+    expect(() => harness.commands.configure.run({ state })).toThrow("během tahu")
+    expect(() => harness.commands.startSession.run({ state })).toThrow("během tahu")
+    expect(() => harness.commands.resumeSession.run({ state, id: "other" })).toThrow("během tahu")
+    await harness.commands.wait.run(state)
+  })
+
+  it("propagates nonstreaming SDK failures through runTurn and wait with cleanup", async () => {
+    const harness = started()
+    const state = harness.state
+    sdk.nativeRun.mockRejectedValue(new Error("SDK error"))
+    await expect(harness.commands.runTurn.run({ state, input: "test" })).rejects.toThrow("SDK error")
+    await expect(harness.commands.wait.run(state)).rejects.toThrow("SDK error")
+    expect(harness.commands.sessionInfo.run(state).running).toBe(false)
+  })
+
+  it("discovers models, enabled skills and MCP configuration through commands", async () => {
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() })
+    child.stdin.on("data", (chunk) => {
+      const message = JSON.parse(String(chunk))
+      if (message.id === undefined) return
+      const result = message.method === "model/list" ? { data: [
+        { model: "chosen", displayName: "Chosen", supportedReasoningEfforts: [{ reasoningEffort: "high" }] },
+        { model: "hidden", hidden: true }
+      ] } : message.method === "skills/list" ? { data: [{ skills: [{ name: "review" }, { name: "disabled", enabled: false }] }] }
+        : message.method === "config/read" ? { config: { mcp_servers: { configured: { url: "https://example.com/mcp" } } } } : {}
+      child.stdout.write(JSON.stringify({ id: message.id, result }) + "\n")
+    })
+    sdk.spawn.mockReturnValue(child)
+    const commands = new CodexHarness().commands
+    expect(await commands.listModels.run({ cwd: "/tmp" })).toEqual([
+      { id: "default", label: "Podle nastavení CLI", efforts: [] },
+      { id: "chosen", label: "Chosen", description: "", efforts: ["high"] }
+    ])
+    expect(await commands.listSkills.run({ cwd: "/tmp" })).toEqual([{ name: "review" }])
+    expect(await commands.listMcpServers.run({ cwd: "/tmp" })).toEqual({ configured: { url: "https://example.com/mcp" } })
+    expect(sdk.stop).toHaveBeenCalledTimes(3)
+    expect(sdk.stream).not.toHaveBeenCalled()
+  })
+
+  it("advertises supported commands and explicit SDK limitations", () => {
+    const harness = new CodexHarness()
+    const features = harness.commands.capabilities.run()
+    for (const name of Object.keys(harness.commands)) {
+      if (name !== "capabilities") expect(features[name]).toBe(true)
+    }
+    expect(features).toMatchObject({ images: true, mcp: true, skills: true, structuredOutput: true, approve: false, compact: false, review: false })
+    expect(() => harness.commands.prompt.run({ state: harness.state, message: "no session" })).toThrow("startSession")
+  })
+
+  it("interrupts the nonstreaming SDK call and waits for its cleanup", async () => {
+    const harness = started()
+    const state = harness.state
+    sdk.nativeRun.mockImplementation((_input, options) => new Promise((_resolve, reject) => {
+      options.signal.addEventListener("abort", () => reject(new Error("SDK interrupted")), { once: true })
+    }))
+    const result = harness.commands.runTurn.run({ state, input: "long operation" })
+    harness.commands.interrupt.run(state)
+    await expect(result).rejects.toThrow("SDK interrupted")
+    await expect(harness.commands.wait.run(state)).rejects.toThrow("SDK interrupted")
+    expect(state.active).toBeUndefined()
+  })
+
 })
