@@ -1,3 +1,4 @@
+import { skillInstructions } from "../workspaces/resources.ts"
 import { spawn } from "node:child_process"
 import { homedir } from "node:os"
 import { createInterface } from "node:readline"
@@ -359,12 +360,20 @@ const run = (request: TurnRequest): Promise<void> => {
 
   const main = async () => {
     await connection.initialize()
+    const instructions = request.instructions + skillInstructions(request.resources, request.skillsRoot)
+    const effective = request.resources ? await connection.call("config/read", { cwd: request.cwd, includeLayers: false }) : undefined
+    const inherited = isRecord(effective?.config) && isRecord(effective.config.mcp_servers) ? effective.config.mcp_servers : {}
+    const mcps = request.resources ? {
+      ...Object.fromEntries(Object.keys(inherited).map((name) => [name, { enabled: false }])),
+      ...Object.fromEntries(request.resources.mcps.map((m) => [m.name, { url: m.url, enabled: true }]))
+    } : undefined
     const options = {
+      ...(request.resources ? { config: { mcp_servers: mcps } } : {}),
       cwd: request.cwd,
       ...codexModes[request.mode],
       approvalsReviewer: "user",
       ...(request.model === "default" ? {} : { model: request.model }),
-      ...(request.instructions ? { developerInstructions: request.instructions } : {})
+      ...(instructions ? { developerInstructions: instructions } : {})
     }
     const opened = request.resume
       ? await connection.call("thread/resume", { threadId: request.resume, ...options })

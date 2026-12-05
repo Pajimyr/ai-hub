@@ -12,6 +12,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk"
 import type { ModelInfo, PermissionMode, Question, Usage } from "../../shared/schema.ts"
 import type { Provider, ProviderEvent, TurnRequest } from "./types.ts"
+import { skillInstructions } from "../workspaces/resources.ts"
 import { isRecord, killTree, num, str, truncate, withFiles } from "./util.ts"
 
 const sdkModes: Record<PermissionMode, SdkMode> = {
@@ -327,12 +328,14 @@ const run = async (request: TurnRequest): Promise<void> => {
   request.signal.addEventListener("abort", onAbort, { once: true })
 
   const map = claudeMapper()
+  const instructions = request.instructions + skillInstructions(request.resources, request.skillsRoot)
   const ended = Promise.withResolvers<void>()
   let stderr = ""
   try {
     const stream = query({
       prompt: promptFor(request, ended.promise),
       options: {
+        ...(request.resources ? { mcpServers: Object.fromEntries(request.resources.mcps.map((m) => [m.name, { type: "http" as const, url: m.url }])), strictMcpConfig: true } : {}),
         // Attachments live outside the project; reading them needs no extra approval.
         ...(request.files[0] ? { additionalDirectories: [dirname(dirname(request.files[0].path))] } : {}),
         abortController: abort,
@@ -349,7 +352,7 @@ const run = async (request: TurnRequest): Promise<void> => {
         systemPrompt: {
           type: "preset",
           preset: "claude_code",
-          ...(request.instructions ? { append: request.instructions } : {})
+          ...(instructions ? { append: instructions } : {})
         },
         pathToClaudeCodeExecutable: executable,
         // Own process group, so an interrupt also takes down running commands.

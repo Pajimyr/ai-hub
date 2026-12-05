@@ -1,0 +1,293 @@
+import { randomBytes, randomUUID } from "node:crypto"
+import { join } from "node:path"
+import { NodeServices } from "@effect/platform-node"
+import { Context, Layer, ManagedRuntime } from "effect"
+import type { PermissionMode, ProviderId, Settings } from "../../shared/schema.ts"
+import {
+  canManage,
+  modeRank,
+  type Account,
+  type ResourceConfig,
+  type Role,
+  type Workspace,
+  type WorkspacesView
+} from "../../shared/workspaces.ts"
+import { Chat, ChatLive } from "../chat.ts"
+import { Providers } from "../providers/index.ts"
+import { StoreLive } from "../store.ts"
+import { Broker } from "./broker.ts"
+import { materializeSkills } from "./resources.ts"
+import { sameToken } from "../guard.ts"
+import { Disk } from "./disk.ts"
+
+interface Identity extends Account {
+  token: string
+}
+interface HubData {
+  accounts: Identity[]
+  workspaces: Workspace[]
+  actors: Record<string, { actorId: string; workerId?: string }>
+}
+export const emptyResources = (): ResourceConfig => ({ mcps: [], skills: [], sources: [], maxMode: "full" })
+export class HubError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+const requireName = (name: string) => {
+  const trimmed = name.trim()
+  if (!trimmed || trimmed.length > 100) throw new HubError(400, "Název musí mít 1 až 100 znaků")
+  return trimmed
+}
+
+const runtimeFor = (dataDir: string, providers: Providers["Service"]) =>
+  ManagedRuntime.make(
+    ChatLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(StoreLive(dataDir, providers.demo.remote), Layer.succeed(Providers, providers))
+      ),
+      Layer.provide(NodeServices.layer)
+    )
+  )
+export class WorkspaceHub {
+  readonly disk: Disk<HubData>
+  readonly broker: Broker
+  readonly runtimes = new Map<string, ReturnType<typeof runtimeFor>>()
+  readonly active = new Map<string, { actorId: string; workerId?: string }>()
+  constructor(
+    readonly dataDir: string,
+    token: string,
+    readonly providers: Providers["Service"]
+  ) {
+    this.disk = new Disk(join(dataDir, "workspaces.json"), () => ({
+      accounts: [{ id: "owner", name: "Vlastník", token }],
+      workspaces: [
+        {
+          id: "local",
+          name: "Lokální workspace",
+          kind: "local",
+          members: { owner: "owner" },
+          invitations: [],
+          resources: emptyResources(),
+          pipelines: []
+        }
+      ],
+      actors: {}
+    }))
+    this.broker = new Broker(dataDir)
+  }
+  account(token: string) {
+    return this.disk.value.accounts.find((a) => sameToken(a.token, token))
+  }
+  workspace(id: string) {
+    const w = this.disk.value.workspaces.find((candidate) => candidate.id === id)
+    if (!w) throw new HubError(404, "Workspace neexistuje")
+    return w
+  }
+  role(id: string, actorId: string): Role {
+    const role = this.workspace(id).members[actorId]
+    if (!role) throw new HubError(403, "Nemáte přístup k workspace")
+    return role
+  }
+  manage(id: string, actorId: string, ownerOnly = false) {
+    const role = this.role(id, actorId)
+    if (ownerOnly ? role !== "owner" : !canManage(role)) throw new HubError(403, "Nedostatečné oprávnění")
+    return this.workspace(id)
+  }
+  create(actorId: string, name: string, kind: Workspace["kind"]) {
+    const w: Workspace = {
+      id: randomUUID(),
+      name: requireName(name),
+      kind,
+      members: { [actorId]: "owner" },
+      invitations: [],
+      resources: emptyResources(),
+      pipelines: []
+    }
+    this.disk.value.workspaces.push(w)
+    this.disk.save()
+    return w
+  }
+  view(actorId: string): WorkspacesView {
+    const account = this.disk.value.accounts.find((a) => a.id === actorId)!
+    const workspaces = this.disk.value.workspaces.filter((w) => w.members[actorId])
+    const ids = new Set(workspaces.map((w) => w.id))
+    return {
+      account: { id: account.id, name: account.name },
+      accounts: this.disk.value.accounts.map(({ token: _token, ...a }) => a),
+      workspaces: workspaces.map((w) =>
+        canManage(w.members[actorId])
+          ? w
+          : { ...w, resources: { ...w.resources, sources: [] }, pipelines: [] }
+      ),
+      invitations: this.disk.value.workspaces
+        .filter((w) => w.invitations.includes(actorId))
+        .map(({ id, name }) => ({ id, name })),
+      workers: this.broker
+        .view()
+        .filter((w) => w.ownerId === actorId || w.workspaces.some((id) => ids.has(id)))
+        .map((w) =>
+          w.ownerId === actorId
+            ? w
+            : {
+                ...w,
+                workspaces: w.workspaces.filter((id) => ids.has(id)),
+                approved: w.approved.filter((id) => ids.has(id)),
+                roots: [],
+                workspaceRoots: Object.fromEntries(
+                  Object.entries(w.workspaceRoots ?? {}).filter(([id]) => ids.has(id))
+                )
+              }
+        ),
+      runs: this.broker.disk.value.jobs
+        .filter((j) => ids.has(j.workspaceId))
+        .map(({ request: _r, events: _e, resources: _c, approval: _a, ...j }) => j),
+      pipelines: []
+    }
+  }
+  invite(id: string, actorId: string, accountId: string) {
+    const w = this.manage(id, actorId)
+    if (w.kind === "local") throw new HubError(409, "Lokální workspace má jediného vlastníka")
+    if (!this.disk.value.accounts.some((a) => a.id === accountId)) throw new HubError(404, "Účet neexistuje")
+    if (!w.members[accountId] && !w.invitations.includes(accountId)) w.invitations.push(accountId)
+    this.disk.save()
+  }
+  accept(id: string, actorId: string) {
+    const w = this.workspace(id)
+    if (!w.invitations.includes(actorId)) throw new HubError(403, "Pozvánka neexistuje")
+    w.members[actorId] = "member"
+    w.invitations = w.invitations.filter((a) => a !== actorId)
+    this.disk.save()
+  }
+  async member(id: string, actorId: string, accountId: string, role: "admin" | "member" | "remove") {
+    const w = this.workspace(id)
+    if (accountId === actorId && role === "remove" && w.members[actorId] !== "owner") this.role(id, actorId)
+    else this.manage(id, actorId, role === "admin" || w.members[accountId] === "admin")
+    if (w.members[accountId] === "owner") throw new HubError(409, "Nejdřív předejte vlastnictví")
+    if (!w.members[accountId]) throw new HubError(404, "Člen neexistuje")
+    if (role === "remove") {
+      delete w.members[accountId]
+      for (const job of this.broker.disk.value.jobs)
+        if (job.workspaceId === id && job.actorId === accountId) this.broker.cancel(job.id)
+      const chat = await this.chat(id)
+      for (const [threadId, run] of this.active)
+        if (run.actorId === accountId && threadId.startsWith(`${id}:`)) {
+          await this.runtime(id)
+            .runPromise(chat.interrupt(threadId.slice(id.length + 1)))
+            .catch((error: unknown) => {
+              if (!(error && typeof error === "object" && "status" in error && error.status === 404))
+                throw error
+            })
+        }
+    } else w.members[accountId] = role
+    this.disk.save()
+  }
+  transfer(id: string, actorId: string, targetId: string) {
+    const w = this.workspace(id)
+    if (w.transferTo === actorId && targetId === actorId) {
+      for (const key of Object.keys(w.members)) if (w.members[key] === "owner") w.members[key] = "admin"
+      w.members[actorId] = "owner"
+      delete w.transferTo
+    } else {
+      this.manage(id, actorId, true)
+      if (!w.members[targetId] || targetId === actorId) throw new HubError(400, "Vyberte jiného člena")
+      w.transferTo = targetId
+    }
+    this.disk.save()
+  }
+  runtime(id: string) {
+    const workspace = this.workspace(id)
+    let runtime = this.runtimes.get(id)
+    if (!runtime) {
+      const resources = () => this.workspace(id).resources
+      const providers =
+        workspace.kind === "local"
+          ? (Object.fromEntries(
+              Object.entries(this.providers).map(([key, provider]) => [
+                key,
+                {
+                  ...provider,
+                  run: (request: Parameters<typeof provider.run>[0]) => {
+                    const captured = structuredClone(resources())
+                    return provider.run({
+                      ...request,
+                      resources: captured,
+                      skillsRoot: materializeSkills(
+                        captured,
+                        join(this.dataDir, "workspaces", id, "skill-snapshots")
+                      )
+                    })
+                  }
+                }
+              ])
+            ) as Providers["Service"])
+          : (Object.fromEntries(
+              Object.entries(this.providers).map(([key, provider]) => [
+                key,
+                this.broker.provider(id, key as ProviderId, provider.info, (threadId) => ({
+                  threadId,
+                  ...(this.disk.value.actors[`${id}:${threadId}`] ?? {
+                    actorId: Object.keys(workspace.members)[0]!
+                  }),
+                  resources: resources()
+                }))
+              ])
+            ) as Providers["Service"])
+      // Preserve the existing local data and attachments in place.
+      runtime = runtimeFor(id === "local" ? this.dataDir : join(this.dataDir, "workspaces", id), providers)
+      this.runtimes.set(id, runtime)
+    }
+    return runtime
+  }
+  chat(id: string) {
+    return this.runtime(id).runPromise(Chat)
+  }
+  assertMode(id: string, mode: PermissionMode) {
+    if (modeRank[mode] > modeRank[this.workspace(id).resources.maxMode])
+      throw new HubError(403, "Režim překračuje pravidla workspace")
+  }
+  async authorize(id: string, actorId: string, method: string, path: string, body?: unknown) {
+    const role = this.role(id, actorId)
+    if (method === "GET" || method === "HEAD") return
+    if (path === "/api/settings" || path.startsWith("/api/projects")) this.manage(id, actorId)
+    const threadId = /^\/api\/threads\/([^/]+)/.exec(path)?.[1]
+    if (threadId && (/\/interrupt$|\/approvals\//.test(path) || method === "DELETE")) {
+      const actor = this.active.get(`${id}:${threadId}`) ?? this.disk.value.actors[`${id}:${threadId}`]
+      if (actor && actor.actorId !== actorId && !canManage(role))
+        throw new HubError(403, "Cizí běh smí zastavit či schválit správce nebo vlastník")
+    }
+    if (body && typeof body === "object" && "mode" in body) this.assertMode(id, body.mode as PermissionMode)
+  }
+  noteActor(id: string, threadId: string, actorId: string, workerId?: string) {
+    this.role(id, actorId)
+    const entry = { actorId, ...(workerId ? { workerId } : {}) }
+    this.active.set(`${id}:${threadId}`, entry)
+    this.disk.value.actors[`${id}:${threadId}`] = entry
+    this.disk.save()
+  }
+  async close() {
+    await Promise.all([...this.runtimes.values()].map((r) => r.dispose()))
+  }
+}
+export class Hub extends Context.Service<Hub, WorkspaceHub>()("ai-hub/Hub") {}
+export const newAccount = (name: string): Identity => ({
+  id: randomUUID(),
+  name: requireName(name),
+  token: randomBytes(32).toString("hex")
+})
+export const validateResources = (resources: ResourceConfig) => {
+  for (const mcp of resources.mcps) {
+    if (!/^[\w-]+$/.test(mcp.name) || !/^https?:$/.test(new URL(mcp.url).protocol))
+      throw new HubError(400, "MCP vyžaduje jméno a HTTP URL")
+  }
+  for (const skill of resources.skills)
+    if (!/^[\w-]+$/.test(skill.name)) throw new HubError(400, "Neplatný název skillu")
+}
+export const capSettings = (settings: Settings, resources: ResourceConfig): Settings => ({
+  ...settings,
+  defaultMode:
+    modeRank[settings.defaultMode] > modeRank[resources.maxMode] ? resources.maxMode : settings.defaultMode
+})

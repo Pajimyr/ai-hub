@@ -1,3 +1,4 @@
+import { apiUrl, workspaceId } from "./workspace-api.ts"
 import type {
   Attachment,
   CommandInfo,
@@ -28,10 +29,10 @@ const base64 = (file: File) =>
   })
 
 const get = async <A>(url: string, params: Record<string, string>) =>
-  read<A>(await fetch(`${url}?${new URLSearchParams(params)}`))
+  read<A>(await fetch(apiUrl(`${url}?${new URLSearchParams(params)}`)))
 
 const request = async <A>(method: string, url: string, body: unknown = {}): Promise<A> => {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     method,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body)
@@ -51,7 +52,7 @@ export const api = {
   updateThread: (id: string, patch: UpdateThreadBody) => request("PATCH", `/api/threads/${id}`, patch),
   deleteThread: (id: string) => request("DELETE", `/api/threads/${id}`),
   send: (id: string, text: string, attachments: ReadonlyArray<string>, issues: ReadonlyArray<IssueRef>) =>
-    request("POST", `/api/threads/${id}/messages`, { text, attachments, issues }),
+    request("POST", `/api/threads/${id}/messages`, { text, attachments, issues, ...(localStorage.getItem(`ai-hub.worker.${workspaceId()}`) ? { workerId: localStorage.getItem(`ai-hub.worker.${workspaceId()}`) } : {}) }),
   upload: async (id: string, file: File) =>
     request<Attachment>("POST", `/api/threads/${id}/attachments`, { name: file.name, data: await base64(file) }),
   commands: (provider: ProviderId, cwd: string) =>

@@ -1,6 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { App } from "./App.tsx"
+import { Workspaces } from "./Workspaces.tsx"
+import "./workspaces.css"
 import "./styles.css"
 import "./attachments.css"
 import "./sidebar.css"
@@ -10,7 +11,7 @@ const root = document.getElementById("root")
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <Workspaces />
     </StrictMode>
   )
 }

@@ -27,10 +27,11 @@ interface Props {
   readonly children: ReactNode
   readonly className?: string
   readonly label?: string
+  readonly menuNavigation?: boolean
 }
 
 /** A menu floating at an anchor. Closes on Esc, on a click elsewhere and when focus leaves the window. */
-export function Popover({ anchor, up = false, onClose, children, className, label }: Props) {
+export function Popover({ anchor, up = false, onClose, children, className, label, menuNavigation = false }: Props) {
   const box = useRef<HTMLDivElement>(null)
   // A modal dialog sits in the top layer, above everything outside it, so a menu opened from inside one must live inside it.
   const [host] = useState(() => [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body)
@@ -46,6 +47,10 @@ export function Popover({ anchor, up = false, onClose, children, className, labe
       top: Math.max(8, Math.min(top, innerHeight - height - 8))
     })
   }, [anchor, up])
+
+  useEffect(() => {
+    if (menuNavigation) (box.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? box.current?.querySelector<HTMLButtonElement>("button"))?.focus()
+  }, [menuNavigation])
 
   useEffect(() => {
     const away = (event: MouseEvent) => {
@@ -75,6 +80,15 @@ export function Popover({ anchor, up = false, onClose, children, className, labe
       className={["pop", className].filter(Boolean).join(" ")}
       role="menu"
       aria-label={label}
+      onKeyDown={(event) => {
+        if (!menuNavigation || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return
+        event.preventDefault()
+        const buttons = [...(box.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])]
+        if (!buttons.length) return
+        const index = buttons.findIndex((button) => button === document.activeElement)
+        const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length
+        buttons[next]?.focus()
+      }}
       style={place ? { left: place.left, top: place.top } : { left: -9999, top: -9999 }}
     >
       {children}
