@@ -3,8 +3,9 @@ import { createInterface } from "node:readline"
 import { isRecord, str, num, killTree, type JsonRecord } from "../runtime.ts"
 
 /** A `codex app-server` process speaking JSON lines over stdio. */
-const connect = (cwd: string) => {
-  const child = spawn("codex", ["app-server"], { cwd, detached: true, stdio: ["pipe", "pipe", "pipe"] })
+export type CodexDiscoveryOptions = { binaryPath?: string; env?: NodeJS.ProcessEnv; configOverrides?: readonly string[] }
+const connect = (cwd: string, options?: CodexDiscoveryOptions) => {
+  const child = spawn(/* turbopackIgnore: true */ options?.binaryPath || "codex", [...(options?.configOverrides ?? []).flatMap(value => ["-c", value]), "app-server"], { cwd, ...(options?.env ? { env: options.env } : {}), detached: true, stdio: ["pipe", "pipe", "pipe"] })
 
   let stderr = ""
   child.stderr.on("data", (chunk) => {
@@ -73,9 +74,9 @@ const connect = (cwd: string) => {
 
 
 /** Read-only discovery for features absent from the SDK. No turns run on this transport. */
-export const queryCodex = async (cwd: string, method: "model/list" | "skills/list" | "config/read", params: unknown, signal?: AbortSignal): Promise<JsonRecord> => {
+export const queryCodex = async (cwd: string, method: "model/list" | "skills/list" | "config/read", params: unknown, signal?: AbortSignal, options?: CodexDiscoveryOptions): Promise<JsonRecord> => {
   signal?.throwIfAborted()
-  const connection = connect(cwd)
+  const connection = connect(cwd, options)
   const stop = () => { void connection.stop() }
   const timeout = setTimeout(stop, 15_000)
   signal?.addEventListener("abort", stop, { once: true })

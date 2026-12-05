@@ -117,13 +117,13 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     if (!settings) return undefined
     const usable = harnesses.find((p) => p.id === settings.defaultProvider && p.available)
     const provider = usable ?? harnesses.find((p) => p.available)
-    const model = usable ? settings.defaultModel : provider?.models[0]?.id
+    const model = usable?.models.some(m => m.id === settings.defaultModel) ? settings.defaultModel : provider?.models[0]?.id
     return provider && model ? { provider: provider.id, model } : undefined
   }
 
   const newThread = (projectId: string | undefined) => {
     const chosen = defaults()
-    if (!chosen) return
+    if (!chosen) { report(new Error("Nejdřív přiřaď workspace zapnutý worker v Nastavení → Workery.")); return }
     try {
       localStorage.setItem("ai-hub.lastProject", projectId ?? "")
     } catch {

@@ -1,4 +1,5 @@
 import type { HarnessRuntime } from "../harness/index.ts"
+import { publicProviderSettings } from "../../shared/provider-settings.ts"
 import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -57,7 +58,7 @@ export class Broker {
     return this.disk.value.workers.find((w) => sameToken(w.token, token))
   }
   view() {
-    return this.disk.value.workers.map(({ token: _token, ...w }) => w)
+    return this.disk.value.workers.map(({ token: _token, ...w }) => ({ ...w, providerSettings: publicProviderSettings(w.providerSettings) }))
   }
   revoke(workerId: string, workspaceId: string) {
     const worker = this.disk.value.workers.find((w) => w.id === workerId)
@@ -79,10 +80,11 @@ export class Broker {
       throw new Error("Kapacita musí být 1 až 64")
     Object.assign(worker, {
       capacity: input.capacity,
-      workspaces: input.workspaces,
+      workspaces: [...new Set([...input.workspaces, ...(worker.configuredWorkspaces ?? [])])],
       roots: input.roots,
       workspaceRoots: input.workspaceRoots,
-      providers: input.providers,
+      ...(input.providerHealth ? { providerHealth: input.providerHealth } : {}),
+      providers: worker.providerIds ? input.providers.filter(p => worker.providerIds!.includes(p.id)) : input.providers,
       os: input.os,
       lastSeen: Date.now()
     })
@@ -139,6 +141,8 @@ export class Broker {
     this.disk.save()
     return {
       jobs,
+      workspaces: worker.workspaces,
+      providerSettings: worker.providerSettings,
       cancel,
       decisions: this.disk.value.jobs
         .filter((j) => j.workerId === worker.id && j.approval?.decision)
@@ -197,14 +201,10 @@ export class Broker {
   ): HarnessRuntime["Service"] {
     const providerInfo = (info: HarnessRuntimeInfo) => {
       const providerId = info.id
-      const models = new Map(info.models.map((m) => [m.id, m]))
-      for (const worker of this.disk.value.workers)
-        if (worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId)) {
-          for (const model of worker.providers.find((p) => p.id === providerId)?.models ?? [])
-            models.set(model.id, model)
-        }
-      if (models.size === 0)
-        models.set("default", { id: "default", label: "Podle nastavení workeru", efforts: [] })
+      const offerings = this.disk.value.workers.filter(worker => worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId) && (!worker.local || worker.enabled))
+        .flatMap(worker => worker.providers.filter(p => p.id === providerId && p.available))
+      if (!offerings.length) return undefined
+      const models = new Map(offerings.flatMap(p => p.models).map(m => [m.id, m]))
       return { ...info, available: true, models: [...models.values()] }
     }
     const previous = (threadId: string) =>
@@ -216,12 +216,16 @@ export class Broker {
         const job = previous(threadId)
         if (job) this.cancel(job.id)
       },
-      get infos() { return infos.map(providerInfo) },
+      get infos() { return infos.flatMap(info => { const offered = providerInfo(info); return offered ? [offered] : [] }) },
       commands: async () => [],
       execute: async (providerId, request) => {
         const ctx = context(request.threadId ?? "")
+        const approved = this.disk.value.workers.filter(worker => worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId))
+        if (!approved.length) throw new Error("Workspace nemá přiřazený worker. Otevřete Nastavení → Workery.")
         const prior = previous(ctx.threadId)
+        if (request.resume && !prior && approved.length > 1 && !ctx.workerId) throw new Error("Nativní session nemá jednoznačný worker. Vyberte původní worker nebo začněte novou konverzaci.")
         const requestedWorker = ctx.workerId ?? (prior?.status !== "abandoned" ? prior?.workerId : undefined)
+        if (requestedWorker && !approved.some(worker => worker.id === requestedWorker)) throw new Error("Zvolený nebo původní worker není přiřazený k tomuto workspace. Vyberte přiřazený worker pro nový běh.")
         if (
           ctx.workerId &&
           prior?.workerId &&

@@ -46,6 +46,7 @@ type ChatEffect<A = void> = Effect.Effect<A, ChatError>
 export class Chat extends Context.Service<Chat, {
   readonly harnessView: (id: string, section: HarnessSection, sessionId?: string) => ChatEffect<HarnessView>
   readonly harnessAction: (id: string, action: HarnessAction) => ChatEffect<HarnessActionResult>
+  readonly refreshHarnesses: ChatEffect
   readonly events: Stream.Stream<ServerEvent>
   readonly createThread: (projectId: string | undefined, provider: HarnessId, model: string, automation?: boolean) => ChatEffect<Thread>
   readonly createProject: (path: string) => ChatEffect<Project>
@@ -109,8 +110,9 @@ export const ChatLive = Layer.effect(
     const store = yield* Store
     const harnessRuntime = yield* HarnessRuntime
     const harnessInfo = (id: HarnessId) => harnessRuntime.infos.find((info) => info.id === id)
-    const remote = harnessRuntime.remote === true
-    const validateDir = (input: string) => remote
+    const remote = () => harnessRuntime.remote === true
+    const native = () => harnessRuntime.native ?? !remote()
+    const validateDir = (input: string) => remote()
       ? isAbsolute(input) ? Effect.succeed(resolve(input)) : Effect.fail(new ChatError({ status: 400, message: "Worker vyžaduje absolutní cestu" }))
       : directory(input)
     const hub = yield* PubSub.unbounded<ServerEvent>()
@@ -194,7 +196,7 @@ export const ChatLive = Layer.effect(
 
     const requireModel = (provider: HarnessId, model: string): ChatEffect => {
       const info = harnessInfo(provider)
-      if (!info) return Effect.fail(new ChatError({ status: 400, message: `Neznámý harness ${provider}` }))
+      if (!info) return Effect.fail(new ChatError({ status: 400, message: `Provider ${provider} není povolený na žádném workeru tohoto workspace. Otevřete Nastavení → Workery.` }))
       return info.models.some((m) => m.id === model)
         ? Effect.void
         : Effect.fail(new ChatError({ status: 400, message: `Neznámý model ${model} pro ${info.name}` }))
@@ -203,10 +205,10 @@ export const ChatLive = Layer.effect(
     const supportsEffort = (provider: HarnessId, model: string, effort: string) =>
       harnessInfo(provider)?.models.some((m) => m.id === model && m.efforts.includes(effort)) ?? false
 
-    const threadsDir = remote ? join(process.env.AI_HUB_WORK_ROOT ?? join(homedir(), "ai-hub-workspaces"), basename(store.dataDir), "threads") : join(store.dataDir, "threads")
+    const threadsDir = () => remote() ? join(process.env.AI_HUB_WORK_ROOT ?? join(homedir(), "ai-hub-workspaces"), basename(store.dataDir), "threads") : join(store.dataDir, "threads")
 
     const projectInfos = (): ReadonlyArray<ProjectInfo> =>
-      store.projects().map((p) => ({ ...p, missing: !remote && !existsSync(p.path) }))
+      store.projects().map((p) => ({ ...p, missing: !remote() && !existsSync(p.path) }))
     /** What the clients were last told, so the timer only speaks up when a folder appears or vanishes. */
     let announced = ""
     let announcedHarnessRuntime = ""
@@ -336,7 +338,7 @@ export const ChatLive = Layer.effect(
           const current = store.thread(thread.id)
           if (!current) return Effect.void
           const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-          if (remote && interrupted && !stoppedByUser.has(thread.id)) return store.save
+          if ((remote() || harnessRuntime.queued) && interrupted && !stoppedByUser.has(thread.id)) return store.save
           stoppedByUser.delete(thread.id)
           if (Exit.isFailure(exit) && !interrupted) {
             const failure = Cause.squash(exit.cause)
@@ -398,13 +400,13 @@ export const ChatLive = Layer.effect(
         if (thread.projectId && !project) {
           return yield* new ChatError({ status: 409, message: "Projekt threadu už neexistuje" })
         }
-        if (project && !remote && !existsSync(project.path)) {
+        if (project && !remote() && !existsSync(project.path)) {
           return yield* new ChatError({ status: 409, message: `Adresář nenalezen: ${project.path}` })
         }
         // A thread without a project gets its own folder with the first message.
         if (!thread.projectId && isDraft(thread)) {
-          const own = join(threadsDir, workspaceName(thread.id, text || (attached[0]?.name ?? ""), new Date()))
-          if (!remote) ensureDir(own)
+          const own = join(threadsDir(), workspaceName(thread.id, text || (attached[0]?.name ?? ""), new Date()))
+          if (!remote()) ensureDir(own)
           thread = { ...thread, cwd: own }
         }
         yield* validateDir(thread.cwd)
@@ -457,7 +459,7 @@ export const ChatLive = Layer.effect(
       })
 
     // Reattach the persisted broker job by replyId, replaying its durable event log.
-    if (remote) for (const thread of store.threads()) {
+    if (remote() || harnessRuntime.queued) for (const thread of store.threads()) {
       const reply = thread.messages.at(-1)
       if (reply?.status === "streaming" && reply.role === "assistant") {
         const user = thread.messages.at(-2)
@@ -471,13 +473,17 @@ export const ChatLive = Layer.effect(
       }
     }
 
-    /** Wakes snoozes that ran out and tells clients when a project folder appears or vanishes. */
-    const tick = Effect.gen(function*() {
+    const refreshHarnesses = Effect.sync(() => {
       const infos = harnessRuntime.infos
       if (JSON.stringify(infos) !== announcedHarnessRuntime) {
         announcedHarnessRuntime = JSON.stringify(infos)
         emit({ type: "harnesses", harnesses: infos })
       }
+    })
+
+    /** Wakes snoozes that ran out and tells clients when a project folder appears or vanishes. */
+    const tick = Effect.gen(function*() {
+      yield* refreshHarnesses
       const now = Date.now()
       const due = store.threads().filter((t) => t.snoozedUntil !== undefined && t.snoozedUntil <= now)
       for (const thread of due) yield* putThread(wake(thread, now))
@@ -488,6 +494,7 @@ export const ChatLive = Layer.effect(
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(tick, Effect.sleep("15 seconds"))))
 
     return {
+      refreshHarnesses,
       // Subscribe before reading the snapshot so nothing falls between the two.
       events: Stream.unwrap(
         Effect.map(PubSub.subscribe(hub), (subscription) =>
@@ -522,14 +529,14 @@ export const ChatLive = Layer.effect(
                 ? { effort: settings.defaultEffort }
                 : {}),
               ...(project ? { projectId: project.id } : {}),
-              cwd: project?.path ?? threadsDir,
+              cwd: project?.path ?? threadsDir(),
               mode: draft?.mode ?? settings.defaultMode,
               createdAt: draft?.createdAt ?? now,
               updatedAt: now,
               returnedAt: now,
               messages: []
             }
-            if (!project && !remote) ensureDir(threadsDir)
+            if (!project && !remote()) ensureDir(threadsDir())
             yield* putThread(thread)
             yield* store.save
             return thread
@@ -574,8 +581,8 @@ export const ChatLive = Layer.effect(
                 return yield* new ChatError({ status: 409, message: "Projekt threadu se po první zprávě nemění" })
               }
               if (patch.projectId === "") {
-                if (!remote) ensureDir(threadsDir)
-                where = { cwd: threadsDir }
+                if (!remote()) ensureDir(threadsDir())
+                where = { cwd: threadsDir() }
               } else {
                 const project = yield* requireProject(patch.projectId)
                 where = { cwd: project.path, projectId: project.id }
@@ -611,20 +618,24 @@ export const ChatLive = Layer.effect(
       harnessView: (id, section, requestedSession) => Effect.gen(function*() {
         const thread = yield* requireThread(id)
         if (requestedSession && !/^[\w-]{1,200}$/.test(requestedSession)) return yield* new ChatError({ status: 400, message: "Neplatné ID session" })
-        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(thread.provider), ...(remote ? { listSessions: false, sessionHistory: false, forkSession: false, listModels: false, listSkills: false, listMcpServers: false, readConfiguration: false } : {}) }
+        const profile = harnessRuntime.providerSettings?.(thread.provider)
+        const customHome = thread.provider === "claude" && (!!profile?.homePath || !!profile?.environment.CLAUDE_CONFIG_DIR || !!profile?.environment.HOME)
+        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(thread.provider), ...(customHome ? { listSessions: false, sessionHistory: false, forkSession: false, readConfiguration: false } : {}), ...(!native() ? { listSessions: false, sessionHistory: false, forkSession: false, listModels: false, listSkills: false, listMcpServers: false, readConfiguration: false } : {}) }
         const available = harnessInfo(thread.provider)?.available ?? false
         const sessionId = thread.session?.provider === thread.provider && thread.session.cwd === thread.cwd ? thread.session.id : undefined
-        if (section === "summary") return { name: harnessInfo(thread.provider)!.name, capabilities, available, ...(sessionId ? { sessionId } : {}) }
+        if (section === "summary") return { name: harnessInfo(thread.provider)?.name ?? thread.provider, capabilities, available, ...(sessionId ? { sessionId } : {}) }
         const feature = { sessions: "listSessions", history: "sessionHistory", models: "listModels", skills: "listSkills", mcp: "listMcpServers", configuration: "readConfiguration" }[section]
         if (!capabilities[feature] || !available) return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
-        const detail = yield* Effect.tryPromise({ try: () => inspectHarness(thread.provider, thread.cwd, section, requestedSession || sessionId), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Načtení selhalo" }) })
-        return { name: harnessInfo(thread.provider)!.name, capabilities, available, ...(sessionId ? { sessionId } : {}), ...detail }
+        const detail = yield* Effect.tryPromise({ try: () => inspectHarness(thread.provider, thread.cwd, section, requestedSession || sessionId, harnessRuntime.providerSettings?.(thread.provider)), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Načtení selhalo" }) })
+        return { name: harnessInfo(thread.provider)?.name ?? thread.provider, capabilities, available, ...(sessionId ? { sessionId } : {}), ...detail }
       }),
 
       harnessAction: (id, action) => lock.withPermit(Effect.gen(function*() {
         const source = yield* requireThread(id)
         if (yield* FiberMap.has(running, id)) return yield* new ChatError({ status: 409, message: "Nejdřív zastav probíhající odpověď" })
-        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(source.provider), ...(remote ? { forkSession: false, sessionHistory: false } : {}) }
+        const profile = harnessRuntime.providerSettings?.(source.provider)
+        const customHome = source.provider === "claude" && (!!profile?.homePath || !!profile?.environment.CLAUDE_CONFIG_DIR || !!profile?.environment.HOME)
+        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(source.provider), ...(customHome ? { forkSession: false, sessionHistory: false } : {}), ...(!native() ? { forkSession: false, sessionHistory: false } : {}) }
         if (!harnessInfo(source.provider)?.available || !capabilities[action.action === "newSession" ? "startSession" : action.action]) {
           return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
         }
@@ -689,7 +700,7 @@ export const ChatLive = Layer.effect(
             }
             let path = project.path
             if (patch.path !== undefined) {
-              if (!remote && existsSync(project.path)) {
+              if (!remote() && existsSync(project.path)) {
                 return yield* new ChatError({ status: 409, message: "Adresář projektu se po založení nemění" })
               }
               path = yield* validateDir(patch.path)
@@ -737,7 +748,7 @@ export const ChatLive = Layer.effect(
 
       folders: (path, hidden) =>
         Effect.gen(function*() {
-          if (remote) return yield* new ChatError({ status: 409, message: "Zadejte absolutní cestu na workeru" })
+          if (remote()) return yield* new ChatError({ status: 409, message: "Zadejte absolutní cestu na workeru" })
           const folder = yield* validateDir(path || homedir())
           return yield* Effect.try({
             try: () => listFolders(folder, hidden),
@@ -745,7 +756,7 @@ export const ChatLive = Layer.effect(
           })
         }),
 
-      issues: (cwd) => remote ? Effect.succeed({ issues: [], reason: "GitHub issues vybírejte odkazem; pracovní repozitář je na workeru" }) : Effect.flatMap(directory(cwd), (folder) => Effect.promise(() => listIssues(folder))),
+      issues: (cwd) => remote() ? Effect.succeed({ issues: [], reason: "GitHub issues vybírejte odkazem; pracovní repozitář je na workeru" }) : Effect.flatMap(directory(cwd), (folder) => Effect.promise(() => listIssues(folder))),
 
       preview: (id, attachmentId) =>
         Effect.gen(function*() {
@@ -773,7 +784,7 @@ export const ChatLive = Layer.effect(
       commands: (provider, cwd) =>
         Effect.gen(function*() {
           const folder = yield* validateDir(cwd)
-          const key = `${provider}\n${folder}`
+          const key = `${provider}\n${folder}\n${JSON.stringify(harnessRuntime.providerSettings?.(provider) ?? {})}`
           let cached = commandCache.get(key)
           if (!cached || Date.now() - cached.at > 60_000) {
             cached = { at: Date.now(), list: harnessRuntime.commands(provider, folder) }
@@ -809,7 +820,8 @@ export const ChatLive = Layer.effect(
       updateSettings: (settings) =>
         lock.withPermit(
           Effect.gen(function*() {
-            yield* requireModel(settings.defaultProvider, settings.defaultModel)
+            if (settings.defaultProvider !== store.settings().defaultProvider || settings.defaultModel !== store.settings().defaultModel)
+              yield* requireModel(settings.defaultProvider, settings.defaultModel)
             store.putSettings(settings)
             yield* publish({ type: "settings", settings })
             yield* store.save

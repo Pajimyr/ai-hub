@@ -17,7 +17,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
     const timer = setInterval(() => {
       if (ticking) return
       ticking = true
-      void pipelines.tick().catch(console.error).finally(() => { ticking = false })
+      void Promise.all([hub.tickLocalWorkers(), pipelines.tick()]).catch(console.error).finally(() => { ticking = false })
     }, 1000)
     timer.unref()
     const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes).pipe(

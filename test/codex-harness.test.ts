@@ -1,3 +1,4 @@
+import { emptyProviderSettings } from "../src/shared/provider-settings.ts"
 import { EventEmitter } from "node:events"
 import { PassThrough } from "node:stream"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -44,6 +45,11 @@ beforeEach(() => {
   stream([completed])
 })
 describe("Codex SDK harness", () => {
+  it("uses the worker provider configuration in the actual SDK execution path", async () => {
+    const { ctx } = context()
+    await run({ ...input, providerSettings: { ...emptyProviderSettings(), binaryPath: "/custom/codex", homePath: "/custom/account", environment: { PROXY_TEST: "test" }, configOverrides: ["model_auto_compact_token_limit=150000"] } }, ctx)
+    expect(sdk.constructor).toHaveBeenCalledWith(expect.objectContaining({ codexPathOverride: "/custom/codex", env: expect.objectContaining({ CODEX_HOME: "/custom/account", PROXY_TEST: "test" }), configOverrides: ["model_auto_compact_token_limit=150000"] }))
+  })
   it("streams cumulative text once, sessions, tools and usage through the existing protocol", async () => {
     stream([
       { type: "thread.started", thread_id: "session" },

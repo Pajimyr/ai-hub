@@ -1,3 +1,4 @@
+import { codexProviderOptions, codexDiscoveryOptions } from "./settings.ts"
 import { type ThreadOptions, type CodexOptions, type ThreadItem, type ThreadEvent } from "@openai/codex-sdk"
 import { join } from "node:path"
 import { CodexHarness } from "../../core/harness/providers/codex/index.ts"
@@ -130,8 +131,8 @@ export const answerServerRequest = async (
   return undefined
 }
 
-export const listCodexCommands = async (cwd: string): Promise<ReadonlyArray<CommandInfo>> => {
-  const skills = await new CodexHarness().commands.listSkills.run({ cwd })
+export const listCodexCommands = async (cwd: string, settings?: import("../../shared/provider-settings.ts").ProviderSettings): Promise<ReadonlyArray<CommandInfo>> => {
+  const skills = await new CodexHarness().commands.listSkills.run({ cwd, connection: codexDiscoveryOptions(settings) })
   return skills.map((skill) => ({ name: str(skill.name), description: str(skill.shortDescription) || str(skill.description), argumentHint: "" }))
 }
 
@@ -170,7 +171,7 @@ export const runCodex = async (input: CodexRunRequest, harness = new CodexHarnes
     if (instructions) config.developer_instructions = instructions
     if (input.resources) {
       // Workspace resources replace inherited MCPs rather than adding to them.
-      const inherited = await new CodexHarness().commands.listMcpServers.run({ cwd: input.cwd, signal: context.signal })
+      const inherited = await new CodexHarness().commands.listMcpServers.run({ cwd: input.cwd, signal: context.signal, connection: codexDiscoveryOptions(input.providerSettings) })
       config.mcp_servers = {
         ...Object.fromEntries(Object.keys(inherited).map((name) => [name, { enabled: false }])),
         ...Object.fromEntries(input.resources.mcps.map((mcp) => [mcp.name, { url: mcp.url, enabled: true }]))
@@ -179,7 +180,7 @@ export const runCodex = async (input: CodexRunRequest, harness = new CodexHarnes
     if (context.signal.aborted) return { status: "interrupted" }
     const efforts: ReadonlyArray<string> = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     if (input.effort && !efforts.includes(input.effort)) return { status: "failed", message: `Codex: nepodporované úsilí ${input.effort}` }
-    // Do not set apiKey, env or CODEX_HOME: preserve native subscription auth and config.
+    // Empty worker settings inherit native subscription authentication.
     const options: ThreadOptions = {
       workingDirectory: input.cwd, skipGitRepoCheck: true, ...codexModes[input.mode],
       ...(input.model === "default" ? {} : { model: input.model }),
@@ -187,7 +188,7 @@ export const runCodex = async (input: CodexRunRequest, harness = new CodexHarnes
     }
     const text = new Map<string, string>()
     const state = harness.state
-    harness.commands.configure.run({ state, options: { config } })
+    harness.commands.configure.run({ state, options: { ...codexProviderOptions(input.providerSettings), config } })
     if (input.resume) harness.commands.resumeSession.run({ state, id: input.resume, options })
     else harness.commands.startSession.run({ state, options })
     const consume = (event: ThreadEvent) => {

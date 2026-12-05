@@ -11,12 +11,15 @@ import { runClaude, listClaudeCommands, readClaudeModels } from "./claude.ts"
 
 /** Application boundary: SDK events become chat events without another provider abstraction. */
 export class HarnessRuntime extends Context.Service<HarnessRuntime, {
+  readonly providerSettings?: (id: HarnessId) => import("../../shared/provider-settings.ts").ProviderSettings | undefined
+  readonly native?: boolean
+  readonly queued?: boolean
   readonly remote?: boolean
   readonly interrupt?: (threadId: string) => void
   readonly canResume?: (threadId: string) => boolean
   readonly infos: ReadonlyArray<HarnessRuntimeInfo>
   readonly execute: (id: HarnessId, request: TurnRequest) => Promise<void>
-  readonly commands: (id: HarnessId, cwd: string) => Promise<ReadonlyArray<CommandInfo>>
+  readonly commands: (id: HarnessId, cwd: string, settings?: import("../../shared/provider-settings.ts").ProviderSettings) => Promise<ReadonlyArray<CommandInfo>>
 }>()("ai-hub/HarnessRuntime") {}
 
 const exec = promisify(execFile)
@@ -35,6 +38,6 @@ export const HarnessRuntimeLive = Layer.effect(HarnessRuntime, Effect.gen(functi
       if (harness instanceof CodexHarness) await executeCodex(request, harness)
       else if (harness instanceof ClaudeHarness) await runClaude(request, harness)
     },
-    commands: (id, cwd) => id === "codex" ? listCodexCommands(cwd) : listClaudeCommands(cwd)
+    commands: (id, cwd, settings) => id === "codex" ? listCodexCommands(cwd, settings) : listClaudeCommands(cwd, settings)
   }
 }))

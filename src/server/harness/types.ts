@@ -27,6 +27,7 @@ export type ApprovalRequest = Omit<Approval, "id"> & {
 }
 
 export interface TurnRequest {
+  readonly providerSettings?: import("../../shared/provider-settings.ts").ProviderSettings
   readonly execution?: import("../../shared/harness.ts").HarnessExecution
   readonly project?: boolean
   readonly threadId?: string

@@ -53,7 +53,7 @@ export function Workspaces() {
     setCreateRequested(create)
     setSettingsRequested(true)
   }
-  const workers = view?.workers.filter((w) => w.approved.includes(workspace?.id ?? "")) ?? []
+  const workers = view?.workers.filter((w) => w.approved.includes(workspace?.id ?? "") && w.workspaces.includes(workspace?.id ?? "")) ?? []
   const worker = workers.find((w) => w.id === selectedWorker)
   return (
     <WorkspaceContext.Provider value={view ? { view, workspace, now, refresh, createRequested } : undefined}>
@@ -75,7 +75,7 @@ export function Workspaces() {
             <span className="ws-type">{workspace?.kind === "server" ? "Serverový" : "Lokální"}</span>
             <Icon name="chev-d" size="x" />
           </button>
-          {workspace?.kind === "server" && (
+          {workspace && (
             <button
               type="button"
               className="workspace-worker"
@@ -84,7 +84,7 @@ export function Workspaces() {
               onClick={(event) => setWorkerMenu(workerMenu ? undefined : anchorOf(event.currentTarget))}
             >
               <Icon name="term" size="s" />
-              <span>{worker?.name ?? (selectedWorker ? "Nedostupný worker" : "Automatický výběr")}</span>
+              <span>{worker?.name ?? (selectedWorker ? "Nepřiřazený worker" : workers.length ? `Automaticky · ${workers.length} přiřazených` : "Přiřaď worker")}</span>
               <Icon name="chev-d" size="x" />
             </button>
           )}
@@ -97,7 +97,7 @@ export function Workspaces() {
         {workspace && (
           <App
             key={workspace.id}
-            remote={workspace.kind === "server"}
+            remote={workspace.kind === "server" || workers.some(item => !item.local)}
             workspaceSettingsRequested={settingsRequested}
             onWorkspaceSettingsClose={() => {
               setSettingsRequested(false)
@@ -176,7 +176,7 @@ export function Workspaces() {
             onClose={() => setWorkerMenu(undefined)}
             label="Výběr workeru"
           >
-            <div className="ph">Spouštět práci na</div>
+            <div className="ph">Přiřazené workery workspace</div>
             {[{ id: "", name: "Automatický výběr" }, ...workers].map((item) => (
               <button
                 key={item.id}
@@ -199,6 +199,7 @@ export function Workspaces() {
                 )}
               </button>
             ))}
+            <hr /><button type="button" className="mi" onClick={() => { setWorkerMenu(undefined); manage() }}>Přiřadit workery…</button>
           </Popover>
         )}
       </div>

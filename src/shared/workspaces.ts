@@ -60,7 +60,19 @@ export interface Account {
   id: string
   name: string
 }
+export interface LocalWorkerConfig {
+  enabled: boolean
+  providers: readonly import("./schema.ts").HarnessId[]
+  roots: string[]
+  capacity: number
+}
 export interface WorkerInfo {
+  configuredWorkspaces?: string[]
+  providerHealth?: Record<string, { available: boolean; version: string; authenticated: boolean; checkedAt: number }>
+  providerSettings?: Record<string, import("./provider-settings.ts").ProviderSettings>
+  local?: boolean
+  enabled?: boolean
+  providerIds?: readonly import("./schema.ts").HarnessId[]
   id: string
   name: string
   capacity: number
@@ -74,6 +86,9 @@ export interface WorkerInfo {
   ownerId: string
 }
 export interface WorkspacesView {
+  canManageLocalWorkers?: boolean
+  localProviders?: readonly HarnessRuntimeInfo[]
+  localRoots?: string[]
   account: Account
   accounts: Account[]
   workspaces: Workspace[]

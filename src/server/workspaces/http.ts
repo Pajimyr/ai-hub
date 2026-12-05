@@ -1,6 +1,9 @@
+import { homedir } from "node:os"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import { Context, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { ProviderSettings } from "../../shared/provider-settings.ts"
+import { HarnessId } from "../../shared/schema.ts"
 import { CreateWorkspace, PipelineInput, ResourceConfig } from "../../shared/workspaces.ts"
 import { Chat } from "../chat.ts"
 import { COOKIE } from "../guard.ts"
@@ -15,6 +18,12 @@ export class Actor extends Context.Service<Actor, { workspaceId: string; account
 export class PipelineService extends Context.Service<PipelineService, Pipelines>()("ai-hub/Pipelines") {}
 const Action = Schema.Struct({
   op: Schema.String,
+  providerId: Schema.optionalKey(HarnessId),
+  providerConfig: Schema.optionalKey(ProviderSettings),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  providers: Schema.optionalKey(Schema.Array(HarnessId)),
+  roots: Schema.optionalKey(Schema.Array(Schema.String)),
+  capacity: Schema.optionalKey(Schema.Number),
   id: Schema.optionalKey(Schema.String),
   accountId: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
@@ -63,6 +72,9 @@ export const workspaceRoutes = Layer.mergeAll(
         pipelines = yield* PipelineService
       return yield* attempt(async () => ({
         ...hub.view(actor.accountId),
+        canManageLocalWorkers: actor.accountId === hub.disk.value.accounts[0]?.id,
+        localProviders: hub.providers.infos,
+        localRoots: [...new Set([homedir(), hub.dataDir, process.env.AI_HUB_WORK_ROOT].filter((p): p is string => !!p))],
         pipelines: pipelines.disk.value.runs
           .filter((r) =>
             hub.disk.value.workspaces.some((w) => w.id === r.workspaceId && !!w.members[actor.accountId])
@@ -119,6 +131,13 @@ export const workspaceRoutes = Layer.mergeAll(
               throw new HubError(409, "Poslední workspace nelze smazat")
             for (const job of hub.broker.disk.value.jobs)
               if (job.workspaceId === id) hub.broker.cancel(job.id)
+            for (const worker of hub.broker.disk.value.workers) {
+              hub.broker.revoke(worker.id, id)
+              hub.localWorkers.detach(id, worker.id)
+              worker.workspaces = worker.workspaces.filter(workspaceId => workspaceId !== id)
+              worker.configuredWorkspaces = worker.configuredWorkspaces?.filter(workspaceId => workspaceId !== id)
+            }
+            hub.broker.disk.save()
             await hub.runtimes.get(id)?.dispose()
             hub.runtimes.delete(id)
             hub.disk.value.workspaces = hub.disk.value.workspaces.filter((w) => w.id !== id)
@@ -168,8 +187,32 @@ export const workspaceRoutes = Layer.mergeAll(
             hub.disk.save()
             return
           }
+          case "configure-worker-provider":
+          case "check-worker-provider": {
+            if (!input.providerId || !input.providerConfig) throw new HubError(400, "Chybí konfigurace providera")
+            const result = await hub.configureWorkerProvider(id, who, input.workerId ?? "", input.providerId, input.providerConfig, input.op === "check-worker-provider")
+            await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
+            return result
+          }
+          case "local-worker": {
+            const worker = hub.configureLocalWorker(id, who, { enabled: input.enabled ?? true, providers: input.providers ?? [], roots: [...(input.roots ?? [])], capacity: input.capacity ?? 1 }, input.workerId)
+            await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
+            return worker
+          }
+          case "worker-providers": {
+            hub.role(id, who)
+            const worker = hub.broker.disk.value.workers.find(w => w.id === input.workerId && w.ownerId === who && !w.local)
+            if (!worker) throw new HubError(403, "Providery spravuje provozovatel workeru")
+            worker.providerIds = input.providers ?? []
+            worker.providers = worker.providers.filter(p => worker.providerIds!.includes(p.id))
+            hub.broker.disk.save()
+            await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
+            return
+          }
           case "worker":
             return hub.broker.register(who, input.name ?? "Worker")
+          case "assign-worker":
+            return hub.assignWorker(id, who, input.workerId ?? "", input.enabled !== false)
           case "approve-worker": {
             hub.manage(id, who, true)
             const worker = hub.broker.disk.value.workers.find((w) => w.id === input.workerId)
@@ -177,12 +220,14 @@ export const workspaceRoutes = Layer.mergeAll(
               throw new HubError(409, "Provozovatel workeru tento workspace nezpřístupnil")
             if (!worker.approved.includes(id)) worker.approved.push(id)
             hub.broker.disk.save()
+            await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
             return
           }
           case "revoke-worker": {
             const worker = hub.broker.disk.value.workers.find((w) => w.id === input.workerId)
             if (worker?.ownerId !== who) hub.manage(id, who, true)
             hub.broker.revoke(input.workerId ?? "", id)
+            await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
             return
           }
           case "abandon": {

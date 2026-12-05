@@ -206,6 +206,7 @@ export const apiRoutes = () => Layer.mergeAll(
       const event = snapshot[0]
       const thread = event?.type === "snapshot" ? event.threads.find((t) => t.id === id) : undefined
       if (thread) yield* Effect.try({ try: () => hub.assertMode(actor.workspaceId, thread.mode), catch: () => new ChatError({ status: 403, message: "Režim překračuje pravidla workspace, změňte režim threadu" }) })
+      yield* Effect.try({ try: () => hub.assertWorker(actor.workspaceId, workerId), catch: (error) => new ChatError({ status: error instanceof Error && "status" in error ? error.status as 403 | 409 : 409, message: error instanceof Error ? error.message : "Worker není přiřazený" }) })
       const prior = hub.broker.disk.value.jobs.findLast((j) => j.workspaceId === actor.workspaceId && j.threadId === id)
       const fresh = !!workerId && !!prior?.workerId && workerId !== prior.workerId
       if (fresh && !["done", "abandoned"].includes(prior!.status)) return yield* new ChatError({ status: 409, message: "Před přesunem na jiný worker nejprve opusťte původní běh" })

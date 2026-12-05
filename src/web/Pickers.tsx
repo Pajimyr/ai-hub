@@ -55,14 +55,15 @@ const modelButton = (m: ModelInfo, model: string, pick: (id: string) => void) =>
 
 /** Provider and model side by side, effort underneath, like the T3 picker. */
 export function ModelMenu({ harnesses, provider, model, effort, onChange, onEffort, onDone }: MenuProps) {
-  const [shown, setShown] = useState(provider)
+  const [shown, setShown] = useState(harnesses.some(p => p.id === provider) ? provider : harnesses[0]?.id ?? provider)
   const models = harnesses.find((p) => p.id === shown)?.models ?? []
   const current = harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)
   const older = models.filter((m) => m.older)
   return (
     <div className="mm">
       <div className="col">
-        <div className="ph">Harness</div>
+        <div className="ph">Provider workeru</div>
+        {!harnesses.length && <p className="empty">Zapni worker a povol providery v Nastavení → Workery.</p>}
         {harnesses.map((p) => (
           <button
             key={p.id}
