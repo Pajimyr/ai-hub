@@ -1,6 +1,6 @@
-// Minimal desktop shell: starts the same server as `npm start` and shows it in a window.
+// Desktop shell for Next.js and the restored backend, running in the same process.
 const { spawn } = require("node:child_process")
-const { readFileSync } = require("node:fs")
+const { existsSync, readFileSync } = require("node:fs")
 const { homedir } = require("node:os")
 const { join, resolve } = require("node:path")
 const { app, BrowserWindow, dialog, shell } = require("electron")
@@ -14,26 +14,25 @@ let server
 
 const reachable = () =>
   fetch(`${origin}/api/ping`).then(
-    () => true,
+    (response) => response.status === 200 || response.status === 401,
     () => false
   )
 
 /**
- * Reuses a server that is already running, otherwise starts the bundled server.
+ * Reuses a frontend that is already running, otherwise starts standalone Next.js.
  * The Electron binary runs it as plain Node (ELECTRON_RUN_AS_NODE), so no system Node or tsx is needed.
  */
 const ensureServer = async () => {
   if (await reachable()) return
-  server = spawn(process.execPath, [join(root, "dist", "server", "main.mjs")], {
-    cwd: root,
+  const webRoot = join(root, "dist", "web")
+  server = spawn(process.execPath, [join(webRoot, "server.js")], {
+    cwd: webRoot,
     stdio: "inherit",
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port) }
   })
   for (let attempt = 0; attempt < 150; attempt++) {
     if (server.exitCode !== null) break
-    // The API answers 503 until its services are ready.
-    const status = await fetch(`${origin}/api/ping`).then((r) => r.status, () => 0)
-    if (status === 200 || status === 401) return
+    if (await reachable()) return
     await new Promise((done) => setTimeout(done, 200))
   }
   throw new Error("Server ai-hub se nespustil.")
@@ -49,8 +48,9 @@ const openWindow = async () => {
   window.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(origin)) event.preventDefault()
   })
-  const token = readFileSync(join(dataDir, "token"), "utf8").trim()
-  await window.loadURL(`${origin}/api/login?token=${token}`)
+  const tokenFile = join(dataDir, "token")
+  const token = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : undefined
+  await window.loadURL(token ? `${origin}/api/login?token=${encodeURIComponent(token)}` : origin)
 }
 
 app

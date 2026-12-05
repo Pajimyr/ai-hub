@@ -1,3 +1,5 @@
+"use client"
+
 import { useCallback, useEffect, useRef, useState } from "react"
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../shared/limits.ts"
 import type { Attachment, IssueRef, Thread, UpdateThreadBody } from "../shared/schema.ts"

@@ -1,10 +1,7 @@
 // pdf.js is large, so it loads only when a PDF is actually shown.
 const load = async () => {
-  const [pdfjs, worker] = await Promise.all([
-    import("pdfjs-dist"),
-    import("pdfjs-dist/build/pdf.worker.mjs?url")
-  ])
-  pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+  const pdfjs = await import("pdfjs-dist")
+  pdfjs.GlobalWorkerOptions.workerSrc = "/generated/pdf.worker.min.mjs"
   return pdfjs
 }
 

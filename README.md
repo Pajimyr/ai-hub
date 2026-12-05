@@ -1,6 +1,6 @@
 # ai-hub
 
-Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. TypeScript, Effect 4, React, Oxlint.
+Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. Frontend používá **Next.js 16 (App Router), React a TypeScript**, backendové rozhraní zůstává stejné. Oxlint pro lintování.
 
 ## Spuštění
 
@@ -8,10 +8,25 @@ Potřebuje Node 22.12+ a přihlášené `claude` nebo `codex`. Bez nich jde UI v
 
 ```sh
 npm install
+npm run dev
+```
+
+Web i původní Effect API běží v jednom Next.js procesu na `http://127.0.0.1:4317`. Server vypíše přihlašovací odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). Otevři ho jednou, prohlížeč si token zapamatuje. Žádné samostatné API ani proxy se nenastavuje.
+
+Jinou datovou složku a port nastavíš při spuštění:
+
+```sh
+AI_HUB_DATA=/cesta/k/datum PORT=4318 npm run dev
+```
+
+Produkční sestavení a spuštění:
+
+```sh
+npm run build
 npm start
 ```
 
-Server vypíše odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). Otevři ho jednou, prohlížeč si token zapamatuje.
+Build vytváří samostatný Next.js server v `dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
 
 ### Electron
 
@@ -19,14 +34,26 @@ Server vypíše odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). O
 npm run electron
 ```
 
-Okno nad stejným serverem (běžící použije, jinak ho spustí). Zatím jen vývojové spuštění, bez balíčkování. Ubuntu navíc chce jednou nastavit sandbox:
+Okno nad stejným Next.js serverem a skutečným backendem (běžící použije, jinak spustí `dist/web/server.js` přes Electron jako Node). Token v datové složce se vytvoří při startu backendu a okno ho použije pro přihlášení. Linuxový AppImage vytvoří `npm run dist:linux`.
+
+Ubuntu navíc chce jednou nastavit sandbox:
 
 ```sh
 sudo chown root:root node_modules/electron/dist/chrome-sandbox
 sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 ```
 
-Vývoj ve dvou terminálech: `npm run dev:server` a `npm run dev:web`. Kontrola: `npm run check`.
+### Struktura a ověření
+
+- `src/app`: kořenový layout, stránka a API route, která volá obnovený Effect router přímo. Interaktivní workspace se načítá v browseru, aby URL hash, uložený sidebar a portály fungovaly stejně jako před migrací.
+- `src/web`: původní komponenty, hooky a nezměněné CSS.
+- `src/server`: původní backend obnovený z historie před `1815fa1`, včetně Claude Agent SDK, Codex app-serveru, úložiště, schvalování a příloh. `application.ts` přizpůsobuje původní router rozhraní Request/Response; `runtime.ts` udržuje jednu instanci služeb i při vývojovém reloadu. Next.js ji připraví při startu přes `src/instrumentation.ts`. `main.ts` zůstává volitelným samostatným vstupem pouze pro API.
+- `src/shared`: původní schémata a pomocné funkce společné webu i backendu. `src/core` zůstává rozpracovaným novým harness rozhraním.
+- `scripts/prepare-web-assets.mjs`: z původního SVG vytváří obě rychlosti animace a kopíruje lokální PDF worker. Spouští se automaticky před vývojem i buildem.
+- `npm test`: původní parsery, stav, řazení threadů a slash příkazy plus integrace skutečného API (přihlášení, ochrana Origin, streamované Demo odpovědi, zápis dat, soubory a schvalování).
+- `npm run test:e2e`: produkční build a prohlížečové testy se skutečným backendem v dočasné datové složce. Ověřují thready, zprávy, schvalování, přílohy, PDF worker, nastavení, zkratky a úzké rozložení. Osm screenshotových kontrol porovnává desktop, úzké okno, nastavení a nabídku modelů s původním Vite webem v obou motivech. Potřebují Chrome; vlastní cestu lze zadat přes `CHROME_PATH`. Pouze externí GitHub issue návrhy mají v testu pevnou odpověď.
+
+Vite slouží pouze jako závislost Vitestu; web sestavuje a spouští Next.js. Původní backendové testy byly obnoveny spolu s backendem.
 
 ## Co umí
 
@@ -65,7 +92,7 @@ Chování odpovídá samotným CLI. Co máš povolené ve svém nastavení Claud
 
 Claude běží přes Claude Agent SDK nad nainstalovaným `claude`, Codex přes `codex app-server`. Na každý tah se spustí proces ve vlastní skupině, aby ho šlo celý ukončit. Události jdou do prohlížeče přes SSE.
 
-Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `PORT`). Formát má číslo verze: starý `data.json` se přejmenuje na `.bak` a převezmou se jen nastavení. Slovník pojmů je v [GLOSSARY.md](GLOSSARY.md).
+Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `PORT`). Electron používá stejnou složku pro token. Formát má číslo verze: starý `data.json` se přejmenuje na `.bak` a převezmou se jen nastavení. Slovník pojmů je v [GLOSSARY.md](GLOSSARY.md).
 
 ## Bezpečnost
 
