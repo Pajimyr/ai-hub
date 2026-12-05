@@ -70,7 +70,7 @@ Vite slouží pouze jako závislost Vitestu; web sestavuje a spouští Next.js. 
 - Průběžný text, volání nástrojů s výstupem, stav, časomíra a tokeny.
 - Přerušení tlačítkem nebo `Esc` ukončí CLI i běžící příkaz. Konverzace pak pokračuje v téže session.
 - Fronta zprávy během odpovědi, nastavení.
-- `/` otevře nabídku příkazů (šipky, `Tab`/`Enter`, `Esc`). Claude: vše, co hlásí CLI. Codex: tvoje skilly, `/compact` a `/review`.
+- `/` otevře nabídku příkazů (šipky, `Tab`/`Enter`, `Esc`). Claude: vše, co hlásí CLI. Codex: tvoje skilly.
 - Přílohy: tlačítko, přetažení nebo vložení ze schránky, 10 souborů po 20 MB.
 - Hledání v threadech (`Ctrl+K`) v názvech i textu zpráv, bez ohledu na diakritiku.
 - Nastavení je modální okno (výchozí model, effort a oprávnění, vzhled, projekty, archiv) a ukládá se hned.
@@ -90,7 +90,7 @@ Chování odpovídá samotným CLI. Co máš povolené ve svém nastavení Claud
 
 ## Jak to funguje
 
-Claude běží přes Claude Agent SDK nad nainstalovaným `claude`, Codex přes `codex app-server`. Na každý tah se spustí proces ve vlastní skupině, aby ho šlo celý ukončit. Události jdou do prohlížeče přes SSE.
+Claude běží přes Claude Agent SDK nad nainstalovaným `claude`, Codex přes oficiální `@openai/codex-sdk` a `runStreamed()`. Na každý tah se spustí proces ve vlastní skupině, aby ho šlo celý ukončit. Události jdou do prohlížeče přes SSE.
 
 Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `PORT`). Electron používá stejnou složku pro token. Formát má číslo verze: starý `data.json` se přejmenuje na `.bak` a převezmou se jen nastavení. Slovník pojmů je v [GLOSSARY.md](GLOSSARY.md).
 
@@ -110,3 +110,9 @@ Server umí spustit na počítači cokoli. Poslouchá jen na `127.0.0.1`, vyžad
 - Příkazy spuštěné na pozadí neběží dál po skončení tahu.
 - Fronta zpráv žije jen v otevřené kartě prohlížeče.
 - Oxlint je připnutý na 1.94.0, novější binárky padají na procesorech bez AVX2.
+
+### Codex SDK
+
+Existující `CodexHarness` v `src/core/harness` spouští SDK i z Provideru používaného chatem. Obnovuje sessions, streamuje události a předává přerušení. SDK dědí přihlášení, prostředí a konfiguraci Codexu bez požadavku na API klíč. Nativní MCP a skills zůstávají dostupné; volitelné resources nahrazují zděděné MCP servery a předávají obsah skills jako developer instructions včetně cest k souborům.
+
+TypeScript SDK neposkytuje callback pro interaktivní schvalování v UI ani samostatné operace `/compact` a `/review`. Sandbox a approval policy se předávají SDK. `codex app-server` slouží pouze ke zjišťování modelů, skills a zděděné MCP konfigurace, nikoli k exekuci tahů.

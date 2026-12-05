@@ -1,6 +1,5 @@
-import type { PromptHarnessCommand } from "../../../commands";
-
+import type { PromptHarnessCommand } from "../../../commands.ts"
 export class CodexPromptHarnessCommand implements PromptHarnessCommand {
-  readonly kind = "prompt";
-  run = (_message: string) => {};
+  readonly kind = "prompt"
+  constructor(readonly run: PromptHarnessCommand["run"]) {}
 }

@@ -1,15 +1,19 @@
+import { Codex, type ThreadOptions, type CodexOptions, type ThreadItem } from "@openai/codex-sdk"
+import { join } from "node:path"
+import { CodexHarness } from "../../core/harness/providers/codex/index.ts"
 import { spawn } from "node:child_process"
 import { homedir } from "node:os"
 import { createInterface } from "node:readline"
-import type { CommandInfo, ModelInfo, PermissionMode, Question, ToolPart, Usage } from "../../shared/schema.ts"
-import type { Provider, ProviderEvent, TurnRequest } from "./types.ts"
-import { isRecord, killTree, num, slashCommand, str, truncate, withFiles, type JsonRecord } from "./util.ts"
+import type { CommandInfo, ModelInfo, PermissionMode, Question, ToolPart } from "../../shared/schema.ts"
+import type { Harness, HarnessContext, HarnessEvent, HarnessInput, HarnessResult } from "../../core/harness/harness.ts"
+import type { Provider } from "./types.ts"
+import { isRecord, killTree, num, str, truncate, withFiles, type JsonRecord } from "./util.ts"
 
-export const codexModes: Record<PermissionMode, { approvalPolicy: string; sandbox: string }> = {
-  plan: { approvalPolicy: "never", sandbox: "read-only" },
-  ask: { approvalPolicy: "untrusted", sandbox: "workspace-write" },
-  "auto-edit": { approvalPolicy: "on-request", sandbox: "workspace-write" },
-  full: { approvalPolicy: "never", sandbox: "danger-full-access" }
+export const codexModes: Record<PermissionMode, Pick<ThreadOptions, "approvalPolicy" | "sandboxMode">> = {
+  plan: { approvalPolicy: "never", sandboxMode: "read-only" },
+  ask: { approvalPolicy: "untrusted", sandboxMode: "workspace-write" },
+  "auto-edit": { approvalPolicy: "on-request", sandboxMode: "workspace-write" },
+  full: { approvalPolicy: "never", sandboxMode: "danger-full-access" }
 }
 
 const toolStatus = (item: JsonRecord, finished: boolean): ToolPart["status"] => {
@@ -27,8 +31,8 @@ const changesText = (changes: unknown) => {
 }
 
 /** Turns an app-server thread item into a tool call, or nothing for text and bookkeeping. */
-export const codexTool = (item: JsonRecord, finished: boolean): ProviderEvent | undefined => {
-  const tool = (name: string, summary: string, rest: Partial<ToolPart> = {}): ProviderEvent => ({
+export const codexTool = (item: JsonRecord, finished: boolean): HarnessEvent | undefined => {
+  const tool = (name: string, summary: string, rest: Partial<ToolPart> = {}): HarnessEvent => ({
     type: "tool",
     tool: { id: str(item.id), name, summary, status: toolStatus(item, finished), ...rest }
   })
@@ -58,11 +62,6 @@ export const codexTool = (item: JsonRecord, finished: boolean): ProviderEvent | 
   }
 }
 
-const toUsage = (raw: unknown): Usage => {
-  const value = isRecord(raw) ? raw : {}
-  return { input: num(value.inputTokens), cached: num(value.cachedInputTokens), output: num(value.outputTokens) }
-}
-
 const parseQuestions = (raw: unknown): ReadonlyArray<Question> =>
   (Array.isArray(raw) ? raw : []).filter(isRecord).map((q) => ({
     id: str(q.id),
@@ -77,7 +76,7 @@ const parseQuestions = (raw: unknown): ReadonlyArray<Question> =>
 export const answerServerRequest = async (
   method: string,
   params: JsonRecord,
-  request: TurnRequest,
+  request: Pick<HarnessContext, "ask">,
   items: ReadonlyMap<string, JsonRecord>
 ): Promise<unknown> => {
   if (method === "item/commandExecution/requestApproval") {
@@ -222,170 +221,111 @@ const listSkills = async (connection: Connection, cwd: string): Promise<Readonly
 }
 
 /** Slash commands that exist in the Codex TUI and have an app-server equivalent. */
-const builtins: ReadonlyArray<CommandInfo> = [
-  { name: "compact", description: "Zhutnit dosavadní konverzaci", argumentHint: "" },
-  { name: "review", description: "Zkontrolovat necommitnuté změny", argumentHint: "[na co se zaměřit]" }
-]
 
-const commands = async (cwd: string): Promise<ReadonlyArray<CommandInfo>> => {
+export const listCodexCommands = async (cwd: string): Promise<ReadonlyArray<CommandInfo>> => {
   const connection = connect(cwd, { notification: () => {}, serverRequest: async () => undefined, failed: () => {} })
   try {
     await connection.initialize()
     const skills = await listSkills(connection, cwd)
-    return [
-      ...builtins,
-      ...skills.map((s) => ({ name: str(s.name), description: str(s.shortDescription) || str(s.description), argumentHint: "" }))
-    ]
+    return skills.map((s) => ({ name: str(s.name), description: str(s.shortDescription) || str(s.description), argumentHint: "" }))
   } finally {
     await connection.stop()
   }
 }
 
-/**
- * Runs one turn over `codex app-server`, with the user's own config, MCP
- * servers and AGENTS.md.
- */
-const run = (request: TurnRequest): Promise<void> => {
-  if (request.signal.aborted) return Promise.resolve()
-  const command = slashCommand(request.prompt)
-
-  let threadId = ""
-  let turnId = ""
-  let before: Usage | undefined
-  let wrote = false
-  const items = new Map<string, JsonRecord>()
-  const ended = Promise.withResolvers<void>()
-  const turnEnded = ended.promise
-  turnEnded.catch(() => {})
-
-  const write = (block: string, text: string) => {
-    wrote = true
-    request.emit({ type: "delta", block, text })
+/** Convert SDK items to the existing UI protocol. SDK text updates are cumulative. */
+const sdkTool = (item: ThreadItem, finished: boolean): HarnessEvent | undefined => {
+  if (item.type === "todo_list") return {
+    type: "tool", tool: { id: item.id, name: "Plán", summary: "", status: finished ? "done" : "running",
+      detail: item.items.map((todo) => `${todo.completed ? "[x]" : "[ ]"} ${todo.text}`).join("\n") }
   }
+  const types: Record<string, string> = {
+    command_execution: "commandExecution", file_change: "fileChange", mcp_tool_call: "mcpToolCall", web_search: "webSearch"
+  }
+  return codexTool({ ...item, type: types[item.type] ?? item.type,
+    ...("aggregated_output" in item ? { aggregatedOutput: item.aggregated_output, exitCode: item.exit_code } : {})
+  }, finished)
+}
 
-  const onNotification = (method: string, params: JsonRecord) => {
-    // Sub-agents report under their own thread ids.
-    if (params.threadId !== threadId) return
-    if (method === "turn/started" && isRecord(params.turn)) {
-      turnId = str(params.turn.id)
-    } else if (method === "item/agentMessage/delta") {
-      write(str(params.itemId), str(params.delta))
-    } else if ((method === "item/started" || method === "item/completed") && isRecord(params.item)) {
-      const item = params.item
-      items.set(str(item.id), item)
-      if (item.type === "reasoning") request.emit({ type: "activity", activity: "thinking" })
-      if (method === "item/completed" && item.type === "contextCompaction") {
-        write("compact", "_Konverzace byla zhutněna._")
-      }
-      // A review reports its text here rather than as an agent message.
-      if (method === "item/completed" && item.type === "exitedReviewMode" && !wrote) write("review", str(item.review))
-      const event = codexTool(item, method === "item/completed")
-      if (event) {
-        request.emit({ type: "activity", activity: "working" })
-        request.emit(event)
-      }
-    } else if (method === "thread/tokenUsage/updated" && params.turnId === turnId && isRecord(params.tokenUsage)) {
-      // Totals are for the whole session: subtract what it was before this turn.
-      const total = toUsage(params.tokenUsage.total)
-      const last = toUsage(params.tokenUsage.last)
-      before ??= { input: total.input - last.input, cached: total.cached - last.cached, output: total.output - last.output }
-      request.emit({
-        type: "usage",
-        usage: {
-          input: total.input - before.input,
-          cached: total.cached - before.cached,
-          output: total.output - before.output
+/** Execution belongs to the official SDK; app-server is only used for discovery. */
+export const runCodex = async (input: HarnessInput, context: HarnessContext): Promise<HarnessResult> => {
+  if (context.signal.aborted) return { status: "interrupted" }
+  try {
+    const config: NonNullable<CodexOptions["config"]> = {}
+    const instructions = input.instructions + (input.resources?.skills.map((skill) =>
+      `\n<workspace-skill name="${skill.name}" revision="${skill.revision}"${input.skillsRoot ? ` directory="${join(input.skillsRoot, skill.name)}"` : ""}>\n${skill.content}\n</workspace-skill>`
+    ).join("\n") ?? "")
+    if (instructions) config.developer_instructions = instructions
+    if (input.resources) {
+      // Workspace resources replace inherited MCPs rather than adding to them.
+      const discovery = connect(input.cwd, { notification: () => {}, serverRequest: async () => undefined, failed: () => {} })
+      const stopDiscovery = () => { void discovery.stop() }
+      const timeout = setTimeout(stopDiscovery, 15_000)
+      context.signal.addEventListener("abort", stopDiscovery, { once: true })
+      try {
+        if (context.signal.aborted) return { status: "interrupted" }
+        await discovery.initialize()
+        const effective = await discovery.call("config/read", { cwd: input.cwd, includeLayers: false })
+        const inherited = isRecord(effective.config) && isRecord(effective.config.mcp_servers) ? effective.config.mcp_servers : {}
+        config.mcp_servers = {
+          ...Object.fromEntries(Object.keys(inherited).map((name) => [name, { enabled: false }])),
+          ...Object.fromEntries(input.resources.mcps.map((mcp) => [mcp.name, { url: mcp.url, enabled: true }]))
         }
-      })
-    } else if (method === "turn/completed" && isRecord(params.turn)) {
-      const turn = params.turn
-      if (turn.status === "completed") request.emit({ type: "completed" })
-      else if (turn.status === "failed") {
-        request.emit({
-          type: "error",
-          message: isRecord(turn.error) ? str(turn.error.message) : "Codex: tah selhal"
-        })
+      } finally {
+        clearTimeout(timeout)
+        context.signal.removeEventListener("abort", stopDiscovery)
+        await discovery.stop()
       }
-      ended.resolve()
     }
-  }
-
-  const connection = connect(request.cwd, {
-    notification: onNotification,
-    serverRequest: (method, params) => answerServerRequest(method, params, request, items),
-    failed: ended.reject
-  })
-
-  const onAbort = () => {
-    // Ask politely first so Codex stops its commands and records the interrupt.
-    const polite = turnId
-      ? connection.call("turn/interrupt", { threadId, turnId }).then(() => turnEnded)
-      : Promise.resolve()
-    void Promise.race([polite.catch(() => {}), new Promise((r) => setTimeout(r, 1500))]).then(connection.stop)
-  }
-  request.signal.addEventListener("abort", onAbort, { once: true })
-
-  const startTurn = async () => {
-    if (command?.name === "compact") {
-      if (!request.resume) {
-        write("compact", "Není co zhutnit.")
-        request.emit({ type: "completed" })
-        return ended.resolve()
+    if (context.signal.aborted) return { status: "interrupted" }
+    const efforts: ReadonlyArray<string> = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+    if (input.effort && !efforts.includes(input.effort)) return { status: "failed", message: `Codex: nepodporované úsilí ${input.effort}` }
+    // Do not set apiKey, env or CODEX_HOME: preserve native subscription auth and config.
+    const codex = new Codex({ config })
+    const options: ThreadOptions = {
+      workingDirectory: input.cwd, skipGitRepoCheck: true, ...codexModes[input.mode],
+      ...(input.model === "default" ? {} : { model: input.model }),
+      ...(input.effort ? { modelReasoningEffort: input.effort as ThreadOptions["modelReasoningEffort"] } : {})
+    }
+    const thread = input.resume ? codex.resumeThread(input.resume, options) : codex.startThread(options)
+    const { events } = await thread.runStreamed([
+      { type: "text", text: withFiles(input.prompt, input.files) },
+      ...input.files.filter((file) => file.mime.startsWith("image/")).map((file) => ({ type: "local_image" as const, path: file.path }))
+    ], { signal: context.signal })
+    const text = new Map<string, string>()
+    let completed = false
+    for await (const event of events) {
+      if (context.signal.aborted) return { status: "interrupted" }
+      if (event.type === "thread.started") context.emit({ type: "session", id: event.thread_id })
+      else if (event.type === "turn.completed") {
+        context.emit({ type: "usage", usage: { input: event.usage.input_tokens, cached: event.usage.cached_input_tokens, output: event.usage.output_tokens } })
+        completed = true
+      } else if (event.type === "turn.failed" || event.type === "error") {
+        return { status: "failed", message: event.type === "error" ? event.message : event.error.message }
+      } else if (event.type === "item.started" || event.type === "item.updated" || event.type === "item.completed") {
+        const item = event.item
+        if (item.type === "agent_message" || item.type === "reasoning") {
+          context.emit({ type: "activity", activity: item.type === "reasoning" ? "thinking" : "writing" })
+          if (item.type === "agent_message") {
+            const previous = text.get(item.id) ?? ""
+            if (!item.text.startsWith(previous)) return { status: "failed", message: "Codex: neočekávaná změna streamovaného textu" }
+            const delta = item.text.slice(previous.length)
+            if (delta) context.emit({ type: "delta", block: item.id, text: delta })
+            text.set(item.id, item.text)
+          }
+        } else {
+          const tool = sdkTool(item, event.type === "item.completed")
+          if (tool) { context.emit({ type: "activity", activity: "working" }); context.emit(tool) }
+        }
       }
-      await connection.call("thread/compact/start", { threadId })
-    } else if (command?.name === "review") {
-      await connection.call("review/start", {
-        threadId,
-        delivery: "inline",
-        target: command.args ? { type: "custom", instructions: command.args } : { type: "uncommittedChanges" }
-      })
-    } else {
-      const skill = command
-        ? (await listSkills(connection, request.cwd)).find((s) => s.name === command.name)
-        : undefined
-      await connection.call("turn/start", {
-        threadId,
-        ...(request.effort ? { effort: request.effort } : {}),
-        input: [
-          { type: "text", text: withFiles(request.prompt, request.files), text_elements: [] },
-          ...request.files
-            .filter((f) => f.mime.startsWith("image/"))
-            .map((f) => ({ type: "localImage", path: f.path })),
-          ...(skill ? [{ type: "skill", name: str(skill.name), path: str(skill.path) }] : [])
-        ]
-      })
+    }
+    return context.signal.aborted ? { status: "interrupted" } : completed
+      ? { status: "completed" } : { status: "failed", message: "Codex skončil bez potvrzení dokončení tahu" }
+  } catch (error) {
+    return context.signal.aborted ? { status: "interrupted" } : {
+      status: "failed", message: error instanceof Error ? error.message : String(error)
     }
   }
-
-  const main = async () => {
-    await connection.initialize()
-    const options = {
-      cwd: request.cwd,
-      ...codexModes[request.mode],
-      approvalsReviewer: "user",
-      ...(request.model === "default" ? {} : { model: request.model }),
-      ...(request.instructions ? { developerInstructions: request.instructions } : {})
-    }
-    const opened = request.resume
-      ? await connection.call("thread/resume", { threadId: request.resume, ...options })
-      : await connection.call("thread/start", options)
-    threadId = isRecord(opened.thread) ? str(opened.thread.id) : ""
-    request.emit({ type: "session", id: threadId })
-    if (request.signal.aborted) return
-    await startTurn()
-    await turnEnded
-  }
-
-  return main()
-    .catch((error: unknown) => {
-      if (!request.signal.aborted) throw error
-    })
-    .finally(async () => {
-      // On interrupt, give the polite path its moment before killing.
-      if (request.signal.aborted) await Promise.race([turnEnded.catch(() => {}), new Promise((r) => setTimeout(r, 1500))])
-      request.signal.removeEventListener("abort", onAbort)
-      await connection.stop()
-    })
 }
 
 const parseModel = (model: JsonRecord): ModelInfo => ({
@@ -422,8 +362,26 @@ export const readCodexModels = async (): Promise<ReadonlyArray<ModelInfo>> => {
   }
 }
 
-export const codexProvider = (available: boolean, models: ReadonlyArray<ModelInfo>): Provider => ({
-  info: { id: "codex", name: "Codex", available, models },
-  run,
-  commands
-})
+export const codexHarness = (available: boolean, models: ReadonlyArray<ModelInfo>): Harness =>
+  new CodexHarness(available, models)
+
+/** Compatibility seam while Claude, chat and the worker protocol still use Provider. */
+export const codexProvider = (available: boolean, models: ReadonlyArray<ModelInfo>): Provider => {
+  const harness = codexHarness(available, models)
+  return {
+    info: harness.info,
+    commands: harness.listCommands,
+    run: async (request) => {
+      const result = await harness.run(request, {
+        threadId: "",
+        replyId: "",
+        signal: request.signal,
+        emit: request.emit,
+        ask: request.ask
+      })
+      if (result.status === "completed") request.emit({ type: "completed" })
+      else if (result.status === "failed") request.emit({ type: "error", message: result.message })
+      else if (!request.signal.aborted) throw new Error("Codex: tah byl přerušen")
+    }
+  }
+}

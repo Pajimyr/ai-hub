@@ -1,6 +1,5 @@
-import type { InteruptHarnessCommand } from "../../../commands";
-
+import type { InteruptHarnessCommand } from "../../../commands.ts"
 export class CodexInteruptHarnessCommand implements InteruptHarnessCommand {
-  readonly kind = "interrupt";
-  run = () => {};
+  readonly kind = "interrupt"
+  constructor(readonly run: InteruptHarnessCommand["run"]) {}
 }
