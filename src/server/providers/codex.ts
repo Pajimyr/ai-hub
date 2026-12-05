@@ -319,12 +319,12 @@ export const runCodex = async (input: CodexRunRequest): Promise<CodexRunResult> 
         }
       }
     })
-    const interrupt = () => harness.commands.interrupt.run()
+    const interrupt = () => harness.commands.interrupt.run(harness.state)
     context.signal.addEventListener("abort", interrupt, { once: true })
     try {
       if (context.signal.aborted) return { status: "interrupted" }
       harness.run()
-      harness.commands.prompt.run(withFiles(input.prompt, input.files))
+      harness.commands.prompt.run({ message: withFiles(input.prompt, input.files), ...harness.promptContext })
       await harness.completion
       return context.signal.aborted ? { status: "interrupted" } : { status: "completed" }
     } finally { context.signal.removeEventListener("abort", interrupt) }

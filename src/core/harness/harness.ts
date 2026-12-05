@@ -6,8 +6,8 @@ export type HarnessInfo = {
   company: string;
 };
 
-export interface Harness {
+export interface Harness<PromptPayload = string, InterruptPayload = void> {
   readonly info: HarnessInfo;
-  readonly commands: HarnessCommands;
+  readonly commands: HarnessCommands<PromptPayload, InterruptPayload>;
   readonly run: () => void;
 }

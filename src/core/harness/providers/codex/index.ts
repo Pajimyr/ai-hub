@@ -1,6 +1,6 @@
 import { Codex, type CodexOptions, type Thread, type ThreadEvent, type ThreadOptions } from "@openai/codex-sdk"
 import type { Harness, HarnessInfo } from "../../harness.ts"
-import { CodexPromptHarnessCommand, type CodexCommandState } from "./commands/CodexPromptHarnessCommand.ts"
+import { CodexPromptHarnessCommand, type CodexCommandState, type CodexPromptPayload } from "./commands/CodexPromptHarnessCommand.ts"
 import { CodexInteruptHarnessCommand } from "./commands/CodexInteruptHarnessCommand.ts"
 
 /** SDK-specific configuration belongs to this implementation, not to Harness. */
@@ -12,23 +12,20 @@ export interface CodexHarnessOptions {
   readonly onEvent?: (event: ThreadEvent) => void
 }
 
-export class CodexHarness implements Harness {
+export class CodexHarness implements Harness<CodexPromptPayload, CodexCommandState> {
   readonly info: HarnessInfo = { id: "codex163841", name: "Codex", company: "OpenAI" }
   private thread: Thread | undefined
-  private readonly state: CodexCommandState = {}
-  readonly commands: {
-    readonly prompt: CodexPromptHarnessCommand
-    readonly interrupt: CodexInteruptHarnessCommand
+  readonly state: CodexCommandState = {}
+  readonly commands = {
+    prompt: new CodexPromptHarnessCommand(),
+    interrupt: new CodexInteruptHarnessCommand()
   }
 
-  constructor(private readonly options: CodexHarnessOptions = {}) {
-    this.commands = {
-      prompt: new CodexPromptHarnessCommand(() => {
-        this.run()
-        return this.thread!
-      }, this.state, options),
-      interrupt: new CodexInteruptHarnessCommand(this.state)
-    }
+  constructor(private readonly options: CodexHarnessOptions = {}) {}
+
+  get promptContext(): Omit<CodexPromptPayload, "message"> {
+    this.run()
+    return { thread: this.thread!, state: this.state, images: this.options.images, onEvent: this.options.onEvent }
   }
 
   /** The server adapter awaits cleanup without changing the command's void contract. */

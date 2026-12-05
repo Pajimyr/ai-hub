@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { runCodex, codexProvider } from "../src/server/providers/codex.ts"
 import type { Harness } from "../src/core/harness/harness.ts"
 import { CodexHarness } from "../src/core/harness/providers/codex/index.ts"
+import type { CodexPromptPayload, CodexCommandState } from "../src/core/harness/providers/codex/commands/CodexPromptHarnessCommand.ts"
 import type { ProviderEvent, TurnRequest } from "../src/server/providers/types.ts"
 import type { ThreadEvent } from "@openai/codex-sdk"
 
@@ -109,12 +110,12 @@ describe("Codex SDK harness", () => {
     expect(await run(input, context().ctx)).toEqual({ status: "failed", message: "SDK execution failed" })
   })
 
-  it("uses the original Harness lifecycle, string prompt and metadata", async () => {
+  it("uses the Harness lifecycle, generic prompt payload and metadata", async () => {
     const concrete = new CodexHarness()
-    const harness: Harness = concrete
+    const harness: Harness<CodexPromptPayload, CodexCommandState> = concrete
     expect(harness.info).toEqual({ id: "codex163841", name: "Codex", company: "OpenAI" })
     expect(harness.run()).toBeUndefined()
-    expect(harness.commands.prompt.run("hello")).toBeUndefined()
+    expect(harness.commands.prompt.run({ message: "hello", ...concrete.promptContext })).toBeUndefined()
     await concrete.completion
     expect(sdk.stream).toHaveBeenCalledWith([{ type: "text", text: "hello" }], { signal: expect.any(AbortSignal) })
     expect(sdk.constructor).toHaveBeenCalledOnce()
@@ -122,10 +123,10 @@ describe("Codex SDK harness", () => {
 
   it("reuses one SDK thread across successive prompt commands", async () => {
     const harness = new CodexHarness()
-    harness.commands.prompt.run("first")
+    harness.commands.prompt.run({ message: "first", ...harness.promptContext })
     await harness.completion
     stream([completed])
-    harness.commands.prompt.run("second")
+    harness.commands.prompt.run({ message: "second", ...harness.promptContext })
     await harness.completion
     expect(sdk.start).toHaveBeenCalledOnce()
     expect(sdk.stream).toHaveBeenCalledTimes(2)
@@ -140,8 +141,8 @@ describe("Codex SDK harness", () => {
         yield { type: "turn.started" }
       } finally { cleaned() }
     })() }))
-    harness.commands.prompt.run("hello")
-    expect(harness.commands.interrupt.run()).toBeUndefined()
+    harness.commands.prompt.run({ message: "hello", ...harness.promptContext })
+    expect(harness.commands.interrupt.run(harness.state)).toBeUndefined()
     await harness.completion
     expect(cleaned).toHaveBeenCalledOnce()
   })
@@ -154,9 +155,9 @@ describe("Codex SDK harness", () => {
       signals.push(options.signal)
       return { events: (async function*() { yield completed })() }
     })
-    first.commands.prompt.run("first")
-    second.commands.prompt.run("second")
-    first.commands.interrupt.run()
+    first.commands.prompt.run({ message: "first", ...first.promptContext })
+    second.commands.prompt.run({ message: "second", ...second.promptContext })
+    first.commands.interrupt.run(first.state)
     await Promise.all([first.completion, second.completion])
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
   })

@@ -16,7 +16,8 @@
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error",
     "import/no-unassigned-import": "off",
-    "typescript/no-explicit-any": "error"
+    "typescript/no-explicit-any": "error",
+    "harness-command/no-constructor": "error"
   },
   "ignorePatterns": [
     "dist",
@@ -24,5 +25,8 @@
     ".next",
     "public/generated",
     "next-env.d.ts"
+  ],
+  "jsPlugins": [
+    "./scripts/oxlint/harness-command.mjs"
   ]
 }

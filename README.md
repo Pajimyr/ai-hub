@@ -117,4 +117,10 @@ Existující `CodexHarness` v `src/core/harness` spouští SDK i z Provideru pou
 
 TypeScript SDK neposkytuje callback pro interaktivní schvalování v UI ani samostatné operace `/compact` a `/review`. Sandbox a approval policy se předávají SDK. `codex app-server` slouží pouze ke zjišťování modelů, skills a zděděné MCP konfigurace, nikoli k exekuci tahů.
 
-Harness zachovává původní kontrakt: metadata `id`, `name`, `company`, inicializaci `run(): void`, `commands.prompt.run(string)` a `commands.interrupt.run()`. SDK konfigurace, session a streamování patří konkrétnímu `CodexHarness`; serverový Provider překládá SDK události do událostí chatu a čeká na dokončení konkrétního adaptéru.
+Harness zachovává původní kontrakt: metadata `id`, `name`, `company`, inicializaci `run(): void`, `commands.prompt.run(payload)` a `commands.interrupt.run(payload)`. SDK konfigurace, session a streamování patří konkrétnímu `CodexHarness`; serverový Provider překládá SDK události do událostí chatu a čeká na dokončení konkrétního adaptéru.
+
+### Command payloads a lint
+
+`harness-command/no-constructor` v `npm run lint` zakazuje deklaraci constructoru v implementacích `HarnessCommand`, včetně odvozených rozhraní a tříd. Zakázaný je i prázdný constructor nebo constructor s volitelnými parametry. Pravidlo sleduje relativní importy, aliasy a re-exporty; ostatní třídy mohou konstruktory dál používat.
+
+Vstupy commandu patří do generického payloadu `run(payload)`. `PromptHarnessCommand<Payload>` a `InteruptHarnessCommand<Payload>` předávají tento typ do `HarnessCommand<Payload>`; `Harness` a `HarnessCommands` jej zachovávají pro volající. Výchozí payloady zůstávají `string` a `void`. Codex commandy se vytvářejí bez argumentů a SDK thread, stav přerušení a callback událostí dostávají v payloadu.
