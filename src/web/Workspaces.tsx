@@ -105,7 +105,7 @@ export function Workspaces() {
         )}
         {view && !workspace && (
           <main className="workspace-onboarding">
-            <WorkspaceSettings onClose={() => {}} />
+            <WorkspaceSettings page="workspace" onClose={() => {}} onDirtyChange={() => {}} />
           </main>
         )}
         {error && (

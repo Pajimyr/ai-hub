@@ -33,7 +33,7 @@ Limit režimu v konfiguraci workspace se kontroluje při změně režimu a při 
 
 ## Spuštění workeru
 
-1. V dialogu správy zaregistruj worker a bezpečně si přenes jeho jednorázově zobrazený token.
+1. V Nastavení → Workery → Připojit zařízení zaregistruj worker a bezpečně si přenes jeho jednorázově zobrazený token.
 2. Na zařízení workeru musí být tento checkout, Node 22.12+, `npm ci` a přihlášené požadované CLI.
 3. Nastav prostředí a spusť worker:
 
@@ -60,13 +60,17 @@ U serverového projektu zadej absolutní cestu na workeru a předem tam připrav
 
 MCP konfigurace obsahuje pojmenované HTTP/HTTPS URL. Lokální MCP procesy se nepřidávají. Claude dostává striktní sadu MCPs workspace, Codex přepis konfigurace pro konkrétní thread. Každý nový běh dostane všechny MCPs a instalované skills daného workspace. Výpadek MCP se nepoužívá jako podmínka plánovače.
 
-Zdroje katalogu jsou veřejné HTTPS GitHub repozitáře. Procházení katalogu neinstaluje nic. Tlačítko instalace/aktualizace vytvoří samostatnou kopii, včetně podpůrných souborů, se zaznamenanou Git revizí. Zdroj se s instalovanou kopií nesynchronizuje. Kopírování mezi workspace je samostatná akce v dialogu. Běh používá zachycenou verzi a pracovní kopii pod `skill-snapshots`, takže nová instalace nemění jeho soubory.
+Ve Skills jsou oddělené kolekce Nainstalované a Katalogy. Jeden katalog je jeden veřejný HTTPS GitHub repozitář. Po otevření repozitáře vyber konkrétní skills checkboxy, kliknutí na název pouze otevře náhled instrukcí, souborů a revize. „Instalovat vybrané“ vytvoří samostatné kopie jen vybraných skills v uvedeném workspace. Při částečném selhání zůstávají dokončené instalace zachované a lze zopakovat zbývající výběr. Nainstalované názvy se přes katalog nepřepisují.
+
+Aktualizace je samostatná akce u nainstalované kopie: kontrola zdroje, porovnání původních a nových instrukcí a revizí, potom výslovné potvrzení. Zdroj se s instalovanou kopií nesynchronizuje. Odebrání katalogu ponechá kopie, odebrání kopie neovlivní katalog. Kopírování mezi workspace je samostatná potvrzená akce. Běh používá zachycenou verzi a pracovní kopii pod `skill-snapshots`, takže nová instalace nemění jeho soubory.
 
 Katalog má limit 200 skills, hloubku hledání 8 adresářů, nejvýš 1000 souborů a 10 MB na skill. Symlinky se nekopírují. Soukromé repozitáře nejsou podporovány.
 
 ## Webhook pipelines
 
-Pipeline je lineární seznam agentních, HTTP a schvalovacích kroků. Editor nabízí filtr nad cestou v události, konkrétní thread nebo klíč odvozený z události a odpovědného správce. Prázdný thread i klíč znamená nový thread pro každou událost. Šablony používají `{{event.issue.title}}` a `{{outputs.0}}`. Výraz se nevyhodnocuje jako kód. HTTP krok nejdřív načte JSON a potom mapuje hodnoty; text webhooku proto nemůže změnit strukturu požadavku. Samostatná šablona v hodnotě zachová také číslo či objekt.
+Nastavení workspace sdílí levou navigaci s Obecné, Vzhled a Projekty. Členové, MCP servery, Skills, Workery, Automatizace a Historie používají seznam s detailem vedle sebe; na mobilu se mezi seznamem a detailem přechází tlačítkem Zpět.
+
+Pipeline je lineární seznam agentních, HTTP a schvalovacích kroků. Editor ponechává seznam pipelines viditelný a v detailu zobrazuje přehled kroků, nastavení nebo jeden konkrétní krok. „Použít krok“ upraví koncept; „Uložit pipeline“ uloží celou definici. Přepnutí pipeline nebo zavření s neuloženými změnami vyžaduje potvrzení. Výběr proměnné vkládá na pozici kurzoru do konkrétního pole a nabízí původní webhook a pouze předchozí výstupy. Po změně pořadí zkontroluj číselné odkazy outputs, editor je automaticky nepřepisuje. Editor nabízí filtr nad cestou v události, konkrétní thread nebo klíč odvozený z události a odpovědného správce. Prázdný thread i klíč znamená nový thread pro každou událost. Šablony používají `{{event.issue.title}}` a `{{outputs.0}}`. Výraz se nevyhodnocuje jako kód. HTTP krok nejdřív načte JSON a potom mapuje hodnoty; text webhooku proto nemůže změnit strukturu požadavku. Samostatná šablona v hodnotě zachová také číslo či objekt.
 
 Agentní krok standardně žádá schválení podle režimu `ask` a respektuje limit workspace. HTTP krok obsahuje JSON objekt:
 

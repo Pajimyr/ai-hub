@@ -19,6 +19,15 @@ Připojený proces, který vykonává práci workspace prostřednictvím agenta.
 **Agent**:
 AI vykonavatel pracující uvnitř workeru na zadané úloze.
 
+**Skill**:
+Instrukce pro agenta v souboru SKILL.md, případně s podpůrnými soubory.
+
+**Katalog skills**:
+Jeden veřejný GitHub repozitář, ze kterého lze prohlížet a vybírat konkrétní skills k instalaci.
+
+**Nainstalovaný skill**:
+Samostatná kopie skillu v konkrétním workspace se zachycenou zdrojovou revizí. Se zdrojem se nesynchronizuje, aktualizace i kopírování jsou výslovné akce.
+
 **Webhook pipeline**:
 Automatický postup spuštěný přijetím webhook události. Může vytvářet thready nebo v nich pokračovat, zadávat práci agentům, volat HTTP služby a ukládat výsledky.
 
