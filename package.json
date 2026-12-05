@@ -1,6 +1,6 @@
 {
   "name": "ai-hub",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -10,48 +10,56 @@
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.335",
     "@effect/platform-node": "^4.2.0",
+    "@openai/codex-sdk": "^0.174.0",
     "effect": "^4.2.0",
-    "electron-updater": "^6.8.11",
+    "next": "^16.5.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "electron-updater": "^6.8.11",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
-    "jsdom": "^31.0.1",
+    "esbuild": "^0.28.2",
+    "oxc-parser": "^0.161.0",
     "oxlint": "1.94.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.0.1"
   },
   "scripts": {
-    "start": "vite build && tsx src/server/main.ts",
-    "dev:server": "tsx watch src/server/main.ts",
-    "dev:web": "vite",
-    "build": "vite build",
-    "typecheck": "tsc",
+    "start": "node scripts/web.mjs start",
+    "dev": "node scripts/web.mjs dev",
+    "dev:web": "node scripts/web.mjs dev",
+    "build": "node scripts/prepare-web-assets.mjs && next build && node scripts/package-web.mjs",
+    "typecheck": "next typegen && tsc",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run --root .",
     "check": "npm run typecheck && npm run lint && npm test && npm run build",
-    "electron": "node scripts/install-electron.mjs && vite build && electron electron/main.cjs",
-    "dist:linux": "vite build && electron-builder --linux AppImage --publish never",
+    "electron": "node scripts/install-electron.mjs && npm run build && electron electron/main.cjs",
+    "dist:linux": "npm run build && electron-builder --linux AppImage --publish never",
+    "test:e2e": "npm run build && playwright test",
+    "dev:server": "tsx watch src/server/main.ts",
     "worker": "tsx src/server/worker.ts",
     "test:updater": "node scripts/install-electron.mjs && electron scripts/test-updater.cjs"
   },
   "build": {
     "appId": "dev.ai-hub.app",
     "productName": "ai-hub",
+    "asar": false,
     "files": [
       "electron/**/*",
-      "src/**/*",
       "dist/web/**/*",
       "package.json"
     ],
@@ -63,7 +71,6 @@
         "AppImage"
       ]
     },
-    "asar": false,
     "artifactName": "${productName}-${version}-${arch}.${ext}",
     "publish": [
       {

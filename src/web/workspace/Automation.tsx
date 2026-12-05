@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react"
-import type { PermissionMode, ProviderId } from "../../shared/schema.ts"
+import type { PermissionMode, HarnessId } from "../../shared/schema.ts"
 import type { Pipeline, PipelineInput, Step } from "../../shared/workspaces.ts"
 import { ConfirmDialog } from "../ConfirmDialog.tsx"
 import { httpFields, insertVariable, newStep, serializeHttp, validateVariablePath } from "./model.ts"
@@ -167,10 +167,9 @@ function StepEditor({
               <label>
                 Agent
                 <select
-                  value={draft.provider ?? "demo"}
-                  onChange={(event) => update({ provider: event.target.value as ProviderId })}
+                  value={draft.provider ?? "claude"}
+                  onChange={(event) => update({ provider: event.target.value as HarnessId })}
                 >
-                  <option>demo</option>
                   <option>claude</option>
                   <option>codex</option>
                 </select>

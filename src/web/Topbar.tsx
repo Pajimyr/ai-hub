@@ -14,10 +14,11 @@ interface Props {
   readonly onToggleSidebar: () => void
   readonly onRename: (title: string) => void
   readonly onOrganize: (thread: Thread, patch: UpdateThreadBody, label: string) => void
+  readonly onAgent?: () => void
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, onOrganize, onDelete }: Props) {
+export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, onOrganize, onDelete, onAgent }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -105,6 +106,7 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
           Σ ↑ {formatTokens(total.input)} · ↓ {formatTokens(total.output)}
         </span>
       )}
+      {onAgent && <button type="button" className="btn agent-open" aria-label="Správa agenta" onClick={onAgent}><Icon name="sliders" size="s" />Agent</button>}
       {thread && menu?.kind === "thread" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(undefined)} label="Thread">
           {section === "pinned" ? (

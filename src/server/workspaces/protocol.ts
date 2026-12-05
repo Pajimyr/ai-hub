@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { DecisionBody, ProviderId, Usage } from "../../shared/schema.ts"
+import { DecisionBody, HarnessId, Usage } from "../../shared/schema.ts"
 
 const Model = Schema.Struct({
   id: Schema.String,
@@ -8,8 +8,8 @@ const Model = Schema.Struct({
   efforts: Schema.Array(Schema.String),
   older: Schema.optionalKey(Schema.Boolean)
 })
-const Provider = Schema.Struct({
-  id: ProviderId,
+const HarnessDescriptor = Schema.Struct({
+  id: HarnessId,
   name: Schema.String,
   available: Schema.Boolean,
   models: Schema.Array(Model)
@@ -20,7 +20,7 @@ export const WorkerPoll = Schema.Struct({
   roots: Schema.Array(Schema.String),
   workspaceRoots: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   os: Schema.optionalKey(Schema.String),
-  providers: Schema.Array(Provider),
+  providers: Schema.Array(HarnessDescriptor),
   active: Schema.Array(Schema.String)
 })
 const Tool = Schema.Struct({

@@ -1,10 +1,11 @@
+import { HarnessAction, HarnessSection } from "../shared/harness.ts"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import {
   CreateProjectBody,
   CreateThreadBody,
   DecisionBody,
-  ProviderId,
+  HarnessId,
   SendMessageBody,
   Settings,
   UpdateProjectBody,
@@ -64,7 +65,7 @@ const listCommands = respond(Effect.gen(function*() {
   const chat = yield* Chat
   const request = yield* HttpServerRequest.HttpServerRequest
   const query = new URL(request.url, "http://localhost").searchParams
-  const provider = yield* Schema.decodeUnknownEffect(ProviderId)(query.get("provider"))
+  const provider = yield* Schema.decodeUnknownEffect(HarnessId)(query.get("provider"))
   return yield* chat.commands(provider, query.get("cwd") ?? "")
 }))
 
@@ -96,6 +97,21 @@ const preview = Effect.gen(function*() {
 }).pipe(Effect.catch(() => Effect.succeed(HttpServerResponse.text("Náhled není k dispozici", { status: 404 }))))
 
 export const apiRoutes = () => Layer.mergeAll(
+  HttpRouter.add("GET", "/api/threads/:id/harness", respond(Effect.gen(function*() {
+    const chat = yield* Chat, query = yield* queryParams
+    const section = yield* Schema.decodeUnknownEffect(HarnessSection)(query.get("section") ?? "summary")
+    return yield* chat.harnessView(yield* threadId, section, query.get("sessionId") ?? undefined)
+  }))),
+  HttpRouter.add("POST", "/api/threads/:id/harness", respond(Effect.gen(function*() {
+    const chat = yield* Chat, hub = yield* Hub, actor = yield* Actor, id = yield* threadId
+    const action = yield* body(HarnessAction)
+    const snapshot = yield* chat.events.pipe(Stream.take(1), Stream.runCollect)
+    const event = snapshot[0]
+    const thread = event?.type === "snapshot" ? event.threads.find((t) => t.id === id) : undefined
+    if (thread) yield* Effect.try({ try: () => hub.assertMode(actor.workspaceId, thread.mode), catch: () => new ChatError({ status: 403, message: "Režim překračuje pravidla workspace" }) })
+    hub.noteActor(actor.workspaceId, id, actor.accountId)
+    return yield* chat.harnessAction(id, action)
+  }))),
   HttpRouter.add("GET", "/api/ping", HttpServerResponse.text("ok")),
   HttpRouter.add("GET", "/api/commands", listCommands),
   HttpRouter.add("GET", "/api/folders", folders),

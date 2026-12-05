@@ -2,15 +2,15 @@ import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { safeName } from "../src/server/attachments.ts"
 import { reject } from "../src/server/guard.ts"
-import { slashCommand } from "../src/server/providers/util.ts"
+import { slashCommand } from "../src/server/harness/util.ts"
 import { parseIssues } from "../src/server/folders.ts"
 import { previewKind } from "../src/shared/files.ts"
 import { issueTrigger, matchCommands, matchIssues, mentioned, splitMentions } from "../src/web/triggers.ts"
 import { searchThreads } from "../src/web/search.ts"
 import { buildPrompt } from "../src/server/prompt.ts"
-import { claudeMapper } from "../src/server/providers/claude.ts"
-import { answerServerRequest, codexTool } from "../src/server/providers/codex.ts"
-import type { ApprovalRequest, TurnRequest } from "../src/server/providers/types.ts"
+import { claudeMapper } from "../src/server/harness/claude.ts"
+import { answerServerRequest, codexTool } from "../src/server/harness/codex.ts"
+import type { ApprovalRequest, TurnRequest } from "../src/server/harness/types.ts"
 import { answerBuilder } from "../src/server/turn.ts"
 import { salvageSettings, recover } from "../src/server/store.ts"
 import { workspaceName } from "../src/server/chat.ts"
@@ -20,13 +20,13 @@ import { AppData, type Thread } from "../src/shared/schema.ts"
 const thread: Thread = {
   id: "t",
   title: "x",
-  provider: "demo",
+  provider: "claude",
   model: "demo-fast",
   cwd: "/tmp",
   mode: "ask",
   createdAt: 0,
   updatedAt: 0,
-  session: { provider: "demo", id: "s" },
+  session: { provider: "claude", id: "s" },
   messages: [
     { id: "m", role: "assistant", text: "ah", parts: [{ type: "text", text: "ah" }], createdAt: 0, status: "streaming" }
   ]

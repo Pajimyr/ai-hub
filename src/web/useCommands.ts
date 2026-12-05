@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
-import type { CommandInfo, ProviderId } from "../shared/schema.ts"
+import type { CommandInfo, HarnessId } from "../shared/schema.ts"
 import { api } from "./api.ts"
 
 /** Loads the command list the first time a slash is typed for a provider and folder. */
 export const useCommands = (
-  provider: ProviderId,
+  provider: HarnessId,
   cwd: string,
   wanted: boolean,
   onError: (cause: unknown) => void

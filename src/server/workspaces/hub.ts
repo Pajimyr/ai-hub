@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { NodeServices } from "@effect/platform-node"
 import { Context, Layer, ManagedRuntime } from "effect"
-import type { PermissionMode, ProviderId, Settings } from "../../shared/schema.ts"
+import type { PermissionMode, Settings } from "../../shared/schema.ts"
 import {
   canManage,
   modeRank,
@@ -13,7 +13,7 @@ import {
   type WorkspacesView
 } from "../../shared/workspaces.ts"
 import { Chat, ChatLive } from "../chat.ts"
-import { Providers } from "../providers/index.ts"
+import { HarnessRuntime } from "../harness/index.ts"
 import { StoreLive } from "../store.ts"
 import { Broker } from "./broker.ts"
 import { materializeSkills } from "./resources.ts"
@@ -43,11 +43,11 @@ const requireName = (name: string) => {
   return trimmed
 }
 
-const runtimeFor = (dataDir: string, providers: Providers["Service"]) =>
+const runtimeFor = (dataDir: string, providers: HarnessRuntime["Service"]) =>
   ManagedRuntime.make(
     ChatLive.pipe(
       Layer.provide(
-        Layer.mergeAll(StoreLive(dataDir, providers.demo.remote), Layer.succeed(Providers, providers))
+        Layer.mergeAll(StoreLive(dataDir, providers.remote), Layer.succeed(HarnessRuntime, providers))
       ),
       Layer.provide(NodeServices.layer)
     )
@@ -60,7 +60,7 @@ export class WorkspaceHub {
   constructor(
     readonly dataDir: string,
     token: string,
-    readonly providers: Providers["Service"]
+    readonly providers: HarnessRuntime["Service"]
   ) {
     this.disk = new Disk(join(dataDir, "workspaces.json"), () => ({
       accounts: [{ id: "owner", name: "Vlastník", token }],
@@ -203,39 +203,18 @@ export class WorkspaceHub {
     let runtime = this.runtimes.get(id)
     if (!runtime) {
       const resources = () => this.workspace(id).resources
-      const providers =
-        workspace.kind === "local"
-          ? (Object.fromEntries(
-              Object.entries(this.providers).map(([key, provider]) => [
-                key,
-                {
-                  ...provider,
-                  run: (request: Parameters<typeof provider.run>[0]) => {
-                    const captured = structuredClone(resources())
-                    return provider.run({
-                      ...request,
-                      resources: captured,
-                      skillsRoot: materializeSkills(
-                        captured,
-                        join(this.dataDir, "workspaces", id, "skill-snapshots")
-                      )
-                    })
-                  }
-                }
-              ])
-            ) as Providers["Service"])
-          : (Object.fromEntries(
-              Object.entries(this.providers).map(([key, provider]) => [
-                key,
-                this.broker.provider(id, key as ProviderId, provider.info, (threadId) => ({
-                  threadId,
-                  ...(this.disk.value.actors[`${id}:${threadId}`] ?? {
-                    actorId: Object.keys(workspace.members)[0]!
-                  }),
-                  resources: resources()
-                }))
-              ])
-            ) as Providers["Service"])
+      const providers: HarnessRuntime["Service"] = workspace.kind === "local" ? {
+        ...this.providers,
+        execute: (harnessId, request) => {
+          const captured = structuredClone(resources())
+          return this.providers.execute(harnessId, { ...request, resources: captured,
+            skillsRoot: materializeSkills(captured, join(this.dataDir, "workspaces", id, "skill-snapshots")) })
+        }
+      } : this.broker.runtime(id, this.providers.infos, (threadId) => ({
+        threadId,
+        ...(this.disk.value.actors[`${id}:${threadId}`] ?? { actorId: Object.keys(workspace.members)[0]! }),
+        resources: resources()
+      }))
       // Preserve the existing local data and attachments in place.
       runtime = runtimeFor(id === "local" ? this.dataDir : join(this.dataDir, "workspaces", id), providers)
       this.runtimes.set(id, runtime)

@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { PermissionMode, ProviderId, type ProviderInfo } from "./schema.ts"
+import { PermissionMode, HarnessId, type HarnessRuntimeInfo } from "./schema.ts"
 
 export const Role = Schema.Literals(["owner", "admin", "member"])
 export type Role = typeof Role.Type
@@ -26,7 +26,7 @@ export const CreateWorkspace = Schema.Struct({
 export const Step = Schema.Struct({
   kind: Schema.Literals(["agent", "http", "approval"]),
   value: Schema.String,
-  provider: Schema.optionalKey(ProviderId),
+  provider: Schema.optionalKey(HarnessId),
   model: Schema.optionalKey(Schema.String),
   mode: Schema.optionalKey(PermissionMode)
 })
@@ -68,7 +68,7 @@ export interface WorkerInfo {
   approved: string[]
   roots: string[]
   workspaceRoots?: Record<string, string[]>
-  providers: readonly ProviderInfo[]
+  providers: readonly HarnessRuntimeInfo[]
   os?: string
   lastSeen: number
   ownerId: string

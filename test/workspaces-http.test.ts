@@ -28,7 +28,7 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
   const logs: string[] = []
   let server: ChildProcess | undefined, worker: ChildProcess | undefined
   const launch = () => {
-    const child = spawn(process.execPath, ["--import", "tsx", "src/server/main.ts"], {
+    const child = spawn(process.execPath, ["--import", "tsx", "test/fixtures/workspace-server.ts"], {
       env: { ...process.env, PORT: String(port), AI_HUB_DATA: dir, AI_HUB_WORK_ROOT: join(dir, "work") },
       stdio: ["ignore", "pipe", "pipe"]
     })
@@ -93,7 +93,7 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
       403
     )
     const registered = (await action("worker", { name: "Test worker" })).data as { token: string; id: string }
-    worker = spawn(process.execPath, ["--import", "tsx", "src/server/worker.ts"], {
+    worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/worker.ts"], {
       env: {
         ...process.env,
         AI_HUB_URL: base,
@@ -115,7 +115,7 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
     expect((await action("approve-worker", { workerId: registered.id })).status).toBe(200)
     const thread = (
       await request(`/api/threads?workspace=${workspace.id}`, "POST", {
-        provider: "demo",
+        provider: "claude",
         model: "demo-fast"
       })
     ).data as Thread
@@ -163,7 +163,7 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
     )
     expect(((await request("/api/workspaces")).data as WorkspacesView).runs).toHaveLength(1)
     expect((await snapshot("local")).threads).toEqual([])
-    const fileThread = (await request(`/api/threads?workspace=${workspace.id}`, "POST", { provider: "demo", model: "demo-fast" })).data as Thread
+    const fileThread = (await request(`/api/threads?workspace=${workspace.id}`, "POST", { provider: "claude", model: "demo-fast" })).data as Thread
     const upload = (await request(`/api/threads/${fileThread.id}/attachments?workspace=${workspace.id}`, "POST", { name: "input.txt", data: Buffer.from("worker attachment").toString("base64") })).data as { id: string }
     expect((await request(`/api/threads/${fileThread.id}/messages?workspace=${workspace.id}`, "POST", { text: "Read attached input", attachments: [upload.id] })).status).toBe(200)
     await wait(async () => (await snapshot(workspace.id)).threads.find((t) => t.id === fileThread.id)?.messages.at(-1)?.status === "done", "remote attachment")
@@ -180,7 +180,7 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
           threadId: "",
           keyPath: "issue.id",
           steps: [
-            { kind: "agent", value: "/tool", provider: "demo", model: "demo-fast" },
+            { kind: "agent", value: "/tool", provider: "claude", model: "demo-fast" },
             { kind: "approval", value: "Review" }
           ]
         }

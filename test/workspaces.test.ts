@@ -3,8 +3,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { Stream } from "effect"
-import { demoProvider } from "../src/server/providers/demo.ts"
-import type { Provider } from "../src/server/providers/types.ts"
+import { fixtureRuntime } from "./fixtures/harness.ts"
+import type { HarnessRuntime } from "../src/server/harness/index.ts"
 import { Broker, type Job } from "../src/server/workspaces/broker.ts"
 import { emptyResources, newAccount, WorkspaceHub } from "../src/server/workspaces/hub.ts"
 import { Pipelines } from "../src/server/workspaces/pipelines.ts"
@@ -18,11 +18,7 @@ const dir = () => {
   dirs.push(path)
   return path
 }
-const providers = {
-  demo: demoProvider,
-  claude: { ...demoProvider, info: { ...demoProvider.info, id: "claude" as const } },
-  codex: { ...demoProvider, info: { ...demoProvider.info, id: "codex" as const } }
-}
+const providers = fixtureRuntime
 const hub = (path = dir()) => {
   const h = new WorkspaceHub(path, "test-token", providers)
   hubs.push(h)
@@ -45,7 +41,7 @@ const pollInput = (ids: string[], active: string[] = []) => ({
   capacity: 1,
   workspaces: ids,
   roots: ["/work"],
-  providers: [demoProvider.info],
+  providers: fixtureRuntime.infos,
   active
 })
 const job = (id: string, workspaceId: string, createdAt: number, patch: Partial<Job> = {}): Job => ({
@@ -53,7 +49,7 @@ const job = (id: string, workspaceId: string, createdAt: number, patch: Partial<
   workspaceId,
   threadId: id,
   actorId: "owner",
-  provider: "demo",
+  provider: "claude",
   status: "queued",
   createdAt,
   request: {
@@ -77,7 +73,7 @@ describe("workspace boundaries and membership", () => {
       a = h.create("owner", "A", "local"),
       b = h.create("owner", "B", "local")
     const chat = await h.chat(a.id)
-    const thread = await h.runtime(a.id).runPromise(chat.createThread(undefined, "demo", "demo-fast"))
+    const thread = await h.runtime(a.id).runPromise(chat.createThread(undefined, "claude", "demo-fast"))
     await h.runtime(a.id).runPromise(chat.createProject(dir()))
     const events = await snapshot(h, b)
     expect(events[0]).toMatchObject({ type: "snapshot", threads: [], projects: [] })
@@ -218,7 +214,7 @@ describe("worker scheduling and durable recovery", () => {
       w = first.create("owner", "Server", "server")
     const chat = await first.chat(w.id),
       runtime = first.runtime(w.id)
-    const thread = await runtime.runPromise(chat.createThread(undefined, "demo", "demo-fast"))
+    const thread = await runtime.runPromise(chat.createThread(undefined, "claude", "demo-fast"))
     await runtime.runPromise(
       chat.send(thread.id, "accepted", [], [], () => first.noteActor(w.id, thread.id, "owner"))
     )
@@ -321,14 +317,14 @@ describe("pipelines and resources", () => {
   it("captures resources at the start of a local run", async () => {
     const path = dir()
     let seen: unknown
-    const capture: Provider = {
-      ...demoProvider,
-      run: async (request) => {
+    const capture: HarnessRuntime["Service"] = {
+      ...fixtureRuntime,
+      execute: async (_id, request) => {
         seen = structuredClone(request.resources)
         request.emit({ type: "completed" })
       }
     }
-    const h = new WorkspaceHub(path, "test", { ...providers, demo: capture })
+    const h = new WorkspaceHub(path, "test", capture)
     hubs.push(h)
     const w = h.create("owner", "Local", "local")
     const chat = await h.chat(w.id)
@@ -336,7 +332,7 @@ describe("pipelines and resources", () => {
       ...w.resources,
       skills: [{ name: "one", content: "original", revision: "1", source: "repo" }]
     }
-    const thread = await h.runtime(w.id).runPromise(chat.createThread(undefined, "demo", "demo-fast"))
+    const thread = await h.runtime(w.id).runPromise(chat.createThread(undefined, "claude", "demo-fast"))
     await h.runtime(w.id).runPromise(chat.send(thread.id, "hi", [], []))
     w.resources = emptyResources()
     await wait(() => !!seen)

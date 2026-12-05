@@ -1,3 +1,5 @@
+import type { HarnessAction, HarnessActionResult, HarnessSection, HarnessView, HarnessExecution } from "../shared/harness.ts"
+import { harnessCapabilities, inspectHarness, nativeHistory, forkNativeSession } from "./harness.ts"
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
@@ -14,8 +16,7 @@ import {
   type ProjectInfo,
   type Decision,
   type Message,
-  type ProviderId,
-  type ProviderInfo,
+  type HarnessId,
   type ServerEvent,
   type SessionRef,
   type Settings,
@@ -30,8 +31,8 @@ import { attachmentFiles } from "./attachments.ts"
 import { listFolders, listIssues } from "./folders.ts"
 import { previewPdf } from "./preview.ts"
 import { buildPrompt, titleFrom, withIssues } from "./prompt.ts"
-import { Providers } from "./providers/index.ts"
-import type { ApprovalRequest, ProviderEvent, StoredFile, TurnRequest } from "./providers/types.ts"
+import { HarnessRuntime } from "./harness/index.ts"
+import type { ApprovalRequest, HarnessEvent, StoredFile, TurnRequest } from "./harness/types.ts"
 import { Store } from "./store.ts"
 import { answerBuilder, type PartChange } from "./turn.ts"
 
@@ -43,8 +44,10 @@ export class ChatError extends Data.TaggedError("ChatError")<{
 type ChatEffect<A = void> = Effect.Effect<A, ChatError>
 
 export class Chat extends Context.Service<Chat, {
+  readonly harnessView: (id: string, section: HarnessSection, sessionId?: string) => ChatEffect<HarnessView>
+  readonly harnessAction: (id: string, action: HarnessAction) => ChatEffect<HarnessActionResult>
   readonly events: Stream.Stream<ServerEvent>
-  readonly createThread: (projectId: string | undefined, provider: ProviderId, model: string, automation?: boolean) => ChatEffect<Thread>
+  readonly createThread: (projectId: string | undefined, provider: HarnessId, model: string, automation?: boolean) => ChatEffect<Thread>
   readonly createProject: (path: string) => ChatEffect<Project>
   readonly updateProject: (id: string, patch: UpdateProjectBody) => ChatEffect
   readonly removeProject: (id: string) => ChatEffect
@@ -63,7 +66,7 @@ export class Chat extends Context.Service<Chat, {
   ) => ChatEffect
   readonly upload: (id: string, name: string, data: string) => ChatEffect<Attachment>
   readonly attachment: (id: string, attachmentId: string) => ChatEffect<StoredFile>
-  readonly commands: (provider: ProviderId, cwd: string) => ChatEffect<ReadonlyArray<CommandInfo>>
+  readonly commands: (provider: HarnessId, cwd: string) => ChatEffect<ReadonlyArray<CommandInfo>>
   readonly interrupt: (id: string) => ChatEffect
   readonly decide: (threadId: string, approvalId: string, decision: Decision) => ChatEffect
   readonly updateSettings: (settings: Settings) => ChatEffect
@@ -104,8 +107,9 @@ export const ChatLive = Layer.effect(
   Chat,
   Effect.gen(function*() {
     const store = yield* Store
-    const providers = yield* Providers
-    const remote = providers.demo.remote === true
+    const harnessRuntime = yield* HarnessRuntime
+    const harnessInfo = (id: HarnessId) => harnessRuntime.infos.find((info) => info.id === id)
+    const remote = harnessRuntime.remote === true
     const validateDir = (input: string) => remote
       ? isAbsolute(input) ? Effect.succeed(resolve(input)) : Effect.fail(new ChatError({ status: 400, message: "Worker vyžaduje absolutní cestu" }))
       : directory(input)
@@ -134,10 +138,9 @@ export const ChatLive = Layer.effect(
     const stop = (id: string) => {
       stoppedByUser.add(id)
       const thread = store.thread(id)
-      if (thread) providers[thread.provider].interrupt?.(id)
+      if (thread) harnessRuntime.interrupt?.(id)
       return FiberMap.remove(running, id)
     }
-    const providerInfos = (): ReadonlyArray<ProviderInfo> => Object.values(providers).map((p) => p.info)
 
     const approvalsFor = (threadId: string) =>
       [...waiting.values()].filter((w) => w.threadId === threadId).map((w) => w.approval)
@@ -189,15 +192,16 @@ export const ChatLive = Layer.effect(
           : Effect.fail(new ChatError({ status: 404, message: "Thread neexistuje" }))
       })
 
-    const requireModel = (provider: ProviderId, model: string): ChatEffect => {
-      const info = providers[provider].info
+    const requireModel = (provider: HarnessId, model: string): ChatEffect => {
+      const info = harnessInfo(provider)
+      if (!info) return Effect.fail(new ChatError({ status: 400, message: `Neznámý harness ${provider}` }))
       return info.models.some((m) => m.id === model)
         ? Effect.void
         : Effect.fail(new ChatError({ status: 400, message: `Neznámý model ${model} pro ${info.name}` }))
     }
 
-    const supportsEffort = (provider: ProviderId, model: string, effort: string) =>
-      providers[provider].info.models.some((m) => m.id === model && m.efforts.includes(effort))
+    const supportsEffort = (provider: HarnessId, model: string, effort: string) =>
+      harnessInfo(provider)?.models.some((m) => m.id === model && m.efforts.includes(effort)) ?? false
 
     const threadsDir = remote ? join(process.env.AI_HUB_WORK_ROOT ?? join(homedir(), "ai-hub-workspaces"), basename(store.dataDir), "threads") : join(store.dataDir, "threads")
 
@@ -205,7 +209,7 @@ export const ChatLive = Layer.effect(
       store.projects().map((p) => ({ ...p, missing: !remote && !existsSync(p.path) }))
     /** What the clients were last told, so the timer only speaks up when a folder appears or vanishes. */
     let announced = ""
-    let announcedProviders = ""
+    let announcedHarnessRuntime = ""
     const publishProjects = () => {
       const infos = projectInfos()
       announced = JSON.stringify(infos.map((p) => p.missing))
@@ -243,7 +247,8 @@ export const ChatLive = Layer.effect(
       reply: Message,
       prompt: string,
       attached: ReadonlyArray<StoredFile>,
-      resume: string | undefined
+      resume: string | undefined,
+      execution?: HarnessExecution
     ) => {
       const answer = answerBuilder()
       let sessionId = resume
@@ -257,7 +262,7 @@ export const ChatLive = Layer.effect(
         emit({ ...change, threadId: thread.id, messageId: reply.id })
       }
 
-      const onEvent = (event: ProviderEvent) => {
+      const onEvent = (event: HarnessEvent) => {
         switch (event.type) {
           case "session":
             sessionId = event.id
@@ -299,6 +304,7 @@ export const ChatLive = Layer.effect(
           aborted = true
         })
         const request: TurnRequest = {
+          execution,
           threadId: thread.id,
           replyId: reply.id,
           project: !!thread.projectId,
@@ -314,7 +320,7 @@ export const ChatLive = Layer.effect(
           emit: onEvent,
           ask: ask(thread.id, controller.signal)
         }
-        const finished = providers[thread.provider].run(request)
+        const finished = harnessRuntime.execute(thread.provider, request)
         finished.then(
           () => done(Effect.void),
           (cause: unknown) => done(Effect.fail(cause instanceof Error ? cause : new Error(String(cause))))
@@ -369,7 +375,8 @@ export const ChatLive = Layer.effect(
       attachmentIds: ReadonlyArray<string>,
       issues: ReadonlyArray<IssueRef>,
       onAccepted?: (replyId: string) => void,
-      freshSession = false
+      freshSession = false,
+      execution?: HarnessExecution
     ) =>
       Effect.gen(function*() {
         let thread = yield* requireThread(id)
@@ -383,7 +390,7 @@ export const ChatLive = Layer.effect(
         if (yield* FiberMap.has(running, id)) {
           return yield* new ChatError({ status: 409, message: "AI ještě odpovídá" })
         }
-        if (!providers[thread.provider].info.available) {
+        if (!harnessInfo(thread.provider)?.available) {
           return yield* new ChatError({ status: 409, message: `CLI pro ${thread.provider} není dostupné` })
         }
         yield* requireModel(thread.provider, thread.model)
@@ -403,7 +410,7 @@ export const ChatLive = Layer.effect(
         yield* validateDir(thread.cwd)
 
         const session = thread.session
-        const resume = !freshSession && session?.provider === thread.provider && session.cwd === thread.cwd && (providers[thread.provider].canResume?.(thread.id) ?? true) ? session.id : undefined
+        const resume = !freshSession && session?.provider === thread.provider && session.cwd === thread.cwd && (harnessRuntime.canResume?.(thread.id) ?? true) ? session.id : undefined
         const asked = withIssues(text, issues)
         // Even a resumed CLI session must receive inline slash commands in CLI syntax.
         const prompt = buildPrompt(resume ? [] : thread.messages, asked, (a) => files.find(id, a.id)?.path ?? a.name)
@@ -446,7 +453,7 @@ export const ChatLive = Layer.effect(
           const file = files.find(id, attachment.id)
           if (file) inputs.set(file.id, file)
         }
-        yield* FiberMap.run(running, id, runTurn(next, reply, prompt, [...inputs.values()], resume), { startImmediately: true })
+        yield* FiberMap.run(running, id, runTurn(next, reply, prompt, [...inputs.values()], resume, execution), { startImmediately: true })
       })
 
     // Reattach the persisted broker job by replyId, replaying its durable event log.
@@ -466,10 +473,10 @@ export const ChatLive = Layer.effect(
 
     /** Wakes snoozes that ran out and tells clients when a project folder appears or vanishes. */
     const tick = Effect.gen(function*() {
-      const infos = providerInfos()
-      if (JSON.stringify(infos) !== announcedProviders) {
-        announcedProviders = JSON.stringify(infos)
-        emit({ type: "providers", providers: infos })
+      const infos = harnessRuntime.infos
+      if (JSON.stringify(infos) !== announcedHarnessRuntime) {
+        announcedHarnessRuntime = JSON.stringify(infos)
+        emit({ type: "harnesses", harnesses: infos })
       }
       const now = Date.now()
       const due = store.threads().filter((t) => t.snoozedUntil !== undefined && t.snoozedUntil <= now)
@@ -489,7 +496,7 @@ export const ChatLive = Layer.effect(
               type: "snapshot",
               threads: store.threads(),
               settings: store.settings(),
-              providers: providerInfos(),
+              harnesses: harnessRuntime.infos,
               projects: projectInfos(),
               approvals: Object.fromEntries(store.threads().map((t) => [t.id, approvalsFor(t.id)]))
             })
@@ -600,6 +607,59 @@ export const ChatLive = Layer.effect(
             yield* store.save
           })
         ),
+
+      harnessView: (id, section, requestedSession) => Effect.gen(function*() {
+        const thread = yield* requireThread(id)
+        if (requestedSession && !/^[\w-]{1,200}$/.test(requestedSession)) return yield* new ChatError({ status: 400, message: "Neplatné ID session" })
+        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(thread.provider), ...(remote ? { listSessions: false, sessionHistory: false, forkSession: false, listModels: false, listSkills: false, listMcpServers: false, readConfiguration: false } : {}) }
+        const available = harnessInfo(thread.provider)?.available ?? false
+        const sessionId = thread.session?.provider === thread.provider && thread.session.cwd === thread.cwd ? thread.session.id : undefined
+        if (section === "summary") return { name: harnessInfo(thread.provider)!.name, capabilities, available, ...(sessionId ? { sessionId } : {}) }
+        const feature = { sessions: "listSessions", history: "sessionHistory", models: "listModels", skills: "listSkills", mcp: "listMcpServers", configuration: "readConfiguration" }[section]
+        if (!capabilities[feature] || !available) return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
+        const detail = yield* Effect.tryPromise({ try: () => inspectHarness(thread.provider, thread.cwd, section, requestedSession || sessionId), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Načtení selhalo" }) })
+        return { name: harnessInfo(thread.provider)!.name, capabilities, available, ...(sessionId ? { sessionId } : {}), ...detail }
+      }),
+
+      harnessAction: (id, action) => lock.withPermit(Effect.gen(function*() {
+        const source = yield* requireThread(id)
+        if (yield* FiberMap.has(running, id)) return yield* new ChatError({ status: 409, message: "Nejdřív zastav probíhající odpověď" })
+        const capabilities: Readonly<Record<string, boolean>> = { ...harnessCapabilities(source.provider), ...(remote ? { forkSession: false, sessionHistory: false } : {}) }
+        if (!harnessInfo(source.provider)?.available || !capabilities[action.action === "newSession" ? "startSession" : action.action]) {
+          return yield* new ChatError({ status: 409, message: "Tato funkce není pro zvoleného providera dostupná" })
+        }
+        if (action.action === "compact" || action.action === "runTurn") {
+          if (action.action === "compact" && (!source.session || source.session.provider !== source.provider || source.session.cwd !== source.cwd)) return yield* new ChatError({ status: 409, message: "Nejdřív spusť konverzaci se session" })
+          const text = action.action === "compact" ? `/compact ${action.instructions ?? ""}`.trim() : action.message.trim()
+          if (text.length > 100_000 || (action.action === "runTurn" && action.schema && JSON.stringify(action.schema).length > 100_000)) return yield* new ChatError({ status: 400, message: "Zadání nebo schéma je příliš dlouhé" })
+          yield* send(id, text, [], [], undefined, false, { mode: action.action, ...(action.action === "runTurn" && action.schema ? { schema: action.schema } : {}) })
+          return {}
+        }
+        let sessionId: string | undefined
+        let messages: ReadonlyArray<Message> = []
+        if (action.action !== "newSession") {
+          sessionId = action.sessionId.trim()
+          if (!sessionId || !/^[\w-]{1,200}$/.test(sessionId)) return yield* new ChatError({ status: 400, message: "Neplatné ID session" })
+          if (source.session?.id === sessionId) messages = source.messages
+          else if (capabilities.sessionHistory) {
+            const history = yield* Effect.tryPromise({ try: () => nativeHistory(source.provider, source.cwd, sessionId!), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Historii nelze načíst" }) })
+            messages = history.map((entry) => ({ id: randomUUID(), role: entry.role, text: entry.text, status: "done" as const, createdAt: Date.now() }))
+          }
+          if (action.action === "forkSession") sessionId = yield* Effect.tryPromise({ try: () => forkNativeSession(source.provider, source.cwd, sessionId!), catch: (cause) => new ChatError({ status: 400, message: cause instanceof Error ? cause.message : "Větvení selhalo" }) })
+        }
+        const now = Date.now()
+        const created: Thread = {
+          id: randomUUID(), title: action.action === "forkSession" ? `${source.title} (větev)` : action.action === "newSession" ? "Nový thread" : `Session ${sessionId?.slice(0, 8)}`,
+          provider: source.provider, model: source.model, mode: source.mode, cwd: source.cwd,
+          ...(source.projectId ? { projectId: source.projectId } : {}), ...(source.effort ? { effort: source.effort } : {}),
+          createdAt: now, updatedAt: now, returnedAt: now,
+          messages: messages.map((message) => ({ ...message, id: randomUUID(), attachments: undefined })),
+          ...(sessionId ? { session: { provider: source.provider, id: sessionId, cwd: source.cwd } } : {})
+        }
+        yield* putThread(created)
+        yield* store.save
+        return { thread: created }
+      })),
 
       send: (id, text, attachments, issues, onAccepted, freshSession) => lock.withPermit(send(id, text, attachments, issues, onAccepted, freshSession)),
 
@@ -716,7 +776,7 @@ export const ChatLive = Layer.effect(
           const key = `${provider}\n${folder}`
           let cached = commandCache.get(key)
           if (!cached || Date.now() - cached.at > 60_000) {
-            cached = { at: Date.now(), list: providers[provider].commands(folder) }
+            cached = { at: Date.now(), list: harnessRuntime.commands(provider, folder) }
             commandCache.set(key, cached)
           }
           const list = cached.list

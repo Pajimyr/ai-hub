@@ -1,9 +1,10 @@
+import type { HarnessRuntime } from "../harness/index.ts"
 import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import type { Decision, ProviderId, ProviderInfo } from "../../shared/schema.ts"
+import type { Decision, HarnessRuntimeInfo } from "../../shared/schema.ts"
 import type { ResourceConfig, WorkerInfo, WorkRun } from "../../shared/workspaces.ts"
-import type { ApprovalRequest, Provider, ProviderEvent, TurnRequest } from "../providers/types.ts"
+import type { ApprovalRequest, HarnessEvent, TurnRequest } from "../harness/types.ts"
 import type { WorkerPoll } from "./protocol.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
@@ -13,7 +14,7 @@ export interface Job extends WorkRun {
     files: { originalPath?: string; id: string; name: string; mime: string; size: number; data: string }[]
   }
   resources: ResourceConfig
-  events: ProviderEvent[]
+  events: HarnessEvent[]
   approval?: { id: string; request: ApprovalRequest; decision?: Decision }
 }
 interface Worker extends WorkerInfo {
@@ -148,7 +149,7 @@ export class Broker {
     worker: Worker,
     id: string,
     offset: number,
-    events: readonly ProviderEvent[],
+    events: readonly HarnessEvent[],
     approval?: Job["approval"],
     done?: boolean
   ) {
@@ -184,25 +185,25 @@ export class Broker {
     }
   }
   readonly asking = new Set<string>()
-  provider(
+  runtime(
     workspaceId: string,
-    providerId: ProviderId,
-    info: ProviderInfo,
+    infos: ReadonlyArray<HarnessRuntimeInfo>,
     context: (threadId: string) => {
       threadId: string
       actorId: string
       workerId?: string
       resources: ResourceConfig
     }
-  ): Provider {
-    const providerInfo = () => {
+  ): HarnessRuntime["Service"] {
+    const providerInfo = (info: HarnessRuntimeInfo) => {
+      const providerId = info.id
       const models = new Map(info.models.map((m) => [m.id, m]))
       for (const worker of this.disk.value.workers)
         if (worker.approved.includes(workspaceId) && worker.workspaces.includes(workspaceId)) {
           for (const model of worker.providers.find((p) => p.id === providerId)?.models ?? [])
             models.set(model.id, model)
         }
-      if (models.size === 0 && providerId !== "demo")
+      if (models.size === 0)
         models.set("default", { id: "default", label: "Podle nastavení workeru", efforts: [] })
       return { ...info, available: true, models: [...models.values()] }
     }
@@ -215,11 +216,9 @@ export class Broker {
         const job = previous(threadId)
         if (job) this.cancel(job.id)
       },
-      get info() {
-        return providerInfo()
-      },
+      get infos() { return infos.map(providerInfo) },
       commands: async () => [],
-      run: async (request) => {
+      execute: async (providerId, request) => {
         const ctx = context(request.threadId ?? "")
         const prior = previous(ctx.threadId)
         const requestedWorker = ctx.workerId ?? (prior?.status !== "abandoned" ? prior?.workerId : undefined)
@@ -250,6 +249,7 @@ export class Broker {
           resources: structuredClone(ctx.resources),
           events: [],
           request: {
+            execution: request.execution,
             replyId: request.replyId,
             project: request.project,
             threadId: request.threadId,

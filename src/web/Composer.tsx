@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react"
-import type { Attachment, IssueRef, ProviderId, Settings } from "../shared/schema.ts"
+import type { Attachment, IssueRef, HarnessId, Settings } from "../shared/schema.ts"
 import { AttachmentList } from "./AttachmentList.tsx"
 import { Icon } from "./Icon.tsx"
 import { SuggestMenu, type Suggestion } from "./SuggestMenu.tsx"
@@ -9,7 +9,7 @@ import { useIssues } from "./useIssues.ts"
 
 interface Props {
   readonly threadId: string
-  readonly provider: ProviderId
+  readonly provider: HarnessId
   readonly cwd: string
   readonly value: string
   readonly issues: ReadonlyArray<IssueRef>

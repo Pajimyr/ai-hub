@@ -126,7 +126,7 @@ describe("worker setup command", () => {
       "node -e 'process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(\"AI_HUB_\")))))'"
     )
     const environment = JSON.parse(
-      execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { PATH: process.env.PATH } })
+      execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { PATH: process.env.PATH, NODE_ENV: "test" } })
     )
     expect(environment).toEqual({
       AI_HUB_URL: input.origin,

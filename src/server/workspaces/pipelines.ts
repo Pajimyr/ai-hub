@@ -129,7 +129,7 @@ export class Pipelines {
       if (!run.threadId) {
         const step = run.pipeline.steps.find((s) => s.kind === "agent")
         const thread = await runtime.runPromise(
-          chat.createThread(undefined, step?.provider ?? "demo", step?.model ?? "demo-fast", true)
+          chat.createThread(undefined, step?.provider ?? "claude", step?.model ?? "default", true)
         )
         run.threadId = thread.id
         this.disk.value.bindings[binding] = thread.id
@@ -193,8 +193,8 @@ export class Pipelines {
             this.hub.assertMode(run.workspaceId, step.mode ?? "ask")
             await runtime.runPromise(
               chat.updateThread(run.threadId, {
-                provider: step.provider ?? "demo",
-                model: step.model ?? "demo-fast",
+                provider: step.provider ?? "claude",
+                model: step.model ?? "default",
                 mode: step.mode ?? "ask"
               })
             )

@@ -11,7 +11,7 @@ import { Hub, WorkspaceHub } from "./workspaces/hub.ts"
 import { PipelineService, workspaceGuard, workspaceRoutes } from "./workspaces/http.ts"
 import { Pipelines } from "./workspaces/pipelines.ts"
 import { apiRoutes } from "./http.ts"
-import { Providers, ProvidersLive } from "./providers/index.ts"
+import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 
 const port = Number(process.env.PORT ?? 4317)
 const dataDir = process.env.AI_HUB_DATA ?? join(homedir(), ".local", "share", "ai-hub")
@@ -39,12 +39,12 @@ const Banner = Layer.effectDiscard(
 )
 
 const HubLive = Layer.effect(Hub, Effect.gen(function*() {
-  const providers = yield* Providers
+  const providers = yield* HarnessRuntime
   const hub = new WorkspaceHub(dataDir, token, providers)
   yield* Effect.addFinalizer(() => Effect.promise(() => hub.close()))
   for (const workspace of hub.disk.value.workspaces) if (workspace.kind === "server") yield* Effect.promise(() => hub.chat(workspace.id))
   return hub
-})).pipe(Layer.provide(ProvidersLive))
+})).pipe(Layer.provide(HarnessRuntimeLive))
 const PipelineLive = Layer.effect(PipelineService, Effect.gen(function*() {
   const pipelines = new Pipelines(yield* Hub)
   yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.promise(() => pipelines.tick()), Effect.sleep("1 second"))))

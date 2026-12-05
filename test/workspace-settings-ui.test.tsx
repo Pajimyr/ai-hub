@@ -102,14 +102,14 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
           >
             <SettingsModal
               settings={{
-                defaultProvider: "demo",
+                defaultProvider: "claude",
                 defaultModel: "demo-fast",
                 defaultMode: "ask",
                 systemPrompt: "",
                 sendKey: "enter",
                 theme: "system"
               }}
-              providers={[]}
+              harnesses={[]}
               projects={[]}
               threads={[]}
               approvals={{}}

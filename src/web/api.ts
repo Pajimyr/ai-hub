@@ -1,3 +1,4 @@
+import type { HarnessAction, HarnessActionResult, HarnessSection, HarnessView } from "../shared/harness.ts"
 import { apiUrl, workspaceId } from "./workspace-api.ts"
 import type {
   Attachment,
@@ -7,26 +8,30 @@ import type {
   IssueList,
   IssueRef,
   Project,
-  ProviderId,
+  HarnessId,
   Settings,
   Thread,
   UpdateProjectBody,
-  UpdateThreadBody
-} from "../shared/schema.ts"
+  UpdateThreadBody,
+} from "../shared/schema.ts";
 
 const read = async <A>(response: Response): Promise<A> => {
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error ?? `Chyba ${response.status}`)
-  return data as A
-}
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? `Chyba ${response.status}`);
+  return data as A;
+};
 
 const base64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.addEventListener("load", () => resolve(String(reader.result).split(",")[1] ?? ""))
-    reader.addEventListener("error", () => reject(new Error(`Soubor ${file.name} nejde přečíst`)))
-    reader.readAsDataURL(file)
-  })
+    const reader = new FileReader();
+    reader.addEventListener("load", () =>
+      resolve(String(reader.result).split(",")[1] ?? ""),
+    );
+    reader.addEventListener("error", () =>
+      reject(new Error(`Soubor ${file.name} nejde přečíst`)),
+    );
+    reader.readAsDataURL(file);
+  });
 
 const get = async <A>(url: string, params: Record<string, string>) =>
   read<A>(await fetch(apiUrl(`${url}?${new URLSearchParams(params)}`)))
@@ -35,30 +40,52 @@ const request = async <A>(method: string, url: string, body: unknown = {}): Prom
   const response = await fetch(apiUrl(url), {
     method,
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body)
-  })
-  return read<A>(response)
-}
+    body: JSON.stringify(body),
+  });
+  return read<A>(response);
+};
 
 export const api = {
-  createThread: (projectId: string | undefined, provider: ProviderId, model: string) =>
-    request<Thread>("POST", "/api/threads", { ...(projectId ? { projectId } : {}), provider, model }),
-  createProject: (path: string) => request<Project>("POST", "/api/projects", { path }),
-  updateProject: (id: string, patch: UpdateProjectBody) => request("PATCH", `/api/projects/${id}`, patch),
+  harnessView: (id: string, section: HarnessSection = "summary", sessionId?: string) =>
+    get<HarnessView>(`/api/threads/${id}/harness`, { section, ...(sessionId ? { sessionId } : {}) }),
+  harnessAction: (id: string, action: HarnessAction) => request<HarnessActionResult>("POST", `/api/threads/${id}/harness`, action),
+  createThread: (
+    projectId: string | undefined,
+    provider: HarnessId,
+    model: string,
+  ) =>
+    request<Thread>("POST", "/api/threads", {
+      ...(projectId ? { projectId } : {}),
+      provider,
+      model,
+    }),
+  createProject: (path: string) =>
+    request<Project>("POST", "/api/projects", { path }),
+  updateProject: (id: string, patch: UpdateProjectBody) =>
+    request("PATCH", `/api/projects/${id}`, patch),
   removeProject: (id: string) => request("DELETE", `/api/projects/${id}`),
   folders: (path: string, hidden: boolean) =>
     get<FolderListing>("/api/folders", { path, hidden: hidden ? "1" : "0" }),
   issues: (cwd: string) => get<IssueList>("/api/issues", { cwd }),
-  updateThread: (id: string, patch: UpdateThreadBody) => request("PATCH", `/api/threads/${id}`, patch),
+  updateThread: (id: string, patch: UpdateThreadBody) =>
+    request("PATCH", `/api/threads/${id}`, patch),
   deleteThread: (id: string) => request("DELETE", `/api/threads/${id}`),
   send: (id: string, text: string, attachments: ReadonlyArray<string>, issues: ReadonlyArray<IssueRef>) =>
     request("POST", `/api/threads/${id}/messages`, { text, attachments, issues, ...(localStorage.getItem(`ai-hub.worker.${workspaceId()}`) ? { workerId: localStorage.getItem(`ai-hub.worker.${workspaceId()}`) } : {}) }),
   upload: async (id: string, file: File) =>
-    request<Attachment>("POST", `/api/threads/${id}/attachments`, { name: file.name, data: await base64(file) }),
-  commands: (provider: ProviderId, cwd: string) =>
+    request<Attachment>("POST", `/api/threads/${id}/attachments`, {
+      name: file.name,
+      data: await base64(file),
+    }),
+  commands: (provider: HarnessId, cwd: string) =>
     get<ReadonlyArray<CommandInfo>>("/api/commands", { provider, cwd }),
   interrupt: (id: string) => request("POST", `/api/threads/${id}/interrupt`),
   decide: (threadId: string, approvalId: string, decision: Decision) =>
-    request("POST", `/api/threads/${threadId}/approvals/${approvalId}`, decision),
-  saveSettings: (settings: Settings) => request("PUT", "/api/settings", settings)
-}
+    request(
+      "POST",
+      `/api/threads/${threadId}/approvals/${approvalId}`,
+      decision,
+    ),
+  saveSettings: (settings: Settings) =>
+    request("PUT", "/api/settings", settings),
+};

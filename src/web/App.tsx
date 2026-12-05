@@ -1,7 +1,11 @@
+"use client"
+
+import { HarnessDialog } from "./HarnessDialog.tsx"
+
 import { useCallback, useEffect, useRef, useState } from "react"
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../shared/limits.ts"
 import type { Attachment, IssueRef, Thread, UpdateThreadBody } from "../shared/schema.ts"
-import { badgeOf, organizing, sectionOf } from "../shared/threads.ts"
+import { badgeOf, organizing, sectionOf, isDraft as isDraftThread } from "../shared/threads.ts"
 import { api } from "./api.ts"
 import { InlineApprovals, QuestionBanner } from "./Approvals.tsx"
 import { Composer } from "./Composer.tsx"
@@ -63,6 +67,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   /** Issues picked with "#" for each draft. */
   const [picked, setPicked] = useState<ByThread<ReadonlyArray<IssueRef>>>({})
   const [sidebar, setSidebar] = useState(readSidebar)
+  const [agentOpen, setAgentOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [folder, setFolder] = useState<"add" | "find">()
   const [newMenu, setNewMenu] = useState<Anchor>()
@@ -76,11 +81,11 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   const search = useRef<HTMLInputElement>(null)
   const composerBox = useRef<HTMLDivElement | null>(null)
 
-  const { settings, providers, projects } = state
+  const { settings, harnesses, projects } = state
   // A link to a thread that is gone (a draft that was dropped) leads nowhere.
   const selectedId = state.loaded && wanted && !state.threads[wanted] ? undefined : wanted
   const thread: Thread | undefined = selectedId ? state.threads[selectedId] : undefined
-  const isDraft = thread !== undefined && thread.messages.length === 0
+  const isDraft = thread !== undefined && isDraftThread(thread)
   const project = thread?.projectId ? projects.find((p) => p.id === thread.projectId) : undefined
   const running = thread ? isRunning(thread) : false
   const approvals = (thread && state.approvals[thread.id]) || []
@@ -93,6 +98,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
 
   const select = useCallback((id: string | undefined) => {
     setSelectedId(id)
+    setAgentOpen(false)
     setError(undefined)
     history.replaceState(null, "", id ? `#${id}` : location.pathname + location.search)
     if (id && matchMedia(NARROW).matches) setSidebar((s) => ({ ...s, collapsed: true }))
@@ -109,8 +115,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
 
   const defaults = () => {
     if (!settings) return undefined
-    const usable = providers.find((p) => p.id === settings.defaultProvider && p.available)
-    const provider = usable ?? providers.find((p) => p.available)
+    const usable = harnesses.find((p) => p.id === settings.defaultProvider && p.available)
+    const provider = usable ?? harnesses.find((p) => p.available)
     const model = usable ? settings.defaultModel : provider?.models[0]?.id
     return provider && model ? { provider: provider.id, model } : undefined
   }
@@ -343,7 +349,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   const chips = thread && (
     <>
       <ModelChips
-        providers={providers}
+        harnesses={harnesses}
         provider={thread.provider}
         model={thread.model}
         effort={thread.effort ?? ""}
@@ -394,6 +400,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}
           onOrganize={organize}
           onDelete={setDeleting}
+          onAgent={thread ? () => setAgentOpen(true) : undefined}
         />
         {!state.connected && <p className="banner-top">Spojení se serverem vypadlo, zkouším znovu…</p>}
         {error && (
@@ -513,6 +520,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           </div>
         )}
       </main>
+      {agentOpen && thread && <HarnessDialog key={thread.id} thread={thread} onClose={() => setAgentOpen(false)} onSelect={select} onSettings={() => { setAgentOpen(false); setSettingsOpen(true) }} />}
       {newMenu && (
         <ProjectMenu
           anchor={newMenu}
@@ -557,7 +565,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         <SettingsModal
           initial={workspaceSettingsRequested ? "workspace" : undefined}
           settings={settings}
-          providers={providers}
+          harnesses={harnesses}
           projects={projects}
           threads={Object.values(state.threads)}
           approvals={state.approvals}

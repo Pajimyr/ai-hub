@@ -1,0 +1,14 @@
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  output: "standalone",
+  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk"],
+  outputFileTracingIncludes: { "/*": ["./node_modules/@openai/codex*/**/*"] },
+  reactStrictMode: true,
+  devIndicators: false,
+  poweredByHeader: false,
+  // Keep the existing browser interpretation of theme tokens. Lowering
+  // light-dark() changes the original shadow token and adds visible shadows.
+  experimental: { lightningCssFeatures: { exclude: ["light-dark"] } }
+}
+
+export default nextConfig

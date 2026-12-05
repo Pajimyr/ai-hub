@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
-import { Effect, ManagedRuntime } from "effect"
-import type { Decision } from "../shared/schema.ts"
-import { Providers, ProvidersLive } from "./providers/index.ts"
+import { Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { HarnessId, type Decision } from "../shared/schema.ts"
+import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 import type { Job } from "./workspaces/broker.ts"
 import { materializeSkills } from "./workspaces/resources.ts"
 import { workerDirectory } from "./workspaces/files.ts"
 import { Disk } from "./workspaces/disk.ts"
 
+export const runWorker = async (harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
 const origin = process.env.AI_HUB_URL ?? "http://127.0.0.1:4317"
 const token = process.env.AI_HUB_WORKER_TOKEN
 if (!token) throw new Error("Nastavte AI_HUB_WORKER_TOKEN a AI_HUB_URL")
@@ -22,8 +23,8 @@ const workspaceRoots = Object.fromEntries(
   )
 )
 const capacity = Number(process.env.AI_HUB_CAPACITY ?? 1)
-const runtime = ManagedRuntime.make(ProvidersLive)
-const providers = await runtime.runPromise(Providers)
+const runtime = ManagedRuntime.make(harnessLayer)
+const providers = await runtime.runPromise(HarnessRuntime)
 const spool = new Disk<{ jobs: Job[] }>(join(dir, "spool.json"), () => ({ jobs: [] }))
 const active = new Map<
   string,
@@ -44,7 +45,6 @@ const start = (job: Job) => {
   const state: { controller: AbortController; approval?: (decision: Decision) => void; approvalId?: string } =
     { controller }
   active.set(job.id, state)
-  const provider = providers[job.provider as keyof typeof providers]
   const emit = (event: Job["events"][number]) => {
     job.events.push(event)
     spool.save()
@@ -66,7 +66,7 @@ const start = (job: Job) => {
     if (job.request.project && !existsSync(cwd))
       throw new Error("Projekt na workeru neexistuje. Nejdřív připravte Git checkout.")
     mkdirSync(cwd, { recursive: true, mode: 0o700 })
-    await provider.run({
+    await providers.execute(Schema.decodeUnknownSync(HarnessId)(job.provider), {
       ...job.request,
       prompt,
       cwd,
@@ -135,7 +135,7 @@ while (true) {
       workspaces,
       roots,
       workspaceRoots,
-      providers: Object.values(providers).map((p) => p.info),
+      providers: providers.infos,
       active: [...active.keys()]
     })
     for (const id of result.cancel) active.get(id)?.controller.abort()
@@ -155,3 +155,7 @@ while (true) {
 }
 await runtime.runPromise(Effect.void)
 await runtime.dispose()
+
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${resolve(process.argv[1])}`).href) await runWorker()

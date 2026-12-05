@@ -1,10 +1,10 @@
+// Desktop shell for Next.js and the restored backend, running in the same process.
 const { spawn } = require("node:child_process")
-const { readFileSync } = require("node:fs")
+const { existsSync, readFileSync } = require("node:fs")
 const { access } = require("node:fs/promises")
 const { constants } = require("node:fs")
 const { homedir } = require("node:os")
 const { dirname, join, resolve } = require("node:path")
-const { pathToFileURL } = require("node:url")
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron")
 const { autoUpdater } = require("electron-updater")
 const { createUpdater, trustedUpdateSender } = require("./updater.cjs")
@@ -20,31 +20,33 @@ let quitting = false
 
 const reachable = () =>
   fetch(`${origin}/api/ping`).then(
-    () => true,
+    (response) => response.status === 200 || response.status === 401,
     () => false
   )
+
+/**
+ * Reuses a frontend that is already running, otherwise starts standalone Next.js.
+ * The Electron binary runs it as plain Node (ELECTRON_RUN_AS_NODE), so no system Node or tsx is needed.
+ */
 const ensureServer = async () => {
   if (await reachable()) {
-    if (app.isPackaged && !server)
-      throw new Error("Port ai-hub používá jiný server. Před spuštěním desktopové aplikace jej ukonči.")
+    if (app.isPackaged && !server) throw new Error("Port ai-hub používá jiný server. Před spuštěním desktopové aplikace jej ukonči.")
     return
   }
-  server = spawn(process.execPath, ["--import", pathToFileURL(require.resolve("tsx/esm")).href, "src/server/main.ts"], {
-    cwd: root,
+  const webRoot = join(root, "dist", "web")
+  server = spawn(process.execPath, [join(webRoot, "server.js")], {
+    cwd: webRoot,
     stdio: "inherit",
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", AI_HUB_DATA: dataDir }
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port) }
   })
   let startError
-  server.on("error", (error) => {
-    startError = error
-  })
+  server.on("error", (error) => { startError = error })
   for (let attempt = 0; attempt < 150; attempt++) {
     if (startError || server.exitCode !== null || server.signalCode !== null) break
-    const status = await fetch(`${origin}/api/ping`).then(
-      (response) => response.status,
-      () => 0
-    )
-    if (status === 200 || status === 401) return
+    if (await reachable()) {
+    if (app.isPackaged && !server) throw new Error("Port ai-hub používá jiný server. Před spuštěním desktopové aplikace jej ukonči.")
+    return
+  }
     await new Promise((done) => setTimeout(done, 200))
   }
   throw startError ?? new Error("Server ai-hub se nespustil.")
@@ -149,8 +151,9 @@ const openWindow = async () => {
     if (!local(url)) event.preventDefault()
   })
   setupUpdates()
-  const token = readFileSync(join(dataDir, "token"), "utf8").trim()
-  await window.loadURL(`${origin}/api/login?token=${encodeURIComponent(token)}`)
+  const tokenFile = join(dataDir, "token")
+  const token = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : undefined
+  await window.loadURL(token ? `${origin}/api/login?token=${encodeURIComponent(token)}` : origin)
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {

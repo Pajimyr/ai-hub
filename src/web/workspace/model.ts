@@ -67,5 +67,5 @@ export const newStep = (kind: Step["kind"]): Step =>
   kind === "http"
     ? { kind, value: '{\n  "url": "",\n  "method": "POST",\n  "headers": {},\n  "body": {}\n}' }
     : kind === "agent"
-      ? { kind, value: "", provider: "demo", model: "demo-fast" }
+      ? { kind, value: "", provider: "claude", model: "default" }
       : { kind, value: "" }

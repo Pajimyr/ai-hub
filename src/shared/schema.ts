@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 
-export const ProviderId = Schema.Literals(["claude", "codex", "demo"])
-export type ProviderId = typeof ProviderId.Type
+export const HarnessId = Schema.Literals(["claude", "codex"])
+export type HarnessId = typeof HarnessId.Type
 
 export const Usage = Schema.Struct({
   input: Schema.Number,
@@ -97,7 +97,7 @@ export const Message = Schema.Struct({
   text: Schema.String,
   createdAt: Schema.Number,
   status: MessageStatus,
-  provider: Schema.optionalKey(ProviderId),
+  provider: Schema.optionalKey(HarnessId),
   model: Schema.optionalKey(Schema.String),
   durationMs: Schema.optionalKey(Schema.Number),
   usage: Schema.optionalKey(Usage),
@@ -112,7 +112,7 @@ export type Message = typeof Message.Type
 
 /** Native CLI conversation that can be resumed on the next turn. */
 export const SessionRef = Schema.Struct({
-  provider: ProviderId,
+  provider: HarnessId,
   id: Schema.String,
   /** CLI sessions belong to the folder they were started in. */
   cwd: Schema.optionalKey(Schema.String)
@@ -127,7 +127,7 @@ export const Thread = Schema.Struct({
   automation: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   title: Schema.String,
-  provider: ProviderId,
+  provider: HarnessId,
   model: Schema.String,
   /** Reasoning effort; absent means the CLI's own default. */
   effort: Schema.optionalKey(Schema.String),
@@ -155,7 +155,7 @@ export const Thread = Schema.Struct({
 export type Thread = typeof Thread.Type
 
 export const Settings = Schema.Struct({
-  defaultProvider: ProviderId,
+  defaultProvider: HarnessId,
   defaultModel: Schema.String,
   defaultEffort: Schema.optionalKey(Schema.String),
   defaultMode: PermissionMode,
@@ -186,8 +186,8 @@ export interface ModelInfo {
   readonly older?: boolean
 }
 
-export interface ProviderInfo {
-  readonly id: ProviderId
+export interface HarnessRuntimeInfo {
+  readonly id: HarnessId
   readonly name: string
   readonly available: boolean
   readonly models: ReadonlyArray<ModelInfo>
@@ -218,7 +218,7 @@ export type ServerEvent =
       readonly type: "snapshot"
       readonly threads: ReadonlyArray<Thread>
       readonly settings: Settings
-      readonly providers: ReadonlyArray<ProviderInfo>
+      readonly harnesses: ReadonlyArray<HarnessRuntimeInfo>
       readonly projects: ReadonlyArray<ProjectInfo>
       readonly approvals: Readonly<Record<string, ReadonlyArray<Approval>>>
     }
@@ -243,13 +243,13 @@ export type ServerEvent =
   | { readonly type: "activity"; readonly threadId: string; readonly activity: Activity }
   | { readonly type: "deleted"; readonly threadId: string }
   | { readonly type: "settings"; readonly settings: Settings }
-  | { readonly type: "providers"; readonly providers: ReadonlyArray<ProviderInfo> }
+  | { readonly type: "harnesses"; readonly harnesses: ReadonlyArray<HarnessRuntimeInfo> }
   | { readonly type: "projects"; readonly projects: ReadonlyArray<ProjectInfo> }
 
 export const CreateThreadBody = Schema.Struct({
   /** Absent: no project. */
   projectId: Schema.optionalKey(Schema.String),
-  provider: ProviderId,
+  provider: HarnessId,
   model: Schema.String
 })
 
@@ -272,7 +272,7 @@ export type Decision = typeof DecisionBody.Type
 
 export const UpdateThreadBody = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
-  provider: Schema.optionalKey(ProviderId),
+  provider: Schema.optionalKey(HarnessId),
   model: Schema.optionalKey(Schema.String),
   /** Empty string goes back to the CLI default. */
   effort: Schema.optionalKey(Schema.String),
