@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { basename, extname, join } from "node:path"
+import { tmpdir } from "node:os"
+import { readAttachment, saveAttachment, deleteAttachments } from "./database.ts"
 import type { Attachment } from "../shared/schema.ts"
 import type { StoredFile } from "./harness/types.ts"
 
@@ -26,37 +28,51 @@ export const safeName = (name: string): string => {
   return base.slice(0, base.length - extname(base).length).slice(0, 80) + extension || "soubor"
 }
 
-const describe = (dir: string, id: string, name: string): StoredFile => {
-  const path = join(dir, name)
-  return { id, name, mime: mimeOf(name), size: statSync(path).size, path }
-}
+// SDKs and download responses require paths. These are disposable copies, not storage.
+const caches = new Map<string, string>()
+process.once("exit", () => { for (const dir of caches.values()) rmSync(dir, { recursive: true, force: true }) })
 
-/** Uploaded files, one folder per attachment: `attachments/<thread>/<id>/<name>`. */
 export const attachmentFiles = (dataDir: string) => {
-  const threadDir = (threadId: string) => join(dataDir, "attachments", threadId)
-
-  return {
-    save: (threadId: string, name: string, bytes: Uint8Array): Attachment => {
-      const id = randomUUID()
-      const dir = join(threadDir(threadId), id)
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
-      const clean = safeName(name)
-      writeFileSync(join(dir, clean), bytes, { mode: 0o600 })
-      const { path: _path, ...attachment } = describe(dir, id, clean)
-      return attachment
-    },
-    find: (threadId: string, id: string): StoredFile | undefined => {
-      if (!UUID.test(threadId) || !UUID.test(id)) return undefined
-      const dir = join(threadDir(threadId), id)
-      try {
-        const name = readdirSync(dir)[0]
-        return name ? describe(dir, id, name) : undefined
-      } catch {
-        return undefined
+  const legacy = join(dataDir, "attachments")
+  const ready = (async () => {
+    if (!existsSync(legacy)) return
+    for (const thread of readdirSync(legacy)) {
+      if (!UUID.test(thread)) continue
+      for (const id of readdirSync(join(legacy, thread))) {
+        if (!UUID.test(id)) continue
+        const dir = join(legacy, thread, id), name = readdirSync(dir)[0]
+        if (name && !await readAttachment(dataDir, thread, id)) await saveAttachment(dataDir, thread, id, name, readFileSync(join(dir, name)))
       }
+    }
+    rmSync(legacy, { recursive: true })
+  })()
+  return {
+    ready,
+    save: async (threadId: string, name: string, bytes: Uint8Array): Promise<Attachment> => {
+      await ready
+      const id = randomUUID(), clean = safeName(name)
+      await saveAttachment(dataDir, threadId, id, clean, bytes)
+      return { id, name: clean, mime: mimeOf(clean), size: bytes.length }
     },
-    removeThread: (threadId: string): void => {
-      if (UUID.test(threadId)) rmSync(threadDir(threadId), { recursive: true, force: true })
+    find: async (threadId: string, id: string): Promise<StoredFile | undefined> => {
+      await ready
+      if (!UUID.test(threadId) || !UUID.test(id)) return undefined
+      const row = await readAttachment(dataDir, threadId, id)
+      if (!row) return undefined
+      let cache = caches.get(dataDir)
+      if (!cache) { cache = mkdtempSync(join(tmpdir(), "ai-hub-attachments-")); caches.set(dataDir, cache) }
+      const dir = join(cache, threadId, id)
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const path = join(dir, row.name)
+      writeFileSync(path, row.bytes, { mode: 0o600 })
+      return { id, name: row.name, mime: mimeOf(row.name), size: row.bytes.length, path }
+    },
+    removeThread: async (threadId: string): Promise<void> => {
+      await ready
+      if (!UUID.test(threadId)) return
+      await deleteAttachments(dataDir, threadId)
+      const cache = caches.get(dataDir)
+      if (cache) rmSync(join(cache, threadId), { recursive: true, force: true })
     }
   }
 }

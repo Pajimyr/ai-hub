@@ -21,6 +21,8 @@ Thready si zachovávají sekce, snooze, settle, připínání a schvalování z 
 Výchozí spuštění zůstává `npm start` na `127.0.0.1:4317`. Server lze provozovat za HTTPS reverzní proxy:
 
 ```sh
+AI_HUB_INSTALLATION=self-hosted \
+AI_HUB_MYSQL_URL='mysql://ai_hub:heslo@mysql:3306/ai_hub' \
 AI_HUB_HOST=0.0.0.0 \
 AI_HUB_PUBLIC_ORIGIN=https://hub.example.com \
 AI_HUB_WORK_ROOT=/srv/ai-hub-work \
@@ -38,10 +40,12 @@ Limit režimu v konfiguraci workspace se kontroluje při změně režimu a při 
 ## Spuštění workeru
 
 1. V Nastavení → Workery → Připojit zařízení zaregistruj worker a bezpečně si přenes jeho jednorázově zobrazený token.
-2. Na zařízení workeru musí být tento checkout, Node 22.12+, `npm ci` a přihlášené požadované CLI.
+2. Na zařízení workeru musí být tento checkout, Node 22.13+, `npm ci` a přihlášené požadované CLI.
 3. Nastav prostředí a spusť worker:
 
 ```sh
+export AI_HUB_INSTALLATION=self-hosted
+export AI_HUB_MYSQL_URL='mysql://ai_hub_worker:heslo@mysql:3306/ai_hub'
 export AI_HUB_URL=https://hub.example.com
 export AI_HUB_WORKER_TOKEN='token-z-dialogu'
 export AI_HUB_WORKSPACES='id-workspace-a,id-workspace-b'
@@ -50,7 +54,7 @@ export AI_HUB_CAPACITY=2
 npm run worker
 ```
 
-`AI_HUB_WORKER_DATA` je samostatný trvalý adresář workeru, výchozí `~/.local/share/ai-hub-worker`. Každý registrovaný worker musí mít vlastní token a vlastní datový adresář. Stejnou identitu workeru nespouštěj současně ve dvou procesech.
+`AI_HUB_WORKER_DATA` je pracovní adresář workeru, výchozí `~/.local/share/ai-hub-worker`. Trvalý spool samostatného self-hosted workeru je v MySQL. Každý registrovaný worker musí mít vlastní token, vlastní namespace databáze a vlastní pracovní adresář. Stejnou identitu workeru nespouštěj současně ve dvou procesech.
 
 Volitelně lze prostředky vymezit pro každý workspace zvlášť. `AI_HUB_WORKSPACE_ROOTS` je JSON objekt s ID workspace jako klíčem a seznamem absolutních adresářů jako hodnotou. Pokud klíč chybí, použije se `AI_HUB_WORKER_ROOTS`.
 
@@ -97,15 +101,28 @@ Potvrzená fronta, události, verze konfigurace, průběh workerů, schválení 
 
 Nejasný HTTP výsledek po restartu nebo chybě spojení přejde do stavu `unknown`. Uživatel ověří účinek a potvrdí dokončení, nebo výslovně dovolí opakování s rizikem dvojího provedení. Úspěšné kroky se při opakování selhaného kroku neopakují. Pozdní výstup opuštěného agenta zůstává u původního běhu, dostupný přes „Průběh běhu“, a neposune pipeline.
 
-Diskové soubory pod `AI_HUB_DATA`:
+Databáze se volí pro celou instalaci, nikoli podle typu jednotlivého workspace:
 
-- původní `data.json`, přílohy a adresáře threadů pro původní lokální workspace;
-- `workspaces.json` pro účty, členství a konfiguraci;
-- `workspaces/<id>/` pro oddělená data dalších workspace;
-- `workers.json` pro identity workerů, frontu a průběh;
-- `pipelines.json` pro doručení, historii a vazby threadů.
+- `AI_HUB_INSTALLATION=local` používá SQLite v `AI_HUB_DATA/ai-hub.sqlite`. To je výchozí režim lokálního serveru na loopbacku a desktopové aplikace. Workery spravované přímo v aplikaci používají stejnou databázi.
+- `AI_HUB_INSTALLATION=self-hosted` vyžaduje `AI_HUB_MYSQL_URL`. Samostatný worker standardně běží v tomto režimu. MySQL se automaticky zvolí také při nastaveném MySQL URL, veřejném originu nebo `AI_HUB_HOST` mimo loopback. Při chybě připojení ani zápisu se SQLite nepoužije.
 
-JSON soubory a spool jsou určené pro jeden proces řídicího serveru a jeden proces na identitu workeru. Horizontální replikace, automatické čištění historie, kvóty, účetní přehled nákladů a externí identity nejsou součástí tohoto prototypu. Testy používají Demo agenta; placené běhy Claude a Codex se při `npm run check` nespouštějí.
+Použij MySQL 8+, databázi vytvoř předem a účtu dovol vytvářet tabulky a číst/zapisovat jejich obsah. Pro větší přílohy a spool nastav na serveru dostatečné `max_allowed_packet`, například `128M`. Přihlašovací údaje v URL musí být URL-encoded. Parametry připojení zpracovává mysql2, včetně TLS přes parametr `ssl`. Pro TLS s ověřením systémovou CA lze přidat `?ssl=%7B%7D`. Pro připojení k MySQL s vlastní CA je potřeba dodat odpovídající TLS konfiguraci; ověřování se automaticky nevypíná.
+
+MySQL používá InnoDB tabulky `ai_hub_documents` a `ai_hub_attachments`. Obsah je stejný jako v SQLite tabulkách `documents` a `attachments`: účty, členství, konfigurace, projekty, thready, zprávy, workery, fronta, pipelines, přihlašovací token, spool a binární přílohy. Stavové dokumenty jsou v databázi uložené jako JSON text. Přílohy se načítají jednotlivě jako BLOB, nikoli všechny do paměti při startu.
+
+`AI_HUB_DATABASE_NAMESPACE` odděluje instalace ve stejné MySQL databázi. Výchozí namespace serveru je `server`, worker má stabilní namespace odvozený z jeho tokenu. Více serverů musí mít odlišné namespace nebo samostatné databáze. Pro worker lze nastavit vlastní stálý název, například `worker-vps-1`. Jeden namespace smí používat pouze jeden proces; připojení drží MySQL advisory lock. Worker se připojuje vlastními údaji a nemusí používat stejnou databázi jako server. Databáze se nikam automaticky nereplikuje.
+
+Při přechodu na MySQL nejdřív zastav původní proces a spusť ho nad stejným `AI_HUB_DATA`, u workeru `AI_HUB_WORKER_DATA`, s novou konfigurací. Původní SQLite se importuje v jedné MySQL transakci včetně všech workspace a příloh a po úspěšném commitu se odstraní. Pokud vybraný namespace už obsahuje odlišná data, import se zastaví a SQLite zůstane zachovaná. Použij prázdný namespace. Opačná migrace z MySQL do SQLite není automatická.
+
+Původní `data.json`, `workspaces.json`, `workers.json`, `pipelines.json`, soubor `token`, `spool.json` a adresáře příloh se importují do zvolené databáze. Zdroj se odstraní až po potvrzeném zápisu. Nečitelný JSON nebo neplatný formát zastaví spuštění a původní soubor zůstane zachovaný. Migrace se dá zopakovat po přerušení. Existující záznam má přednost před starým JSON souborem. Import zachovává přihlašovací tokeny a ID.
+
+HTTP odpověď potvrzující změnu, předání práce workeru a spuštění HTTP kroku pipeline čekají na potvrzený zápis. Při výpadku MySQL server nevrací úspěšná potvrzení; worker při chybě ukládání průběhu přeruší agenty. Po obnovení databáze restartuj dotčený proces. SQLite používá synchronizaci FULL a soubor s oprávněním 0600. Plánovač i úložiště zůstávají určené pro jeden proces řídicího serveru a jeden proces na identitu workeru.
+
+Pracovní adresáře projektů a threadů zůstávají na workeru. Agenti potřebují soubory přímo na disku. Totéž platí pro odvozené pracovní kopie skills a příloh. Server vytváří kopie příloh a náhledy v dočasném adresáři systému a při běžném ukončení je odstraní. Jejich trvalým zdrojem je databáze. Samostatný worker má pracovní kopie pod `files/` a `skill-snapshots/`; obsah doručených úloh zůstává i v databázi spoolu. Nativní sessions a přihlášení providerů nadále spravují jejich CLI. Prohlížeč ukládá místní preference rozhraní do localStorage a přihlášení do cookie.
+
+Pro zálohu lokální instalace zastav server a zkopíruj `ai-hub.sqlite`. U MySQL použij konzistentní zálohu InnoDB, například `mysqldump --single-transaction`. Samostatně zálohuj databáze vzdálených workerů, projektové adresáře a požadované nativní sessions providerů. Horizontální replikace, automatické čištění historie, kvóty, účetní přehled nákladů a externí identity nejsou součástí tohoto prototypu. Testy používají Demo agenta; placené běhy Claude a Codex se při `npm run check` nespouštějí.
+
+Integrační testy MySQL spustíš příkazem `AI_HUB_TEST_MYSQL_URL='mysql://…/testovaci_databaze' npm test`. Testy používají samostatné namespace a ověřují migraci, skutečný zápis před HTTP potvrzením, oddělení workeru, výpadek spojení, přílohy a restart serveru během schvalování. Testovací účet pro simulaci výpadku potřebuje možnost ukončit vlastní připojení.
 
 ## Konfigurace providerů workeru
 

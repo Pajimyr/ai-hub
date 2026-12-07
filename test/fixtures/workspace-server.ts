@@ -1,3 +1,4 @@
+import { initializeDatabase, flushDatabase } from "../../src/server/database.ts"
 import { createServer } from "node:http"
 import { Readable } from "node:stream"
 import { Layer } from "effect"
@@ -6,7 +7,10 @@ import { HarnessRuntime } from "../../src/server/harness/index.ts"
 import { readToken } from "../../src/server/token.ts"
 import { fixtureRuntime } from "./harness.ts"
 const directory = process.env.AI_HUB_DATA!
-const app = createApplication(directory, readToken(directory), Layer.succeed(HarnessRuntime, fixtureRuntime))
+await initializeDatabase(directory)
+const token = readToken(directory)
+await flushDatabase(directory)
+const app = createApplication(directory, token, Layer.succeed(HarnessRuntime, fixtureRuntime))
 const server = createServer(async (incoming, outgoing) => {
   const controller = new AbortController()
   outgoing.on("close", () => controller.abort())

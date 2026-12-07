@@ -1,6 +1,9 @@
+import { createHash, randomUUID } from "node:crypto"
+import { createConnection } from "mysql2/promise"
+import { readToken } from "../src/server/token.ts"
 import { spawn, type ChildProcess } from "node:child_process"
 import { createServer } from "node:http"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, rm, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { once } from "node:events"
@@ -15,7 +18,11 @@ const stop = async (child: ChildProcess | undefined) => {
   await exited
 }
 
-it("runs a remote agent, preserves approvals through server restart, and enforces HTTP membership", async () => {
+const mysqlUrl = process.env.AI_HUB_TEST_MYSQL_URL
+const exerciseRemote = async (mysql: boolean) => {
+  const namespace = `test-remote-${randomUUID()}`
+  const backend = mysql ? { AI_HUB_INSTALLATION: "self-hosted", AI_HUB_MYSQL_URL: mysqlUrl!, AI_HUB_DATABASE_NAMESPACE: namespace } : { AI_HUB_INSTALLATION: "local" }
+  const connection = mysql ? await createConnection(mysqlUrl!) : undefined
   const dir = await mkdtemp(join(tmpdir(), "ai-hub-http-"))
   const probe = createServer()
   probe.listen(0, "127.0.0.1")
@@ -29,7 +36,7 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
   let server: ChildProcess | undefined, worker: ChildProcess | undefined
   const launch = () => {
     const child = spawn(process.execPath, ["--import", "tsx", "test/fixtures/workspace-server.ts"], {
-      env: { ...process.env, PORT: String(port), AI_HUB_DATA: dir, AI_HUB_WORK_ROOT: join(dir, "work") },
+      env: { ...process.env, ...backend, PORT: String(port), AI_HUB_DATA: dir, AI_HUB_WORK_ROOT: join(dir, "work") },
       stdio: ["ignore", "pipe", "pipe"]
     })
     child.stderr?.on("data", (data) => logs.push(String(data)))
@@ -72,7 +79,10 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
   try {
     server = launch()
     await wait(async () => {
-      ownerToken = (await readFile(join(dir, "token"), "utf8")).trim()
+      if (connection) {
+        const [rows] = await connection.execute("SELECT value FROM ai_hub_documents WHERE namespace=? AND scope='local' AND name='token'", [namespace])
+        ownerToken = (rows as { value: string }[])[0]?.value ?? ""
+      } else ownerToken = readToken(dir)
       return (await request("/api/workspaces")).status === 200
     }, "server startup")
     const login = await fetch(`${base}/api/login?token=${ownerToken}`, { redirect: "manual" })
@@ -96,6 +106,8 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
     worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/worker.ts"], {
       env: {
         ...process.env,
+        ...backend,
+        ...(mysql ? { AI_HUB_DATABASE_NAMESPACE: `${namespace}-worker` } : {}),
         AI_HUB_URL: base,
         AI_HUB_WORKER_TOKEN: registered.token,
         AI_HUB_WORKER_DATA: join(dir, "worker"),
@@ -245,9 +257,28 @@ it("runs a remote agent, preserves approvals through server restart, and enforce
     expect(
       (await request(`/api/events?workspace=${workspace.id}`, "GET", undefined, account.token)).status
     ).toBe(403)
+    if (connection && worker) {
+      const lock = `ai-hub:${createHash("sha256").update(`${new URL(mysqlUrl!).pathname}:${namespace}-worker`).digest("hex").slice(0, 48)}`
+      const [rows] = await connection.query("SELECT IS_USED_LOCK(?) AS id", [lock])
+      const id = Number((rows as { id: number }[])[0]!.id)
+      expect(id).toBeGreaterThan(0)
+      const exited = once(worker, "exit")
+      await connection.query(`KILL CONNECTION ${id}`)
+      await exited
+      expect(worker.exitCode).not.toBeNull()
+    }
+
   } finally {
     await stop(worker)
     await stop(server)
+    if (connection) {
+      try {
+        await connection.execute("DELETE FROM ai_hub_documents WHERE namespace IN (?,?)", [namespace, `${namespace}-worker`])
+        await connection.execute("DELETE FROM ai_hub_attachments WHERE namespace IN (?,?)", [namespace, `${namespace}-worker`])
+      } finally { await connection.end() }
+    }
     await rm(dir, { recursive: true, force: true })
   }
-}, 90_000)
+}
+it("runs a remote agent, preserves approvals through server restart, and enforces HTTP membership", () => exerciseRemote(false), 90_000)
+it.runIf(mysqlUrl)("runs a self-hosted MySQL server and MySQL worker through approvals, attachments, server restart and membership changes", () => exerciseRemote(true), 90_000)

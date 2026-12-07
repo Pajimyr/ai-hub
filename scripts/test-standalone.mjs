@@ -1,4 +1,4 @@
-import { cp, mkdtemp, mkdir, rm, readdir, readlink } from "node:fs/promises"
+import { cp, mkdtemp, mkdir, rm, readdir, readlink, access } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve, isAbsolute } from "node:path"
 import { spawn } from "node:child_process"
@@ -44,7 +44,18 @@ try {
     }
   }
   assert.equal(response.status, 401, "Relocated standalone must boot and enforce authentication")
-  console.log("Relocated standalone startup and authentication passed.")
+  const sqlite = join(directory, "data", "ai-hub.sqlite")
+  const mysql = process.env.AI_HUB_INSTALLATION === "self-hosted" || (process.env.AI_HUB_INSTALLATION !== "local" && !!process.env.AI_HUB_MYSQL_URL)
+  if (mysql) {
+    await assert.rejects(access(sqlite), "Self-hosted standalone must not create SQLite")
+    const { createConnection } = await import("mysql2/promise")
+    const connection = await createConnection(process.env.AI_HUB_MYSQL_URL)
+    try {
+      const [rows] = await connection.execute("SELECT value FROM ai_hub_documents WHERE namespace=? AND scope='local' AND name='token'", [process.env.AI_HUB_DATABASE_NAMESPACE ?? "server"])
+      assert.equal(rows.length, 1, "Standalone must persist its login in MySQL")
+    } finally { await connection.end() }
+  } else await access(sqlite)
+  console.log(`Relocated standalone startup, authentication and ${mysql ? "MySQL" : "SQLite"} storage passed.`)
 } catch (error) {
   console.error(logs.replace(/token=[^\s]+/g, "token=<REDACTED>"))
   throw error

@@ -22,6 +22,20 @@ jobs:
     name: typecheck, lint, test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ai-hub-test-only
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: ai_hub_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pai-hub-test-only"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
     steps:
       - uses: actions/checkout@v4
 
@@ -43,8 +57,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
+      - name: Test SQLite and MySQL storage
         run: npm test
+        env:
+          AI_HUB_TEST_MYSQL_URL: mysql://root:ai-hub-test-only@127.0.0.1:3306/ai_hub_test?allowPublicKeyRetrieval=true
 
       - name: Verify desktop updater against a local release feed
         run: xvfb-run -a npm run test:updater -- --no-sandbox

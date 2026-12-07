@@ -1,3 +1,4 @@
+import { flushDatabase } from "../database.ts"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { Effect, Stream } from "effect"
@@ -82,6 +83,7 @@ export class Pipelines {
     this.disk.save()
   }
   async tick() {
+    await flushDatabase(this.hub.dataDir)
     for (const run of this.disk.value.runs) {
       if (run.status !== "queued" || this.busy.has(run.id)) continue
       const binding = `${run.workspaceId}:${run.pipeline.id}:${run.key || run.threadId || run.id}`
@@ -149,6 +151,7 @@ export class Pipelines {
         }
         run.status = "running"
         this.disk.save()
+        await flushDatabase(this.hub.dataDir)
         let output: unknown
         if (step.kind === "http") {
           const parsed = mapValues(JSON.parse(step.value), { event: run.event, outputs: run.outputs }) as {
@@ -235,6 +238,7 @@ export class Pipelines {
         delete run.agentReplyId
         run.status = "queued"
         this.disk.save()
+        await flushDatabase(this.hub.dataDir)
       }
       if (run.status !== "cancelled" && run.index === run.pipeline.steps.length) {
         run.status = "done"

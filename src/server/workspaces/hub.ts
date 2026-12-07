@@ -1,3 +1,5 @@
+import { databaseConfig, flushDatabase } from "../database.ts"
+import { attachmentFiles } from "../attachments.ts"
 import { randomBytes, randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { NodeServices } from "@effect/platform-node"
@@ -15,7 +17,7 @@ import {
 } from "../../shared/workspaces.ts"
 import { Chat, ChatLive } from "../chat.ts"
 import { HarnessRuntime } from "../harness/index.ts"
-import { StoreLive } from "../store.ts"
+import { migrateAppData, StoreLive } from "../store.ts"
 import { Broker } from "./broker.ts"
 import { validateProviderSettings } from "./provider-settings.ts"
 import { checkProvider, configuredProviderInfo } from "../harness/settings.ts"
@@ -62,6 +64,7 @@ export class WorkspaceHub {
   readonly disk: Disk<HubData>
   readonly localWorkers: LocalWorkers
   readonly broker: Broker
+  readonly attachmentsReady: Promise<void>
   readonly runtimes = new Map<string, ReturnType<typeof runtimeFor>>()
   readonly active = new Map<string, { actorId: string; workerId?: string }>()
   constructor(
@@ -74,8 +77,8 @@ export class WorkspaceHub {
       workspaces: [
         {
           id: "local",
-          name: "Lokální workspace",
-          kind: "local",
+          name: databaseConfig("server").mode === "self-hosted" ? "Serverový workspace" : "Lokální workspace",
+          kind: databaseConfig("server").mode === "self-hosted" ? "server" : "local",
           members: { owner: "owner" },
           invitations: [],
           resources: emptyResources(),
@@ -84,6 +87,14 @@ export class WorkspaceHub {
       ],
       actors: {}
     }))
+    // Import every workspace at startup, including ones not opened by a client.
+    const imports: Promise<void>[] = []
+    for (const workspace of this.disk.value.workspaces) {
+      const directory = workspace.id === "local" ? dataDir : join(dataDir, "workspaces", workspace.id)
+      migrateAppData(directory)
+      imports.push(attachmentFiles(directory).ready)
+    }
+    this.attachmentsReady = Promise.all(imports).then(() => {})
     this.broker = new Broker(dataDir)
     this.localWorkers = new LocalWorkers(this.broker, providers, dataDir)
     if (!this.disk.value.workerAssignmentsMigrated) {
@@ -322,6 +333,7 @@ export class WorkspaceHub {
   async close() {
     await this.localWorkers.close()
     await Promise.all([...this.runtimes.values()].map((r) => r.dispose()))
+    await flushDatabase(this.dataDir)
   }
 }
 export class Hub extends Context.Service<Hub, WorkspaceHub>()("ai-hub/Hub") {}

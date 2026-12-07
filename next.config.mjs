@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
-  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk"],
+  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk", "mysql2"],
   outputFileTracingIncludes: { "/*": ["./node_modules/@openai/codex*/**/*"] },
   reactStrictMode: true,
   devIndicators: false,

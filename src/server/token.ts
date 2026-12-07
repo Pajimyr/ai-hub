@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { migrateDocument, writeDocument } from "./database.ts"
 
-/** Keep the original token file and cookie so existing logins continue to work. */
+/** Preserve existing logins while moving the token into SQLite. */
 export const readToken = (dataDir: string): string => {
-  const file = `${dataDir}/token`
-  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  if (!existsSync(file)) writeFileSync(file, randomBytes(24).toString("hex"), { mode: 0o600 })
-  return readFileSync(file, "utf8").trim()
+  const saved = migrateDocument(dataDir, "token", text => text.trim())
+  if (saved !== undefined) return saved
+  const token = randomBytes(24).toString("hex")
+  writeDocument(dataDir, "token", token)
+  return token
 }

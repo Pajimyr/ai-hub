@@ -1,5 +1,6 @@
+import { readDocument } from "../src/server/database.ts"
 import * as native from "../src/server/harness.ts"
-import { mkdtemp, rm, readFile } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Layer } from "effect"
@@ -112,7 +113,7 @@ describe("native Next.js API route handlers", () => {
       expect(final.type === "thread" && final.thread.messages.at(-1)?.text).toContain("demo")
       // Saving settings is serialized behind the completed turn's save.
       await request(`/api/threads/${thread.id}`, "PATCH", { title: "Uložená konverzace" })
-      const saved = JSON.parse(await readFile(join(directory, "data.json"), "utf8"))
+      const saved = JSON.parse(readDocument(directory, "data.json")!)
       expect(saved.threads.find((entry: Thread) => entry.id === thread.id).title).toBe("Uložená konverzace")
     } finally { await stream.close() }
   })
@@ -189,7 +190,7 @@ describe("native Next.js API route handlers", () => {
         expect(thread.cwd).toBe(source.cwd)
         expect(thread.session?.id).toBe(action === "forkSession" ? "forked-session" : "native-session")
         expect(thread.messages[0]?.text).toBe("Native history")
-        const saved = JSON.parse(await readFile(join(directory, "data.json"), "utf8")) as { threads: Thread[] }
+        const saved = JSON.parse(readDocument(directory, "data.json")!) as { threads: Thread[] }
         expect(saved.threads.find((entry) => entry.id === source.id)?.messages).toEqual([])
         expect(saved.threads.some((entry) => entry.id === thread.id)).toBe(true)
       }

@@ -1,3 +1,4 @@
+import { flushDatabase } from "../database.ts"
 import type { HarnessRuntime } from "../harness/index.ts"
 import { publicProviderSettings } from "../../shared/provider-settings.ts"
 import { randomBytes, randomUUID } from "node:crypto"
@@ -32,7 +33,7 @@ export class Broker {
     { emit: TurnRequest["emit"]; ask: TurnRequest["ask"]; offset: number; signal?: AbortSignal }
   >()
   constructor(
-    dataDir: string,
+    readonly dataDir: string,
     readonly changed: () => void = () => {}
   ) {
     this.disk = new Disk(join(dataDir, "workers.json"), () => ({ workers: [], jobs: [] }))
@@ -166,7 +167,6 @@ export class Broker {
       job.approval = { id: approval.id, request: approval.request }
     if (done && job.status === "running") job.status = "done"
     this.disk.save()
-    this.deliver(job)
     return { offset: job.events.length }
   }
   deliver(job: Job) {
@@ -284,9 +284,11 @@ export class Broker {
         try {
           while (!["done", "interrupted", "abandoned", "cancelled"].includes(job.status)) {
             if (request.signal.aborted) break
+            await flushDatabase(this.dataDir)
             this.deliver(job)
             await new Promise((resolve) => setTimeout(resolve, 200))
           }
+          await flushDatabase(this.dataDir)
           this.deliver(job)
           if (job.status !== "done" && !request.signal.aborted)
             throw new Error(job.reason ?? "Běh byl přerušen. Nový pokus spusťte výslovně.")

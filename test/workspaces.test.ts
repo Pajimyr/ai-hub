@@ -1,3 +1,4 @@
+import { readDocument } from "../src/server/database.ts"
 import { mkdtempSync, rmSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -79,7 +80,7 @@ describe("workspace boundaries and membership", () => {
     const events = await snapshot(h, b)
     expect(events[0]).toMatchObject({ type: "snapshot", threads: [], projects: [] })
     expect((await snapshot(h, a))[0]).toMatchObject({ threads: [expect.objectContaining({ id: thread.id })] })
-    expect(readFileSync(join(h.dataDir, "workspaces", a.id, "data.json"), "utf8")).toContain(thread.id)
+    expect(readDocument(join(h.dataDir, "workspaces", a.id), "data.json")).toContain(thread.id)
     await expect(
       h.runtime(b.id).runPromise((await h.chat(b.id)).updateThread(thread.id, { title: "leak" }))
     ).rejects.toThrow()
