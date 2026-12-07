@@ -1,3 +1,4 @@
+import { initializeDatabase, flushDatabase, closeDatabase } from "./database.ts"
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -16,6 +17,7 @@ const origin = process.env.AI_HUB_URL ?? "http://127.0.0.1:4317"
 const token = process.env.AI_HUB_WORKER_TOKEN
 if (!token) throw new Error("Nastavte AI_HUB_WORKER_TOKEN a AI_HUB_URL")
 const dir = process.env.AI_HUB_WORKER_DATA ?? join(homedir(), ".local", "share", "ai-hub-worker")
+await initializeDatabase(dir, "worker")
 const roots = (process.env.AI_HUB_WORKER_ROOTS ?? homedir()).split(":").map((p) => resolve(p))
 const advertisedWorkspaces = (process.env.AI_HUB_WORKSPACES ?? "").split(",").filter(Boolean)
 let workspaces = advertisedWorkspaces
@@ -53,6 +55,11 @@ const start = (job: Job) => {
   const emit = (event: Job["events"][number]) => {
     job.events.push(event)
     spool.save()
+    void flushDatabase(dir).catch(error => {
+      console.error("Uložení průběhu selhalo, worker se zastavuje:", String(error))
+      stopping = true
+      for (const run of active.values()) run.controller.abort()
+    })
   }
   // Materialize only uploaded attachments, never synchronize a project directory.
   const filesDir = join(dir, "files", job.workspaceId, job.threadId)
@@ -118,6 +125,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
 while (true) {
   if (stopping) break
   try {
+    await flushDatabase(dir)
     // Flush durable output before announcing active agents, including completion after a disconnect.
     for (const job of spool.value.jobs) {
       const result = await post<{ offset: number }>(`/api/worker/jobs/${job.id}`, {
@@ -162,15 +170,22 @@ while (true) {
     for (const job of result.jobs) {
       spool.value.jobs.push(job)
       spool.save()
+      await flushDatabase(dir)
       start(job)
     }
   } catch (error) {
     console.error(String(error))
+    // A server outage may be spooled. A storage outage must stop execution.
+    try { await flushDatabase(dir) } catch {
+      stopping = true
+      for (const run of active.values()) run.controller.abort()
+    }
   }
   await new Promise((done) => setTimeout(done, 1000))
 }
 await runtime.runPromise(Effect.void)
 await runtime.dispose()
+await closeDatabase(dir)
 
 }
 

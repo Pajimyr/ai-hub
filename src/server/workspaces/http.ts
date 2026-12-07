@@ -1,3 +1,4 @@
+import { flushDatabase } from "../database.ts"
 import { homedir } from "node:os"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
 import { Context, Effect, Layer, Schema } from "effect"
@@ -420,3 +421,9 @@ export const workspaceGuard = <E, R>(app: Effect.Effect<HttpServerResponse.HttpS
       )
     )
   })
+
+/** Route middleware runs before the HTTP server sends the response. */
+export const databaseMiddleware = HttpRouter.middleware(Effect.gen(function*() {
+  const hub = yield* Hub
+  return (app) => app.pipe(Effect.tap(() => Effect.promise(() => flushDatabase(hub.dataDir))))
+}), { global: true })

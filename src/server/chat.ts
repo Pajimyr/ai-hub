@@ -126,11 +126,9 @@ export const ChatLive = Layer.effect(
     const files = attachmentFiles(store.dataDir)
     const commandCache = new Map<string, { at: number; list: Promise<ReadonlyArray<CommandInfo>> }>()
     const requireFile = (threadId: string, id: string): ChatEffect<StoredFile> =>
-      Effect.suspend(() => {
-        const file = files.find(threadId, id)
-        return file
-          ? Effect.succeed(file)
-          : Effect.fail(new ChatError({ status: 404, message: "Příloha neexistuje" }))
+      Effect.gen(function*() {
+        const file = yield* Effect.promise(() => files.find(threadId, id))
+        return file ? file : yield* new ChatError({ status: 404, message: "Příloha neexistuje" })
       })
 
     const emit = (event: ServerEvent) => void PubSub.publishUnsafe(hub, event)
@@ -231,7 +229,7 @@ export const ChatLive = Layer.effect(
         yield* stop(id)
         remembered.delete(id)
         store.deleteThread(id)
-        files.removeThread(id)
+        yield* Effect.promise(() => files.removeThread(id))
         yield* publish({ type: "deleted", threadId: id })
       })
 
@@ -415,7 +413,12 @@ export const ChatLive = Layer.effect(
         const resume = !freshSession && session?.provider === thread.provider && session.cwd === thread.cwd && (harnessRuntime.canResume?.(thread.id) ?? true) ? session.id : undefined
         const asked = withIssues(text, issues)
         // Even a resumed CLI session must receive inline slash commands in CLI syntax.
-        const prompt = buildPrompt(resume ? [] : thread.messages, asked, (a) => files.find(id, a.id)?.path ?? a.name)
+        const historicalFiles = new Map<string, StoredFile>()
+        if (!resume) for (const message of thread.messages) for (const attachment of message.attachments ?? []) {
+          const file = yield* Effect.promise(() => files.find(id, attachment.id))
+          if (file) historicalFiles.set(file.id, file)
+        }
+        const prompt = buildPrompt(resume ? [] : thread.messages, asked, (a) => historicalFiles.get(a.id)?.path ?? a.name)
         const now = Date.now()
         const question: Message = {
           id: randomUUID(),
@@ -451,10 +454,7 @@ export const ChatLive = Layer.effect(
         yield* store.save
         // startImmediately: the exit handler is installed before anyone can interrupt.
         const inputs = new Map(attached.map((file) => [file.id, file]))
-        if (!resume) for (const message of thread.messages) for (const attachment of message.attachments ?? []) {
-          const file = files.find(id, attachment.id)
-          if (file) inputs.set(file.id, file)
-        }
+        for (const file of historicalFiles.values()) inputs.set(file.id, file)
         yield* FiberMap.run(running, id, runTurn(next, reply, prompt, [...inputs.values()], resume, execution), { startImmediately: true })
       })
 
@@ -465,10 +465,10 @@ export const ChatLive = Layer.effect(
         const user = thread.messages.at(-2)
         const inputs = new Map<string, StoredFile>()
         for (const message of thread.messages) for (const attachment of message.attachments ?? []) {
-          const file = files.find(thread.id, attachment.id)
+          const file = yield* Effect.promise(() => files.find(thread.id, attachment.id))
           if (file) inputs.set(file.id, file)
         }
-        const prompt = buildPrompt(thread.messages.slice(0, -2), withIssues(user?.text ?? "", user?.issues ?? []), (a) => files.find(thread.id, a.id)?.path ?? a.name)
+        const prompt = buildPrompt(thread.messages.slice(0, -2), withIssues(user?.text ?? "", user?.issues ?? []), (a) => inputs.get(a.id)?.path ?? a.name)
         yield* FiberMap.run(running, thread.id, runTurn(thread, reply, prompt, [...inputs.values()], thread.session?.id), { startImmediately: true })
       }
     }
@@ -775,7 +775,7 @@ export const ChatLive = Layer.effect(
           if (bytes.length === 0 || bytes.length > MAX_ATTACHMENT_BYTES) {
             return yield* new ChatError({ status: 400, message: `Soubor ${name} je prázdný nebo větší než 20 MB` })
           }
-          return files.save(id, name, bytes)
+          return yield* Effect.promise(() => files.save(id, name, bytes))
         }),
 
       attachment: (id, attachmentId) => Effect.andThen(requireThread(id), requireFile(id, attachmentId)),

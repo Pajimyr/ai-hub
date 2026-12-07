@@ -1,6 +1,5 @@
 // Desktop shell for Next.js and the restored backend, running in the same process.
 const { spawn } = require("node:child_process")
-const { existsSync, readFileSync } = require("node:fs")
 const { access } = require("node:fs/promises")
 const { constants } = require("node:fs")
 const { homedir } = require("node:os")
@@ -37,7 +36,7 @@ const ensureServer = async () => {
   server = spawn(process.execPath, [join(webRoot, "server.js")], {
     cwd: webRoot,
     stdio: "inherit",
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port) }
+    env: { ...process.env, AI_HUB_INSTALLATION: "local", ELECTRON_RUN_AS_NODE: "1", NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port) }
   })
   let startError
   server.on("error", (error) => { startError = error })
@@ -156,8 +155,11 @@ const openWindow = async () => {
     window.webContents.setZoomFactor(Math.min(3, Math.max(0.5, factor)))
   })
   setupUpdates()
-  const tokenFile = join(dataDir, "token")
-  const token = existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : undefined
+  const { DatabaseSync } = require("node:sqlite")
+  const database = new DatabaseSync(join(dataDir, "ai-hub.sqlite"), { readOnly: true })
+  let token
+  try { token = database.prepare("SELECT value FROM documents WHERE scope=? AND name=?").get("local", "token")?.value }
+  finally { database.close() }
   await window.loadURL(token ? `${origin}/api/login?token=${encodeURIComponent(token)}` : origin)
 }
 if (!app.requestSingleInstanceLock()) app.quit()

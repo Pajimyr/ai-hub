@@ -4,7 +4,7 @@ Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. O
 
 ## Spuštění
 
-Potřebuje Node 22.12+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
+Potřebuje Node 22.13+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
 
 ```sh
 npm install
@@ -28,13 +28,25 @@ npm start
 
 Build vytváří samostatný Next.js server v `dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
 
+### Self-hosted instalace
+
+Lokální instalace používá SQLite. Self-hosted server a samostatný worker používají MySQL 8+:
+
+```sh
+AI_HUB_INSTALLATION=self-hosted \
+AI_HUB_MYSQL_URL='mysql://ai_hub:heslo@mysql:3306/ai_hub' \
+npm start
+```
+
+Stejné proměnné nastav i při `npm run worker`. Server a worker mají oddělené namespace. Chybějící nebo nedostupná MySQL zastaví spuštění, nepoužije se SQLite. Existující SQLite se při přechodu automaticky importuje. Připojení, namespace a migrace popisuje [dokumentace workspaces](docs/workspaces.md#výpadky-a-data).
+
 ### Electron
 
 ```sh
 npm run electron
 ```
 
-Okno nad stejným Next.js serverem a skutečným backendem (běžící použije, jinak spustí `dist/web/server.js` přes Electron jako Node). Token v datové složce se vytvoří při startu backendu a okno ho použije pro přihlášení. Linuxový AppImage vytvoří `npm run dist:linux`.
+Okno nad stejným Next.js serverem a skutečným backendem (běžící použije, jinak spustí `dist/web/server.js` přes Electron jako Node). Token v lokální SQLite databázi se vytvoří při startu backendu a okno ho použije pro přihlášení. Linuxový AppImage vytvoří `npm run dist:linux`.
 
 Ubuntu navíc chce jednou nastavit sandbox:
 

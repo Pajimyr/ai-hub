@@ -1,37 +1,15 @@
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { basename, dirname } from "node:path"
+import { migrateDocument, writeDocument } from "../database.ts"
 
-/** Acknowledgements follow a durable atomic replacement. Invalid data fails startup. */
+/** Installation-scoped database state. Legacy JSON is imported on first access. */
 export class Disk<A> {
   value: A
-  constructor(
-    readonly file: string,
-    initial: () => A
-  ) {
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-    try {
-      this.value = JSON.parse(readFileSync(file, "utf8")) as A
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-      this.value = initial()
-      this.save()
-    }
+  constructor(readonly file: string, initial: () => A) {
+    const saved = migrateDocument(dirname(file), basename(file))
+    this.value = saved === undefined ? initial() : JSON.parse(saved) as A
+    if (saved === undefined) this.save()
   }
   save() {
-    const temp = `${this.file}.tmp`
-    writeFileSync(temp, JSON.stringify(this.value), { mode: 0o600 })
-    const fd = openSync(temp, "r")
-    try {
-      fsyncSync(fd)
-    } finally {
-      closeSync(fd)
-    }
-    renameSync(temp, this.file)
-    const parent = openSync(dirname(this.file), "r")
-    try {
-      fsyncSync(parent)
-    } finally {
-      closeSync(parent)
-    }
+    writeDocument(dirname(this.file), basename(this.file), JSON.stringify(this.value))
   }
 }

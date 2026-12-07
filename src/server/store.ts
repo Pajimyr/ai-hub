@@ -1,4 +1,5 @@
-import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Semaphore } from "effect"
+import { flushDatabase, migrateDocument, writeDocument } from "./database.ts"
+import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect"
 import { AppData, DATA_VERSION, type Project, Settings, type Thread } from "../shared/schema.ts"
 
 export const defaultSettings: Settings = {
@@ -85,30 +86,19 @@ export class Store extends Context.Service<Store, {
   readonly save: Effect.Effect<void>
 }>()("ai-hub/Store") {}
 
+export const migrateAppData = (dataDir: string) => migrateDocument(dataDir, "data.json", text => {
+  const migrated = migrateLegacyHarness(text)
+  Schema.decodeUnknownSync(Schema.fromJsonString(AppData))(migrated)
+  return migrated
+})
+
 export const StoreLive = (dataDir: string, preserveRunning = false) =>
   Layer.effect(
     Store,
     Effect.gen(function*() {
-      const fs = yield* FileSystem.FileSystem
-      const path = yield* Path.Path
-      const file = path.join(dataDir, "data.json")
-      yield* fs.makeDirectory(dataDir, { recursive: true, mode: 0o700 })
-
       let initial: AppData = { version: DATA_VERSION, threads: [], projects: [], settings: defaultSettings }
-      if (yield* fs.exists(file)) {
-        const content = yield* fs.readFileString(file)
-        initial = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(AppData))(migrateLegacyHarness(content)).pipe(
-          // Keep the file we cannot read around instead of overwriting the user's data.
-          Effect.catch((error) =>
-            Effect.gen(function*() {
-              const backup = `${file}.${Date.now()}.bak`
-              yield* fs.rename(file, backup)
-              yield* Effect.logWarning(`Data v jiném tvaru, odložena do ${backup}: ${error.message}`)
-              return { ...initial, settings: salvageSettings(content) }
-            })
-          )
-        )
-      }
+      const content = migrateAppData(dataDir)
+      if (content !== undefined) initial = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(AppData))(content)
 
       // A thread nobody wrote to is a leftover draft.
       const threads = new Map(
@@ -121,10 +111,7 @@ export const StoreLive = (dataDir: string, preserveRunning = false) =>
       const save = lock.withPermit(
         Effect.suspend(() => {
           const data: AppData = { version: DATA_VERSION, threads: [...threads.values()], settings, projects }
-          const temp = `${file}.tmp`
-          return fs.writeFileString(temp, JSON.stringify(data), { mode: 0o600 }).pipe(
-            Effect.andThen(fs.rename(temp, file))
-          )
+          return Effect.promise(async () => { writeDocument(dataDir, "data.json", JSON.stringify(data)); await flushDatabase(dataDir) })
         })
       ).pipe(
         Effect.orDie

@@ -1,3 +1,4 @@
+import { flushDatabase } from "../database.ts"
 import { randomUUID } from "node:crypto"
 import { homedir } from "node:os"
 import { isAbsolute, join } from "node:path"
@@ -64,7 +65,8 @@ export class LocalWorkers {
     const controller = new AbortController()
     const signal = AbortSignal.any([request.signal, controller.signal])
     const key = request.replyId ?? randomUUID()
-    const done = Promise.resolve().then(() => {
+    const done = Promise.resolve().then(async () => {
+      await flushDatabase(this.dataDir)
       if (request.project && !existsSync(cwd)) throw new Error("Projekt na workeru neexistuje. Nejdřív připravte Git checkout.")
       mkdirSync(cwd, { recursive: true, mode: 0o700 })
       return this.runtime.execute(id, { ...request, cwd, signal, providerSettings: structuredClone(worker.providerSettings?.[id]),
@@ -91,6 +93,7 @@ export class LocalWorkers {
       const result = this.broker.poll(worker, { capacity: worker.capacity, workspaces: worker.workspaces,
         roots: worker.roots, providers: worker.providers, os: process.platform,
         active: [...this.active].filter(([, run]) => run.workerId === worker.id).map(([id]) => id) })
+      await flushDatabase(this.dataDir)
       for (const id of result.cancel) this.active.get(id)?.controller.abort()
       for (const job of result.jobs) {
         // execute owns capacity; avoid counting the job twice while it starts.
