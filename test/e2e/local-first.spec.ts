@@ -1,0 +1,152 @@
+import { readFile } from "node:fs/promises"
+import { expect, test, type Page } from "@playwright/test"
+
+const syncSettings = async (page: Page, count = 1) => {
+  await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Synchronizace", exact: true }).click()
+  await expect(page.getByText("Účet synchronizace", { exact: true })).toBeVisible()
+  await expect(page.getByText(new RegExp(`${count} threadů`))).toBeVisible({ timeout: 15_000 })
+}
+const login = async (page: Page) => {
+  await page.goto("/api/login?token=fixture")
+  await page.goto("/?workspace=local&view=thread#thread-1")
+  await expect(page.getByText("Původní vzhled", { exact: true })).toBeVisible()
+}
+const rename = async (page: Page, title: string) => {
+  await page.locator(".top .ttl").click()
+  await page.getByRole("button", { name: "Přejmenovat", exact: true }).click()
+  await page.getByRole("textbox", { name: "Název threadu" }).fill(title)
+  await page.getByRole("textbox", { name: "Název threadu" }).press("Enter")
+  await expect(page.locator(".top .ttl")).toHaveText(title)
+}
+
+test.beforeEach(async ({ request }) => {
+  await request.get("/api/login?token=fixture")
+  const data = await (await request.get("/api/local-first?workspace=local")).json()
+  for (const id of Object.keys(JSON.parse(data.manifest.payload).threads)) if (id !== "thread-1") {
+    await request.delete(`/api/threads/${id}?workspace=local`, { headers: { "content-type": "application/json" } })
+  }
+})
+
+test("opens verified SQLite history, persists device drafts, edits offline and reconnects without changing source history", async ({ page, context, request }) => {
+  const errors: string[] = []
+  page.on("pageerror", error => errors.push(error.message))
+  await request.get("/api/login?token=fixture")
+  await login(page)
+  await syncSettings(page)
+  await expect(page.getByText("Vypnutá, data zůstávají lokálně", { exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  const composer = page.getByRole("textbox", { name: "Zpráva", exact: true })
+  await composer.fill("Koncept pouze na prvním zařízení")
+  // Allow the actual SQLite worker to commit and report the saved draft.
+  await expect(page.getByText("Koncept uložen lokálně", { exact: true })).toBeVisible()
+  await context.setOffline(true)
+  await expect(page.locator(".banner-top")).toContainText("Offline")
+  await expect(page.getByRole("button", { name: "Odeslat", exact: true })).toBeDisabled()
+  await rename(page, "Offline osobní název")
+  await page.getByRole("button", { name: "Settle", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Obnovit", exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.locator(".top .ttl")).toHaveText("Offline osobní název", { timeout: 15_000 })
+  await expect(composer).toHaveValue("Koncept pouze na prvním zařízení")
+  await expect(page.getByText("Původní vzhled", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Obnovit", exact: true })).toBeVisible()
+  await context.setOffline(false)
+  await expect(page.locator(".banner-top")).toHaveCount(0, { timeout: 15_000 })
+  await expect(page.locator(".top .ttl")).toHaveText("Offline osobní název")
+  const exported = await (await request.get("/api/local-first?workspace=local")).json()
+  const manifest = JSON.parse(exported.manifest.payload)
+  expect(JSON.parse(exported.objects[manifest.threads["thread-1"]]).title).toBe("Původní konverzace")
+  await syncSettings(page)
+  const download = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Exportovat osobní metadata", exact: true }).click()
+  const artifact = await download
+  const metadata = JSON.parse(await readFile((await artifact.path())!, "utf8"))
+  expect(metadata.threads.find((row: { threadId: string }) => row.threadId === "thread-1").title).toBe("Offline osobní název")
+  expect(JSON.stringify(metadata)).not.toContain("mnemonic")
+  expect(JSON.stringify(metadata)).not.toContain("Koncept pouze")
+  await page.keyboard.press("Escape")
+  await rename(page, "Temporary title before restore")
+  await syncSettings(page)
+  metadata.preferences.defaultMode = "full"
+  metadata.preferences.systemPrompt = "Forged execution instructions"
+  await page.getByLabel("Obnovit osobní metadata", { exact: true }).setInputFiles({ name: "personal.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(metadata)) })
+  await expect(page.getByRole("alert").filter({ hasText: "Neplatný" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".top .ttl")).toHaveText("Offline osobní název")
+  expect(JSON.parse((await (await request.get("/api/local-first?workspace=local")).json()).objects[manifest.catalog]).settings.defaultMode).toBe("ask")
+  await syncSettings(page)
+  await page.getByRole("button", { name: "Vymazat lokální kopii…", exact: true }).click()
+  await page.getByRole("button", { name: "Vymazat toto zařízení", exact: true }).click()
+  await expect(page.locator(".top .ttl")).toHaveText("Původní konverzace", { timeout: 15_000 })
+  await syncSettings(page)
+  await page.getByLabel("Obnovit osobní metadata", { exact: true }).setInputFiles({ name: "personal.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(metadata)) })
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".top .ttl")).toHaveText("Offline osobní název")
+  expect(errors).toEqual([])
+})
+
+test("pairs two independent browser devices, syncs offline edits and converges after conflicts", async ({ browser, page }) => {
+  const relay = process.env.AI_HUB_TEST_EVOLU_RELAY_URL
+  test.skip(!relay, "Set AI_HUB_TEST_EVOLU_RELAY_URL to a real Evolu relay")
+  await login(page)
+  await syncSettings(page)
+  await page.getByRole("textbox", { name: "Evolu relay URL", exact: true }).fill(relay!)
+  await page.getByRole("button", { name: "Uložit relay", exact: true }).click()
+  await expect(page.getByText("Relay připojen", { exact: true })).toBeVisible({ timeout: 20_000 })
+  await page.getByRole("button", { name: "Zobrazit obnovovací zálohu", exact: true }).click()
+  const backup = await page.getByRole("textbox", { name: "Soukromá obnovovací záloha", exact: true }).inputValue()
+  const second = await browser.newContext({ baseURL: "http://127.0.0.1:5180" })
+  const other = await second.newPage()
+  try {
+    await login(other)
+    await syncSettings(other)
+    await other.getByRole("textbox", { name: "Záloha z druhého zařízení", exact: true }).fill(backup)
+    await other.getByRole("button", { name: "Obnovit nebo spárovat", exact: true }).click()
+    await expect(other.getByText("Relay připojen", { exact: true })).toBeVisible({ timeout: 20_000 })
+    const sourceId = JSON.parse(backup).mnemonic
+    expect(sourceId.split(" ")).toHaveLength(24)
+    await page.keyboard.press("Escape")
+    await other.keyboard.press("Escape")
+    await rename(page, "Název ze zařízení A")
+    await expect(other.locator(".top .ttl")).toHaveText("Název ze zařízení A", { timeout: 20_000 })
+    await second.setOffline(true)
+    await expect(other.locator(".banner-top")).toContainText("Offline")
+    await rename(other, "Konflikt ze zařízení B")
+    await rename(page, "Konflikt ze zařízení A")
+    await second.setOffline(false)
+    await expect.poll(async () => (await page.locator(".top .ttl").textContent()) === (await other.locator(".top .ttl").textContent()), { timeout: 25_000 }).toBe(true)
+    await page.locator(".top .ttl").click()
+    await page.getByRole("button", { name: "Připnout", exact: true }).click()
+    await other.locator(".top .ttl").click()
+    await expect(other.getByRole("button", { name: "Odepnout", exact: true })).toBeVisible({ timeout: 20_000 })
+    await other.keyboard.press("Escape")
+    await page.getByRole("button", { name: "Odložit", exact: true }).click()
+    await page.getByRole("button", { name: "1 hodina", exact: false }).click()
+    await other.locator(".top .ttl").click()
+    await expect(other.getByRole("button", { name: "Wake thread", exact: true })).toBeVisible({ timeout: 20_000 })
+    await other.getByRole("button", { name: "Wake thread", exact: true }).click()
+    await expect(page.locator(".top .ttl")).toHaveText(await other.locator(".top .ttl").textContent() ?? "")
+    await page.getByRole("button", { name: "Settle", exact: true }).click()
+    await expect(other.getByRole("button", { name: "Obnovit", exact: true })).toBeVisible({ timeout: 20_000 })
+    // Device drafts never travel through Evolu transports.
+    await page.getByRole("textbox", { name: "Zpráva", exact: true }).fill("Soukromý lokální koncept")
+    await expect(page.getByText("Koncept uložen lokálně", { exact: true })).toBeVisible()
+    await expect(other.getByRole("textbox", { name: "Zpráva", exact: true })).toHaveValue("")
+    await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Vzhled", exact: true }).click()
+    await page.getByRole("button", { name: "Světlý", exact: true }).click()
+    await expect(other.locator("html")).toHaveAttribute("data-theme", "light", { timeout: 20_000 })
+    await page.keyboard.press("Escape")
+    const created = await (await page.request.post("/api/workspaces", { data: { name: "Isolated pairing", kind: "local" } })).json()
+    try {
+      await other.goto(`/?workspace=${created.id}`)
+      await syncSettings(other, 0)
+      await other.getByRole("textbox", { name: "Záloha z druhého zařízení", exact: true }).fill(backup)
+      await other.getByRole("button", { name: "Obnovit nebo spárovat", exact: true }).click()
+      await expect(other.getByRole("alert").filter({ hasText: "Záloha patří jinému" })).toBeVisible()
+      await expect(other.getByText("0 threadů", { exact: false })).toBeVisible()
+    } finally { await page.request.post(`/api/workspaces/action?workspace=${created.id}`, { data: { op: "delete" } }) }
+  } finally { await second.close() }
+})

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { ReplicaProvider } from "./local-first/context.tsx"
+import { readShell, saveShell, clearShell } from "./local-first/shell.ts"
 import type { WorkspacesView } from "../shared/workspaces.ts"
 import { DesktopUpdateNotice } from "./DesktopUpdates.tsx"
 import { App } from "./App.tsx"
@@ -6,10 +8,11 @@ import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
-import { switchWorkspace, workspaceId, workspaceRequest } from "./workspace-api.ts"
+import { backendUnavailable, switchWorkspace, workspaceId, workspaceRequest } from "./workspace-api.ts"
 
 export function Workspaces() {
   const [view, setView] = useState<WorkspacesView>()
+  const [offlineBoot, setOfflineBoot] = useState(false)
   const [now, setNow] = useState(0)
   const [error, setError] = useState("")
   const [menu, setMenu] = useState<Anchor>()
@@ -24,10 +27,22 @@ export function Workspaces() {
     () =>
       workspaceRequest<WorkspacesView>("/api/workspaces").then(
         (next) => {
+          const chosen = next.workspaces.find(item => item.id === workspaceId()) ?? next.workspaces[0]
+          if (chosen && chosen.id !== workspaceId()) {
+            const url = new URL(location.href); url.searchParams.set("workspace", chosen.id); history.replaceState(null, "", url.href)
+          }
+          saveShell(next)
+          setOfflineBoot(false)
           setView(next)
+          setError("")
           setNow(Date.now())
         },
-        (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause))
+        (cause: unknown) => {
+          if (cause && typeof cause === "object" && "status" in cause && (cause.status === 401 || cause.status === 403)) { clearShell(); setView(undefined) }
+          const cached = readShell()
+          if (backendUnavailable(cause) && cached) { setOfflineBoot(true); setView(cached); return }
+          setError(cause instanceof Error ? cause.message : String(cause))
+        }
       ),
     []
   )
@@ -36,7 +51,7 @@ export function Workspaces() {
     const timer = setInterval(() => void refresh(), 3000)
     return () => clearInterval(timer)
   }, [refresh])
-  const workspace = view?.workspaces.find((w) => w.id === workspaceId()) ?? view?.workspaces[0]
+  const workspace = view?.workspaces.find((w) => w.id === workspaceId()) ?? (!offlineBoot || !workspaceId() ? view?.workspaces[0] : undefined)
   useEffect(() => {
     if (workspace && workspace.id !== workspaceId()) {
       const url = new URL(location.href)
@@ -97,7 +112,7 @@ export function Workspaces() {
       <div className="workspace-shell">
         <DesktopUpdateNotice />
         {workspace && (
-          <App
+          <ReplicaProvider accountId={view!.account.id} workspaceId={workspace.id} key={`${view!.account.id}:${workspace.id}`}><App
             workspaceFooter={workspaceFooter}
             key={workspace.id}
             remote={workspace.kind === "server" || workers.some(item => !item.local)}
@@ -106,11 +121,11 @@ export function Workspaces() {
               setSettingsRequested(false)
               setCreateRequested(false)
             }}
-          />
+          /></ReplicaProvider>
         )}
         {view && !workspace && (
           <main className="workspace-onboarding">
-            <WorkspaceSettings page="workspace" onClose={() => {}} onDirtyChange={() => {}} />
+            {offlineBoot ? <p>Tento workspace není v místní kopii. Připojte se k serveru.</p> : <WorkspaceSettings page="workspace" onClose={() => {}} onDirtyChange={() => {}} />}
           </main>
         )}
         {error && (

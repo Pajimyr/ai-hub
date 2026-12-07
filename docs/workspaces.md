@@ -40,7 +40,7 @@ Limit režimu v konfiguraci workspace se kontroluje při změně režimu a při 
 ## Spuštění workeru
 
 1. V Nastavení → Workery → Připojit zařízení zaregistruj worker a bezpečně si přenes jeho jednorázově zobrazený token.
-2. Na zařízení workeru musí být tento checkout, Node 22.13+, `npm ci` a přihlášené požadované CLI.
+2. Na zařízení workeru musí být tento checkout, Node 24.20+, `npm ci` a přihlášené požadované CLI.
 3. Nastav prostředí a spusť worker:
 
 ```sh

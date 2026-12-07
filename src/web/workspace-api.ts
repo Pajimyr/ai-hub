@@ -13,7 +13,7 @@ export const workspaceRequest = async <A>(path: string, body?: unknown): Promise
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
   )
   const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(response.status === 401 ? "Chybí přístup. Otevři odkaz s přístupovým tokenem." : data.error ?? `Chyba ${response.status}`)
+  if (!response.ok) throw Object.assign(new Error(response.status === 401 ? "Chybí přístup. Otevři odkaz s přístupovým tokenem." : data.error ?? `Chyba ${response.status}`), { status: response.status })
   return data as A
 }
 export const workspaceAction = <A = unknown>(op: string, fields: Record<string, unknown> = {}) =>
@@ -24,3 +24,7 @@ export const switchWorkspace = (id: string) => {
   url.hash = ""
   location.assign(url.href)
 }
+
+/** A transient backend outage can use the already authenticated local archive. */
+export const backendUnavailable = (error: unknown): boolean => error instanceof TypeError ||
+  (!!error && typeof error === "object" && "status" in error && typeof error.status === "number" && error.status >= 500)

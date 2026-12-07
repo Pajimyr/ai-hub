@@ -16,6 +16,7 @@ import { modeRank } from "../shared/workspaces.ts"
 import { Actor } from "./workspaces/http.ts"
 import { Hub, capSettings } from "./workspaces/hub.ts"
 import { Chat, ChatError } from "./chat.ts"
+import { LocalFirst } from "./local-first.ts"
 
 const body = HttpServerRequest.schemaBodyJson
 
@@ -97,6 +98,12 @@ const preview = Effect.gen(function*() {
 }).pipe(Effect.catch(() => Effect.succeed(HttpServerResponse.text("Náhled není k dispozici", { status: 404 }))))
 
 export const apiRoutes = () => Layer.mergeAll(
+  HttpRouter.add("GET", "/api/local-first", Effect.gen(function*() {
+    const chat = yield* Chat, hub = yield* Hub, actor = yield* Actor, projection = yield* LocalFirst
+    return yield* respond(projection.read(hub, chat, actor)).pipe(
+      Effect.map(response => HttpServerResponse.setHeader(response, "cache-control", "no-store"))
+    )
+  })),
   HttpRouter.add("GET", "/api/threads/:id/harness", respond(Effect.gen(function*() {
     const chat = yield* Chat, query = yield* queryParams
     const section = yield* Schema.decodeUnknownEffect(HarnessSection)(query.get("section") ?? "summary")
@@ -200,8 +207,9 @@ export const apiRoutes = () => Layer.mergeAll(
     "/api/threads/:id/messages",
     respond(Effect.gen(function*() {
       const chat = yield* Chat
-      const { attachments, issues, text, workerId } = yield* body(SendMessageBody)
+      const { attachments, issues, text, workerId, requestId } = yield* body(SendMessageBody)
       const id = yield* threadId, hub = yield* Hub, actor = yield* Actor
+      if (requestId !== undefined && !/^[a-zA-Z0-9_-]{1,128}$/.test(requestId)) return yield* new ChatError({ status: 400, message: "Neplatný identifikátor zprávy" })
       const snapshot = yield* chat.events.pipe(Stream.take(1), Stream.runCollect)
       const event = snapshot[0]
       const thread = event?.type === "snapshot" ? event.threads.find((t) => t.id === id) : undefined
@@ -210,7 +218,7 @@ export const apiRoutes = () => Layer.mergeAll(
       const prior = hub.broker.disk.value.jobs.findLast((j) => j.workspaceId === actor.workspaceId && j.threadId === id)
       const fresh = !!workerId && !!prior?.workerId && workerId !== prior.workerId
       if (fresh && !["done", "abandoned"].includes(prior!.status)) return yield* new ChatError({ status: 409, message: "Před přesunem na jiný worker nejprve opusťte původní běh" })
-      yield* chat.send(id, text, attachments ?? [], issues ?? [], () => hub.noteActor(actor.workspaceId, id, actor.accountId, workerId), fresh)
+      yield* chat.send(id, text, attachments ?? [], issues ?? [], () => hub.noteActor(actor.workspaceId, id, actor.accountId, workerId), fresh, requestId ? `${actor.accountId}:${requestId}` : undefined)
     }))
   ),
   HttpRouter.add(

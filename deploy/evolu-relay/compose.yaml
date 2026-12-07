@@ -1,0 +1,21 @@
+services:
+  evolu-relay:
+    # Official @evolu/relay 4.3.7, Docker Hub multi-architecture index.
+    # Registry checked 2026-12-07; see README.md for verification and upgrades.
+    image: docker.io/evoluhq/relay:4.3.7@sha256:c32cf491123dbef5bd2b88b99160064a11bf336a660afd21c52cfa9c80a84598
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      PORT: "4000"
+      EVOLU_RELAY_LOG_LEVEL: "info"
+      EVOLU_RELAY_MAX_OWNER_BYTES: "${RELAY_OWNER_QUOTA:-1GiB}"
+    volumes:
+      - relay-data:/app/data
+    # The official image already checks GET /health using its Node runtime.
+    # This checks database readability, not end-to-end synchronization.
+    restart: unless-stopped
+    logging:
+      driver: local
+
+volumes:
+  relay-data:

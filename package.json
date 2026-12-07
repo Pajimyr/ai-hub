@@ -5,13 +5,16 @@
   "type": "module",
   "main": "electron/main.cjs",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=24.20"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.335",
     "@effect/platform-node": "^4.2.0",
+    "@evolu/common": "8.30.0",
+    "@evolu/web": "3.9.1",
     "@openai/codex-sdk": "^0.174.0",
     "effect": "^4.2.0",
+    "electron-updater": "^6.8.11",
     "mysql2": "^3.26.1",
     "next": "^16.5.0",
     "pdfjs-dist": "^6.5.438",
@@ -19,7 +22,6 @@
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "electron-updater": "^6.8.11",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
@@ -27,17 +29,17 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
     "oxc-parser": "^0.161.0",
     "oxlint": "1.94.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vitest": "^5.1.2",
-    "@vitejs/plugin-react": "^6.3.1",
-    "jsdom": "^31.0.1"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "start": "node scripts/web.mjs start",
@@ -54,7 +56,8 @@
     "dev:server": "tsx watch src/server/main.ts",
     "worker": "tsx src/server/worker.ts",
     "test:updater": "node scripts/install-electron.mjs && electron scripts/test-updater.cjs",
-    "test:standalone": "node scripts/test-standalone.mjs"
+    "test:standalone": "node scripts/test-standalone.mjs",
+    "test:electron-sync": "node scripts/install-electron.mjs && node scripts/test-local-first-electron.mjs"
   },
   "build": {
     "appId": "dev.ai-hub.app",

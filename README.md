@@ -4,7 +4,7 @@ Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. O
 
 ## Spuštění
 
-Potřebuje Node 22.13+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
+Potřebuje Node 24.20+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
 
 ```sh
 npm install
@@ -180,3 +180,11 @@ Implementovaných je 20 commandů: základních 14 jako u Codexu, dále `approve
 Přihlášení Claude Code, MCP a skills se dědí ze stávající konfigurace. Configure přijímá SDK `Options`, včetně modelu, effort, permission mode, systémových instrukcí, MCP serverů, pluginů a structured output. `listSkills` vrací SDK `supportedCommands()`, tedy skills i vestavěné slash příkazy. Discovery modelů, commandů a MCP používá SDK control metody bez modelového promptu. Compact odesílá nativní `/compact`; fork a historie používají přímo SDK funkce. Review a steering tento adaptér v capabilities nehlásí jako dostupné.
 
 Příklad pro Claude má stejný postup jako Codex: vytvořit `new ClaudeHarness()`, vzít `state`, nakonfigurovat a otevřít session commandem, přihlásit listener a spustit prompt. `runTurn` vrací finální SDK result, `sessionInfo` místní stav session. Kontrakty jsou v `commands.ts`; SDK typy jsou jen v konkrétní implementaci.
+
+### Lokální historie a šifrovaná synchronizace zařízení
+
+Vyžaduje Node 24.20+. Dokončená historie s podpisem backendu se ukládá do lokální Evolu SQLite v prohlížeči. Osobní organizace threadů a projektů a uživatelské preference fungují offline a synchronizují se přes vlastní relay. V **Nastavení → Synchronizace** lze párovat zařízení, zálohovat identitu, nastavit relay, prohlížet offline katalog, exportovat osobní metadata nebo se vrátit k serverové historii.
+
+`AI_HUB_EVOLU_RELAY_URL=wss://relay.example.com/` nastavuje výchozí relay. Bez konfigurace je synchronizace vypnutá. Každý účet a workspace má samostatnou identitu. Párování vyžaduje shodnou identitu backendu, účet a workspace; nezávislé lokální servery zůstávají oddělené. Exekuce, schvalování a streaming vždy používají autentizovaný backend. Lokální klíče v režimu InstantStart chrání profil OS/prohlížeče; přístup k profilu umožní obnovit identitu repliky.
+
+Před nasazením si přečti [architekturu, threat model, migraci, limity a rollback](docs/local-first.md), [Docker deployment relay](deploy/evolu-relay/README.md) a [ověřená Evolu API](docs/research/evolu.md). Pro browser testy nainstaluj připnutý Chromium přes `npx playwright install chromium`.

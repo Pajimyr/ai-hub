@@ -1,5 +1,8 @@
 "use client"
 
+import { useReplicaState } from "./local-first/context.tsx"
+import { useDeviceDrafts } from "./local-first/use-device-drafts.ts"
+
 import { formatTokens, sumUsage } from "./format.ts"
 import { NewThread } from "./NewThread.tsx"
 import { HarnessDialog } from "./HarnessDialog.tsx"
@@ -61,8 +64,9 @@ const typing = (target: EventTarget | null) =>
 
 export function App({ remote = false, workspaceSettingsRequested = false, onWorkspaceSettingsClose, workspaceFooter }: { remote?: boolean; workspaceSettingsRequested?: boolean; onWorkspaceSettingsClose?: () => void; workspaceFooter?: ReactNode }) {
   const state = useServerState()
+  const replicaState = useReplicaState()
   const [wanted, setSelectedId] = useState(() => location.hash.slice(1) || undefined)
-  const [drafts, setDrafts] = useState<ByThread<string>>({})
+  const [drafts, setDrafts] = useDeviceDrafts()
   const [files, setFiles] = useState<ByThread<ReadonlyArray<Attachment>>>({})
   const [uploading, setUploading] = useState<ByThread<number>>({})
   const [queued, setQueued] = useState<ByThread<Outgoing>>({})
@@ -124,6 +128,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   }
 
   const newThread = (projectId: string | undefined) => {
+    if (!state.connected) { report(new Error("Pro založení threadu je potřeba připojení k serveru.")); return }
     const chosen = defaults()
     if (!chosen) { report(new Error("Nejdřív přiřaď workspace zapnutý worker v Nastavení → Workery.")); return }
     try {
@@ -153,7 +158,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     setDrafts((d) => ({ ...d, [id]: [message.text, d[id]].filter(Boolean).join("\n") }))
     setFiles((f) => ({ ...f, [id]: [...message.attachments, ...(f[id] ?? [])] }))
     setPicked((p) => ({ ...p, [id]: [...message.issues, ...(p[id] ?? [])] }))
-  }, [])
+  }, [setDrafts])
 
   const unqueue = useCallback(
     (id: string) => {
@@ -203,7 +208,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   )
 
   const send = () => {
-    if (!thread) return
+    if (!thread || !state.connected) return
     const text = (drafts[thread.id] ?? "").trim()
     const message: Outgoing = {
       text,
@@ -253,6 +258,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     // Deferred so the effect never sets state synchronously; the cleanup
     // guarantees one send even if dependencies change in between.
     const timer = setTimeout(() => {
+      if (!state.connected) return
       for (const [id, message] of Object.entries(queued)) {
         const target = state.threads[id]
         if (!message || !target || isRunning(target)) continue
@@ -265,7 +271,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       }
     }, 0)
     return () => clearTimeout(timer)
-  }, [state.threads, queued, deliver, unqueue])
+  }, [state.threads, state.connected, queued, deliver, unqueue])
 
   // Opening a thread is what clears "done", "failed" and "Woke".
   const unseen = thread ? ["done", "failed", "woke"].includes(badgeOf(thread, []) ?? "") : false
@@ -341,12 +347,12 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     return <p className="loading">Připojuji se k serveru…</p>
   }
 
-  const locked = project?.missing ? "Adresář projektu nenalezen" : undefined
+  const locked = state.connected && project?.missing ? "Adresář projektu nenalezen" : undefined
   const placeholder = questionApproval
     ? "Vyber možnost výše, nebo napiš vlastní odpověď…"
     : permissionRequests.length > 0
     ? "Napiš zprávu pro zamítnutí a přesměrování agenta…"
-    : "Zeptej se na cokoli, nebo napiš / pro příkazy"
+    : !state.connected ? "Koncept zůstane na tomto zařízení. Odeslání vyžaduje server." : "Zeptej se na cokoli, nebo napiš / pro příkazy"
   const narrow = matchMedia(NARROW).matches
 
   const chips = thread && (
@@ -356,14 +362,14 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         provider={thread.provider}
         model={thread.model}
         effort={thread.effort ?? ""}
-        disabled={running}
+        disabled={running || !state.connected}
         onChange={(provider, model) => api.updateThread(thread.id, { provider, model }).catch(report)}
         onEffort={(effort) => api.updateThread(thread.id, { effort }).catch(report)}
       />
       <ModeChip
         provider={thread.provider}
         mode={thread.mode}
-        disabled={running}
+        disabled={running || !state.connected}
         onChange={(mode) => api.updateThread(thread.id, { mode }).catch(report)}
         onRisk={(accept) => setRisk(() => accept)}
       />
@@ -384,7 +390,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
             }}
           />
         )}
-        {project?.missing && (
+        {state.connected && project?.missing && (
           <div className="banner amber">
             <div className="q">Adresář projektu nenalezen</div>
             <div style={{ color: "var(--soft)", marginBottom: 8 }}>
@@ -409,6 +415,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         <span className="context-model">{thread.provider}</span>
         <span className="context-usage">↑ {formatTokens(sumUsage(thread).input)} · ↓ {formatTokens(sumUsage(thread).output)}</span>
       </div>
+      {replicaState.ready && !!drafts[thread.id] && replicaState.drafts[thread.id] === drafts[thread.id] && <p className="draft-saved" role="status">{replicaState.persistence === "NotPersisted" ? "Koncept pouze v paměti" : "Koncept uložen lokálně"}</p>}
       <Composer
         key={`composer:${thread.id}`}
         threadId={thread.id}
@@ -435,6 +442,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         chips={chips}
         placeholder={placeholder}
         locked={locked}
+        offline={!state.connected}
         issuesEnabled={thread.projectId !== undefined && !project?.missing}
         inputRef={input}
         onChange={(value) => setDrafts((d) => ({ ...d, [thread.id]: value }))}
@@ -473,7 +481,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         <Topbar
           threadCount={Object.values(state.threads).filter(item => item.messages.length > 0).length}
           thread={isDraft ? undefined : thread}
-          project={project}
+          project={project && !state.connected ? { ...project, missing: false } : project}
           approvals={approvals}
           onToggleSidebar={() => updateSidebar({ ...sidebar, collapsed: !sidebar.collapsed })}
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}
@@ -481,7 +489,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onDelete={setDeleting}
           onAgent={thread ? () => setAgentOpen(true) : undefined}
         />
-        {!state.connected && <p className="banner-top">Spojení se serverem vypadlo, zkouším znovu…</p>}
+        {!state.connected && <p className="banner-top" role="status">Offline · dokončená historie a osobní organizace jsou dostupné. Koncepty zůstávají na tomto zařízení. Spuštění a schvalování počká na připojení.</p>}
         {error && (
           <p className="banner-top" role="alert">
             {error}{" "}

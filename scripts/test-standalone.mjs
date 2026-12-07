@@ -28,6 +28,9 @@ child.stdout.on("data", (chunk) => { logs += chunk })
 child.stderr.on("data", (chunk) => { logs += chunk })
 const origin = `http://127.0.0.1:${port}`
 try {
+  await assert.rejects(access(join(web, "dist")), "Standalone must not include previous build output")
+  await assert.rejects(access(join(web, ".git")), "Standalone must omit Git metadata")
+  assert.equal((await readdir(web)).some(name => name === ".env" || name.startsWith(".env.")), false, "Standalone must omit environment files")
   for (const entry of await readdir(web, { recursive: true, withFileTypes: true })) {
     if (entry.isSymbolicLink()) {
       const target = await readlink(join(entry.parentPath, entry.name))

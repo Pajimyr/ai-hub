@@ -13,6 +13,7 @@ import { databaseMiddleware, PipelineService, workspaceGuard, workspaceRoutes } 
 import { Pipelines } from "./workspaces/pipelines.ts"
 import { apiRoutes } from "./http.ts"
 import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
+import { LocalFirst, ProjectionStore } from "./local-first.ts"
 
 const port = Number(process.env.PORT ?? 4317)
 const dataDir = process.env.AI_HUB_DATA ?? join(homedir(), ".local", "share", "ai-hub")
@@ -48,7 +49,7 @@ const PipelineLive = Layer.effect(PipelineService, Effect.gen(function*() {
   yield* Effect.addFinalizer(() => Effect.sync(() => { pipelines.stopped = true }))
   return pipelines
 })).pipe(Layer.provideMerge(HubLive))
-const Services = PipelineLive
+const Services = Layer.mergeAll(PipelineLive, Layer.succeed(LocalFirst, new ProjectionStore(dataDir)))
 
 const Server = Layer.mergeAll(
   HttpRouter.serve(Routes, { middleware: workspaceGuard, disableLogger: true, disableListenLog: true }),

@@ -22,6 +22,7 @@ interface Props {
   readonly chips: ReactNode
   readonly placeholder: string
   /** Why writing is not possible right now; the box is then locked. */
+  readonly offline?: boolean
   readonly locked: string | undefined
   /** "#" offers issues of the folder's GitHub repository; a thread without a project has none. */
   readonly issuesEnabled: boolean
@@ -49,6 +50,7 @@ export function Composer({
   chips,
   placeholder,
   locked,
+  offline = false,
   issuesEnabled,
   inputRef,
   onChange,
@@ -104,7 +106,7 @@ export function Composer({
     : issueList.reason ?? (items.length === 0 ? "Žádné takové issue." : undefined)
   const index = Math.min(selected, Math.max(0, items.length - 1))
 
-  const canSend = (value.trim() !== "" || attachments.length > 0) && uploading === 0 && !(running && hasQueued) && !locked
+  const canSend = (value.trim() !== "" || attachments.length > 0) && uploading === 0 && !(running && hasQueued) && !locked && !offline
   const hint = sendKey === "enter" ? "Enter odešle · Shift+Enter nový řádek" : "Ctrl/⌘+Enter odešle"
 
   const pick = (key: string) => {
@@ -132,6 +134,7 @@ export function Composer({
 
   return (
     <form
+      data-offline={offline || undefined}
       className={`composer${dragging ? " dragging" : ""}${locked ? " locked" : ""}`}
       onSubmit={(event) => {
         event.preventDefault()
@@ -236,7 +239,7 @@ export function Composer({
         />
       </div>
       <div className="cf">
-        <button type="button" className="icon-btn" aria-label="Přiložit soubor" title="Přiložit soubor" disabled={locked !== undefined} onClick={() => picker.current?.click()}>
+        <button type="button" className="icon-btn" aria-label="Přiložit soubor" title="Přiložit soubor" disabled={locked !== undefined || offline} onClick={() => picker.current?.click()}>
           <Icon name="clip" />
         </button>
         <input

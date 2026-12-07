@@ -7,6 +7,7 @@ import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 import { Hub, WorkspaceHub } from "./workspaces/hub.ts"
 import { databaseMiddleware, PipelineService, workspaceGuard, workspaceRoutes } from "./workspaces/http.ts"
 import { Pipelines } from "./workspaces/pipelines.ts"
+import { LocalFirst, ProjectionStore } from "./local-first.ts"
 
 /** All Next.js handlers share the workspace-aware services in this process. */
 export const createApplication = (dataDir: string, token: string, harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
@@ -14,6 +15,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
   const initialized = (async () => {
     await initializeDatabase(dataDir)
     const hub = new WorkspaceHub(dataDir, token, await runtime.runPromise(HarnessRuntime))
+    const projection = new ProjectionStore(dataDir)
     await hub.attachmentsReady
     const pipelines = new Pipelines(hub)
     await flushDatabase(dataDir)
@@ -25,7 +27,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
     }, 1000)
     timer.unref()
     const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, databaseMiddleware).pipe(
-      Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines))),
+      Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines), Layer.succeed(LocalFirst, projection))),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
     )
     const web = HttpRouter.toWebHandler(routes, { middleware: workspaceGuard, disableLogger: true })

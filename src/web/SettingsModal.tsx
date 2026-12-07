@@ -1,3 +1,4 @@
+import { SyncSettings } from "./local-first/SyncSettings.tsx"
 import type { Approval, ProjectInfo, HarnessRuntimeInfo, Settings, Thread } from "../shared/schema.ts"
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { isRunning } from "../shared/threads.ts"
@@ -14,11 +15,12 @@ import type { WorkspacePage } from "./workspace/shared.tsx"
 import { anchorOf } from "./Popover.tsx"
 import { when } from "./SnoozeMenu.tsx"
 
-type Page = "general" | "appearance" | "projects" | WorkspacePage
+type Page = "general" | "appearance" | "projects" | "sync" | WorkspacePage
 
 const pages: ReadonlyArray<{ id: Page; icon: IconName; title: string; words: string }> = [
   { id: "general", icon: "sliders", title: "Obecné", words: "model effort oprávnění odeslání instrukce prompt enter" },
   { id: "appearance", icon: "palette", title: "Vzhled", words: "motiv tmavý světlý systém" },
+  { id: "sync", icon: "shield", title: "Synchronizace", words: "evolu offline relay zařízení párování obnova záloha" },
   { id: "projects", icon: "folder", title: "Projekty", words: "projekt adresář složka archiv připnout odstranit" }
 ]
 
@@ -518,8 +520,10 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
             <Icon name="x" />
           </button>
         </div>
-        <div className={`s-page${page !== "general" && page !== "appearance" ? " split" : ""}`}>
-          {page === "projects" ? (
+        <div className={`s-page${page !== "general" && page !== "appearance" && page !== "sync" ? " split" : ""}`}>
+          {page === "sync" ? (
+            <SyncSettings />
+          ) : page === "projects" ? (
             <Projects projects={projects} threads={threads} approvals={approvals} onError={onError} />
           ) : page !== "general" && page !== "appearance" ? (
             <WorkspaceSettings page={page} onClose={onClose} onDirtyChange={setDirty} />

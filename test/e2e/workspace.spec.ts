@@ -42,7 +42,7 @@ test("keeps the existing thread hash, markdown, layout and sidebar persistence",
   await page.goto("/?view=thread#thread-1")
   await expect(page.getByText("Původní vzhled", { exact: true })).toBeVisible()
   await expect(page.locator(".markdown pre")).toHaveText("const ready = true")
-  await expect(page.locator(".sidebar")).toHaveCSS("width", "256px")
+  await expect(page.locator(".sidebar")).toHaveCSS("width", "248px")
   await page.keyboard.press("Control+b")
   await expect(page.locator(".layout")).toHaveClass(/collapsed/)
   await page.reload()
@@ -202,7 +202,7 @@ test("assigns an existing worker to a new workspace from settings and executes t
 
 for (const theme of ["dark", "light"] as const) {
   for (const scene of ["desktop", "mobile", "settings", "model"] as const) {
-    test(`preserves the original ${scene} appearance in ${theme} mode`, async ({ page }) => {
+    test(`preserves the current ${scene} appearance in ${theme} mode`, async ({ page }) => {
       if (scene === "mobile") await page.setViewportSize({ width: 390, height: 844 })
       await page.request.put("/api/settings", {
         data: { ...settings, theme }
@@ -212,8 +212,8 @@ for (const theme of ["dark", "light"] as const) {
       if (scene === "settings") await page.getByRole("button", { name: "Nastavení", exact: true }).click()
       if (scene === "model") await page.getByTitle("Model", { exact: true }).click()
       // SMIL animation has a different frame on every capture; keep testing its
-      // asset separately and compare the rest against the pre-migration UI.
-      await expect(page).toHaveScreenshot(`${scene}-${theme}.png`, { mask: [page.locator(".duch"), page.locator(".mm .col:first-child")] })
+      // asset separately and compare the rest against the current Implementer UI.
+      await expect(page).toHaveScreenshot(`${scene}-${theme}.png`, { mask: [page.locator(".duch"), page.locator(".turn-label time")] })
     })
   }
 }

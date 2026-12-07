@@ -1,0 +1,29 @@
+# Install into an existing nginx http {} configuration on the Docker host.
+# This example assumes the hostname is reachable ONLY through a private VPN.
+# Public deployments need an explicit authenticator before proxy_pass.
+map $http_upgrade $evolu_connection {
+    default upgrade;
+    '' close;
+}
+
+limit_conn_zone $binary_remote_addr zone=evolu_per_ip:10m;
+
+server {
+    listen 443 ssl;
+    server_name relay.example.com;
+    ssl_certificate /etc/letsencrypt/live/relay.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/relay.example.com/privkey.pem;
+
+    location / {
+        limit_conn evolu_per_ip 20;
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $evolu_connection;
+        proxy_set_header Host $host;
+        proxy_buffering off;
+        # Both exceed 60 seconds and Evolu's 30-second heartbeat interval.
+        proxy_read_timeout 180s;
+        proxy_send_timeout 180s;
+    }
+}

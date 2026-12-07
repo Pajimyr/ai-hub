@@ -63,7 +63,8 @@ export class Chat extends Context.Service<Chat, {
     attachments: ReadonlyArray<string>,
     issues: ReadonlyArray<IssueRef>,
     onAccepted?: (replyId: string) => void,
-    freshSession?: boolean
+    freshSession?: boolean,
+    requestKey?: string
   ) => ChatEffect
   readonly upload: (id: string, name: string, data: string) => ChatEffect<Attachment>
   readonly attachment: (id: string, attachmentId: string) => ChatEffect<StoredFile>
@@ -376,10 +377,25 @@ export const ChatLive = Layer.effect(
       issues: ReadonlyArray<IssueRef>,
       onAccepted?: (replyId: string) => void,
       freshSession = false,
-      execution?: HarnessExecution
+      execution?: HarnessExecution,
+      requestKey?: string
     ) =>
       Effect.gen(function*() {
         let thread = yield* requireThread(id)
+        if (requestKey) {
+          const accepted = thread.messages.find(message => message.role === "user" && message.requestKey === requestKey)
+          if (accepted) {
+            if (accepted.text !== text || JSON.stringify(accepted.attachments?.map(file => file.id) ?? []) !== JSON.stringify(attachmentIds) || JSON.stringify(accepted.issues ?? []) !== JSON.stringify(issues)) {
+              return yield* new ChatError({ status: 409, message: "Stejný identifikátor už byl použit pro jinou zprávu" })
+            }
+            const reply = thread.messages[thread.messages.indexOf(accepted) + 1]
+            if (reply?.status === "streaming" && !(yield* FiberMap.has(running, id))) {
+              return yield* new ChatError({ status: 409, message: "Původní odeslání čeká na obnovu exekuce. Nejprve obnovte server nebo původní běh." })
+            }
+            yield* store.save
+            return
+          }
+        }
         if (text.trim() === "" && attachmentIds.length === 0) {
           return yield* new ChatError({ status: 400, message: "Prázdná zpráva" })
         }
@@ -423,6 +439,7 @@ export const ChatLive = Layer.effect(
         const question: Message = {
           id: randomUUID(),
           role: "user",
+          ...(requestKey ? { requestKey } : {}),
           text,
           createdAt: now,
           status: "done",
@@ -672,7 +689,7 @@ export const ChatLive = Layer.effect(
         return { thread: created }
       })),
 
-      send: (id, text, attachments, issues, onAccepted, freshSession) => lock.withPermit(send(id, text, attachments, issues, onAccepted, freshSession)),
+      send: (id, text, attachments, issues, onAccepted, freshSession, requestKey) => lock.withPermit(send(id, text, attachments, issues, onAccepted, freshSession, undefined, requestKey)),
 
       createProject: (path) =>
         lock.withPermit(

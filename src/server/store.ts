@@ -83,6 +83,7 @@ export class Store extends Context.Service<Store, {
   readonly projects: () => ReadonlyArray<Project>
   readonly putProjects: (projects: ReadonlyArray<Project>) => void
   readonly putSettings: (settings: Settings) => void
+  readonly checkpoint: Effect.Effect<AppData>
   readonly save: Effect.Effect<void>
 }>()("ai-hub/Store") {}
 
@@ -108,10 +109,10 @@ export const StoreLive = (dataDir: string, preserveRunning = false) =>
       let projects: ReadonlyArray<Project> = initial.projects
       const lock = Semaphore.makeUnsafe(1)
 
-      const save = lock.withPermit(
+      const checkpoint = lock.withPermit(
         Effect.suspend(() => {
           const data: AppData = { version: DATA_VERSION, threads: [...threads.values()], settings, projects }
-          return Effect.promise(async () => { writeDocument(dataDir, "data.json", JSON.stringify(data)); await flushDatabase(dataDir) })
+          return Effect.promise(async () => { writeDocument(dataDir, "data.json", JSON.stringify(data)); await flushDatabase(dataDir); return data })
         })
       ).pipe(
         Effect.orDie
@@ -131,7 +132,8 @@ export const StoreLive = (dataDir: string, preserveRunning = false) =>
         putSettings: (next) => {
           settings = next
         },
-        save
+        checkpoint,
+        save: checkpoint.pipe(Effect.asVoid)
       }
     })
   )

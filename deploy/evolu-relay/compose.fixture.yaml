@@ -1,0 +1,7 @@
+# Optional development override for hosts whose automatic Docker pools are full.
+# Choose a subnet unused by Docker, the host LAN, and VPN routes.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${RELAY_FIXTURE_SUBNET:-10.203.47.0/28}"

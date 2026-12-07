@@ -41,7 +41,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.23.0
           cache: npm
 
       # npm ci instaluje přesně podle package-lock.json a selže, když lock nesouhlasí s package.json.
@@ -74,7 +74,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.23.0
           cache: npm
 
       # Padá jen na high a critical. Dvě moderate zranitelnosti v závislostech (@stablelib/ed25519)
@@ -92,7 +92,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.23.0
           cache: npm
 
       - name: Install dependencies
@@ -102,6 +102,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify Electron local history and offline reload
+        run: xvfb-run -a npm run test:electron-sync
 
       - name: Verify standalone outside the build checkout
         run: npm run test:standalone
@@ -113,3 +116,32 @@ jobs:
           name: web-dist-${{ github.sha }}
           path: dist/
           retention-days: 14
+
+  e2e:
+    name: browser offline, sync and runtime regressions
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      evolu-relay:
+        image: docker.io/evoluhq/relay:4.3.7@sha256:c32cf491123dbef5bd2b88b99160064a11bf336a660afd21c52cfa9c80a84598
+        ports:
+          - 4000:4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.23.0
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist-${{ github.sha }}
+          path: dist/
+      - run: npx playwright install --with-deps chromium
+      - name: Test production browser and real Evolu relay
+        run: npx playwright test
+        env:
+          AI_HUB_TEST_EVOLU_RELAY_URL: ws://127.0.0.1:4000/

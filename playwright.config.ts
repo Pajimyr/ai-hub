@@ -8,7 +8,7 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:5180",
     viewport: { width: 1280, height: 840 },
     timezoneId: "Europe/Prague",
-    channel: process.env.CHROME_PATH ? undefined : "chrome",
+    channel: process.env.CHROME_PATH ? undefined : "chromium",
     trace: "retain-on-failure",
     launchOptions: { executablePath: process.env.CHROME_PATH, args: ["--no-sandbox"] }
   },

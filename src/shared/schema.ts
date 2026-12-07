@@ -92,6 +92,8 @@ export interface ProjectInfo extends Project {
 }
 
 export const Message = Schema.Struct({
+  /** Backend-only delivery deduplication key. Never projected to Evolu. */
+  requestKey: Schema.optionalKey(Schema.String),
   id: Schema.String,
   role: Schema.Literals(["user", "assistant"]),
   text: Schema.String,
@@ -302,6 +304,7 @@ export const UpdateThreadBody = Schema.Struct({
 export type UpdateThreadBody = typeof UpdateThreadBody.Type
 
 export const SendMessageBody = Schema.Struct({
+  requestId: Schema.optionalKey(Schema.String),
   workerId: Schema.optionalKey(Schema.String),
   text: Schema.String,
   attachments: Schema.optionalKey(Schema.Array(Schema.String)),

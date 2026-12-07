@@ -54,7 +54,7 @@ const requireName = (name: string) => {
 const runtimeFor = (dataDir: string, providers: HarnessRuntime["Service"]) =>
   ManagedRuntime.make(
     ChatLive.pipe(
-      Layer.provide(
+      Layer.provideMerge(
         Layer.mergeAll(StoreLive(dataDir, providers.queued || providers.remote), Layer.succeed(HarnessRuntime, providers))
       ),
       Layer.provide(NodeServices.layer)

@@ -1,5 +1,6 @@
+import { useReplica, useReplicaState } from "./local-first/context.tsx"
 import { apiUrl } from "./workspace-api.ts"
-import { useEffect, useReducer } from "react"
+import { useEffect, useMemo, useReducer } from "react"
 import type { Activity, Approval, ProjectInfo, HarnessRuntimeInfo, ServerEvent, Settings, Thread } from "../shared/schema.ts"
 import { isRunning } from "../shared/threads.ts"
 
@@ -92,33 +93,66 @@ export const reducer = (state: State, action: Action): State => {
 /** Mirrors server state over SSE. Every (re)connect starts with a fresh snapshot. */
 export const useServerState = (): State => {
   const [state, dispatch] = useReducer(reducer, initialState)
+  const replica = useReplica()
+  const local = useReplicaState()
   useEffect(() => {
-    let source: EventSource
+    let source: EventSource | undefined
     let retry: ReturnType<typeof setTimeout> | undefined
+    let projection: ReturnType<typeof setTimeout> | undefined
     const connect = () => {
-      source = new EventSource(apiUrl("/api/events"))
-      source.addEventListener("message", (event) => dispatch(JSON.parse(event.data) as ServerEvent))
-      source.addEventListener("open", () => dispatch({ type: "connection", connected: true }))
-      source.addEventListener("error", () => {
+      source?.close()
+      if (!navigator.onLine) { dispatch({ type: "connection", connected: false }); return }
+      const connection = new EventSource(apiUrl("/api/events"))
+      source = connection
+      connection.addEventListener("message", (event) => {
+        if (source !== connection) return
+        const data = JSON.parse(event.data) as ServerEvent
+        dispatch(data)
+        if (["snapshot", "deleted", "settings", "projects"].includes(data.type) || (data.type === "thread" && !isRunning(data.thread))) {
+          clearTimeout(projection)
+          projection = setTimeout(() => { void replica?.pull().catch(() => {}) }, 300)
+        }
+      })
+      connection.addEventListener("open", () => { if (source === connection && navigator.onLine) dispatch({ type: "connection", connected: true }) })
+      connection.addEventListener("error", () => {
+        if (source !== connection) return
         dispatch({ type: "connection", connected: false })
         // EventSource hides the status code, so ask separately.
         void fetch(apiUrl("/api/ping")).then((response) => {
           if (response.status === 401) dispatch({ type: "unauthorized" })
         }, () => {})
         // A non-200 reply (server still starting, proxy error) closes the source for good.
-        if (source.readyState === EventSource.CLOSED) {
+        if (connection.readyState === EventSource.CLOSED) {
           clearTimeout(retry)
           retry = setTimeout(connect, 1000)
         }
       })
     }
+    const offline = () => { source?.close(); source = undefined; dispatch({ type: "connection", connected: false }) }
+    window.addEventListener("offline", offline)
+    window.addEventListener("online", connect)
     connect()
     return () => {
+      window.removeEventListener("offline", offline)
+      window.removeEventListener("online", connect)
       clearTimeout(retry)
-      source.close()
+      clearTimeout(projection)
+      source?.close()
     }
-  }, [])
-  return state
+  }, [replica])
+  return useMemo(() => {
+    if (!replica || state.unauthorized) return state
+    const history = local.history
+    const online = state.connected && state.loaded
+    const baseThreads = online ? state.threads : history?.threads ?? state.threads
+    const threads = Object.fromEntries(Object.values(baseThreads).map(thread => [thread.id, replica.overlayThread(thread)]))
+    const projects = (online ? state.projects : history?.catalog.projects ?? state.projects).map(project => replica.overlayProject(project))
+    const baseSettings = online ? state.settings : history?.catalog.settings ?? state.settings
+    const settings = baseSettings ? { ...baseSettings, ...local.preferences } : undefined
+    replica.setVisibleView(threads, projects, settings, state.settings)
+    return { ...state, loaded: state.loaded || !!history, threads, projects, settings,
+      ...(!online ? { approvals: {}, activity: {}, harnesses: [] } : {}) }
+  }, [state, replica, local])
 }
 
 export { isRunning }
