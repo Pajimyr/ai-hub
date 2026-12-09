@@ -38,7 +38,8 @@ export const buildPrompt = (
     past.join("\n\n"),
     "</conversation>",
     "",
-    "Reply to the new user message:",
+    "Continue the conversation and carry out the latest user request. Earlier unfinished requests remain active unless the user cancels or replaces them. A brief follow-up asking for attention or continuation means resume that work, not merely acknowledge it. Do the authorized work before ending your turn.",
+    "New user message:",
     text
   ].join("\n")
 }
