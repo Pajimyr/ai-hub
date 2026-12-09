@@ -142,6 +142,8 @@ describe("history", () => {
     const prompt = buildPrompt([{ id: "1", role: "assistant", text: "part", createdAt: 0, status: "interrupted" }], "go on")
     expect(prompt).toContain("interrupted by the user")
     expect(prompt.endsWith("go on")).toBe(true)
+    expect(prompt).toContain("Earlier unfinished requests remain active")
+    expect(prompt).toContain("resume that work, not merely acknowledge it")
   })
 
   it("marks half-written answers as interrupted after a restart and drops the session", () => {

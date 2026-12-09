@@ -57,6 +57,39 @@ beforeEach(() => {
   stream([init, result])
 })
 describe("Claude Agent SDK harness", () => {
+  it("retries a silent successful turn once instead of marking an empty reply done", async () => {
+    stream([init, { ...result, result: "", usage: { input_tokens: 0, output_tokens: 0 } }])
+    const events: HarnessEvent[] = []
+    await expect(runClaude({ ...input, signal: new AbortController().signal, emit: (e) => events.push(e), ask: async () => ({ behavior: "deny" }) })).rejects.toThrow("bez odpovědi")
+    expect(sdk.query).toHaveBeenCalledTimes(2)
+    expect(events.some((e) => e.type === "completed")).toBe(false)
+  })
+
+  it("recovers after a silent SDK result and completes only after the second answer", async () => {
+    stream([init, { ...result, result: "", usage: { input_tokens: 0, output_tokens: 0 } }])
+    const silent = sdk.query.getMockImplementation()!
+    stream([init, result])
+    sdk.query.mockImplementationOnce(silent)
+    const events: HarnessEvent[] = []
+    await runClaude({ ...input, resume: "prior", signal: new AbortController().signal, emit: (e) => events.push(e), ask: async () => ({ behavior: "deny" }) })
+    expect(sdk.query).toHaveBeenCalledTimes(2)
+    expect(sdk.query.mock.calls[1]?.[0].options.resume).toBe("session")
+    expect(events.filter((e) => e.type === "completed")).toHaveLength(1)
+    expect(events).toContainEqual({ type: "delta", block: "result", text: "answer" })
+  })
+
+  it("never replays a silent result after tools have executed", async () => {
+    stream([init, { type: "assistant", message: { content: [{ type: "tool_use", id: "write", name: "Write", input: { file_path: "/tmp/file", content: "x" } }] } }, { ...result, result: "" }])
+    await runClaude({ ...input, signal: new AbortController().signal, emit: () => {}, ask: async () => ({ behavior: "deny" }) })
+    expect(sdk.query).toHaveBeenCalledTimes(1)
+  })
+
+  it("preserves a result-only answer when the SDK sends no text deltas", async () => {
+    const events: HarnessEvent[] = []
+    await runClaude({ ...input, signal: new AbortController().signal, emit: (e) => events.push(e), ask: async () => ({ behavior: "deny" }) })
+    expect(events).toContainEqual({ type: "delta", block: "result", text: "answer" })
+  })
+
   it("uses worker executable, account home and extra args in the actual SDK query", async () => {
     await runClaude({ ...input, providerSettings: { ...emptyProviderSettings(), binaryPath: "/custom/claude", homePath: "/custom/account", environment: { PROXY_TEST: "test" }, extraArgs: { chrome: null } }, signal: new AbortController().signal, emit: () => {}, ask: async () => ({ behavior: "deny" }) })
     expect(sdk.query).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ pathToClaudeCodeExecutable: "/custom/claude", env: expect.objectContaining({ CLAUDE_CONFIG_DIR: "/custom/account", PROXY_TEST: "test" }), extraArgs: { chrome: null } }) }))

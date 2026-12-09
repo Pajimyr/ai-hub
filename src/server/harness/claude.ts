@@ -261,8 +261,12 @@ export const runClaude = async (request: TurnRequest, harness = new ClaudeHarnes
     stopped = child ? killTree(child) : Promise.resolve()
   }
   const map = claudeMapper()
+  let hasText = false
+  let hasTool = false
   const unsubscribe = harness.commands.subscribeEvents.run({ state, listener: (message) => {
     for (const event of map(message)) {
+      if (event.type === "delta" && event.text.trim()) hasText = true
+      if (event.type === "tool") hasTool = true
       // Termination is reported only after SDK and process cleanup finish.
       if (event.type !== "completed" && event.type !== "error") request.emit(event)
     }
@@ -309,17 +313,28 @@ export const runClaude = async (request: TurnRequest, harness = new ClaudeHarnes
     } })
     if (request.resume) harness.commands.resumeSession.run({ state, id: request.resume })
     else harness.commands.startSession.run({ state })
-    if (request.execution?.mode === "compact") {
-      await harness.commands.compact.run({ state, instructions: request.prompt.replace(/^\/compact\s*/, "") })
-    } else if (request.execution?.mode === "runTurn") {
-      const result = await harness.commands.runTurn.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request),
-        options: request.execution.schema ? { outputFormat: { type: "json_schema", schema: request.execution.schema } } : undefined
-      })
-      if (!request.signal.aborted && result.subtype === "success" && result.structured_output !== undefined) {
-        request.emit({ type: "delta", block: "structured-output", text: `\n\n\`\`\`json\n${JSON.stringify(result.structured_output, null, 2)}\n\`\`\`` })
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (request.execution?.mode === "compact") {
+        await harness.commands.compact.run({ state, instructions: request.prompt.replace(/^\/compact\s*/, "") })
+      } else if (request.execution?.mode === "runTurn") {
+        const result = await harness.commands.runTurn.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request),
+          options: request.execution.schema ? { outputFormat: { type: "json_schema", schema: request.execution.schema } } : undefined
+        })
+        if (!request.signal.aborted && result.subtype === "success" && result.structured_output !== undefined) {
+          request.emit({ type: "delta", block: "structured-output", text: `\n\n\`\`\`json\n${JSON.stringify(result.structured_output, null, 2)}\n\`\`\`` })
+        }
+      } else harness.commands.prompt.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request) })
+      await harness.commands.wait.run(state)
+      if (request.signal.aborted) break
+      const result = state.result
+      if (!hasText && result?.subtype === "success" && result.result.trim()) {
+        request.emit({ type: "delta", block: "result", text: result.result })
+        hasText = true
       }
-    } else harness.commands.prompt.run({ state, message: withFiles(request.prompt, request.files), content: contentFor(request) })
-    await harness.commands.wait.run(state)
+      if (hasText || hasTool || request.execution) break
+      // Retry only a completely silent turn. Never repeat a turn that ran tools.
+      if (attempt === 1) throw new Error("Claude dokončil tah bez odpovědi i po opakování. Zprávu odešlete znovu.")
+    }
     if (!request.signal.aborted) request.emit({ type: "completed" })
   } catch (error) {
     if (!request.signal.aborted) {
