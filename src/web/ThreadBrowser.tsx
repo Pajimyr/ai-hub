@@ -17,6 +17,7 @@ export function useThreadBrowser(threadId: string | undefined) {
   const state = snapshot.threadId === threadId ? snapshot.state : undefined
   const error = snapshot.threadId === threadId ? snapshot.error : ""
   const selected = useRef(threadId)
+  const requests = useRef(Promise.resolve())
   useEffect(() => {
     selected.current = threadId
     if (!threadId) return
@@ -36,8 +37,13 @@ export function useThreadBrowser(threadId: string | undefined) {
     if (!threadId) return
     setSnapshot(current => ({ ...current, error: "" }))
     try {
-      const result = await read(await fetch(apiUrl(endpoint(threadId)), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }))
-      if (selected.current === threadId && input.action !== "evaluate" && input.action !== "snapshot" && input.action !== "screenshot") setSnapshot({ threadId, state: result.state, error: "" })
+      const id = threadId
+      const request = requests.current.then(async () => read(await fetch(apiUrl(endpoint(id)), {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input)
+      })))
+      requests.current = request.then(() => {}, () => {})
+      const result = await request
+      if (selected.current === threadId && !["evaluate", "snapshot", "screenshot", "pointer", "type", "press", "scroll"].includes(input.action)) setSnapshot({ threadId, state: result.state, error: "" })
       return result
     } catch (cause) {
       if (selected.current === threadId) setSnapshot(current => ({ ...current, threadId, error: cause instanceof Error ? cause.message : String(cause) }))
@@ -66,23 +72,24 @@ export function ThreadBrowser({ threadId, state, error, action }: {
   const keyboard = useRef<HTMLTextAreaElement>(null)
   const dimensions = useRef({ width: state.width, height: state.height })
   useEffect(() => {
-    const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout>
-    const poll = async () => {
-      try {
-        if (document.visibilityState === "visible" && !hidden) {
-          const result = await read(await fetch(apiUrl(`${endpoint(threadId)}?frame=1`), { signal: controller.signal }))
-          if (!controller.signal.aborted && result.image) {
-            dimensions.current = { width: result.state.width, height: result.state.height }
-            setImage(`data:image/jpeg;base64,${result.image}`)
-            setFrameError("")
-          }
-        }
-      } catch (cause) { if (!controller.signal.aborted) setFrameError(cause instanceof Error ? cause.message : String(cause)) }
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 500)
+    if (hidden) return
+    let stream: EventSource | undefined
+    const connect = () => {
+      stream?.close()
+      if (document.visibilityState !== "visible") return
+      stream = new EventSource(apiUrl(`${endpoint(threadId)}?stream=1`))
+      stream.addEventListener("message", event => {
+        const result = JSON.parse(event.data) as BrowserResponse
+        if (!result.image) return
+        dimensions.current = { width: result.state.width, height: result.state.height }
+        setImage(`data:image/png;base64,${result.image}`)
+        setFrameError("")
+      })
+      stream.addEventListener("error", () => setFrameError("Obnovuji spojení s browserem…"))
     }
-    void poll()
-    return () => { controller.abort(); clearTimeout(timer) }
+    connect()
+    document.addEventListener("visibilitychange", connect)
+    return () => { stream?.close(); document.removeEventListener("visibilitychange", connect) }
   }, [threadId, hidden])
   const run = async (input: BrowserAction) => { setBusy(true); try { await action(input) } finally { setBusy(false) } }
   useEffect(() => {
@@ -98,6 +105,24 @@ export function ThreadBrowser({ threadId, state, error, action }: {
     observer.observe(element)
     return () => { clearTimeout(timer); observer.disconnect() }
   }, [action, hidden])
+  const move = useRef<BrowserAction | undefined>(undefined)
+  const moving = useRef(false)
+  const pointer = (event: React.PointerEvent<HTMLImageElement>, phase: "move" | "down" | "up") => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    const input: BrowserAction = { action: "pointer", phase,
+      x: (event.clientX - rect.left) * dimensions.current.width / rect.width,
+      y: (event.clientY - rect.top) * dimensions.current.height / rect.height,
+      button: event.button === 2 ? "right" : event.button === 1 ? "middle" : "left", count: Math.max(1, event.detail) }
+    // Coalesce hover/drag moves instead of building a queue behind the network.
+    if (phase !== "move") { move.current = undefined; void action(input); return }
+    move.current = input
+    if (moving.current) return
+    moving.current = true
+    void (async () => {
+      try { while (move.current) { const next = move.current; move.current = undefined; await action(next) } }
+      finally { moving.current = false }
+    })()
+  }
   const message = error || frameError || state.error
   return (
     <aside className={`thread-browser${hidden ? " browser-hidden" : ""}`} aria-label="Browser threadu" style={{ width }}>
@@ -143,22 +168,25 @@ export function ThreadBrowser({ threadId, state, error, action }: {
             void action({ action: "type", text: event.clipboardData.getData("text/plain") })
           }} onKeyDown={event => {
             event.stopPropagation()
-            if (event.nativeEvent.isComposing || ["Control", "Shift", "Alt", "Meta", "Dead", "Process", "Tab"].includes(event.key)) return
+            if (event.nativeEvent.isComposing || ["Control", "Shift", "Alt", "Meta", "Dead", "Process"].includes(event.key)) return
             if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey || (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v") return
             event.preventDefault()
             const key = [event.ctrlKey ? "Control" : "", event.metaKey ? "Meta" : "", event.altKey ? "Alt" : "", event.shiftKey ? "Shift" : "", event.key].filter(Boolean).join("+")
             void action({ action: "press", key })
           }} />
-          {image ? <img src={image} alt="Živý náhled webové stránky" draggable={false} tabIndex={0} onClick={event => {
+          {image ? <img src={image} alt="Živý náhled webové stránky" draggable={false} tabIndex={0} onContextMenu={event => event.preventDefault()} onPointerDown={event => {
+            event.preventDefault()
+            event.currentTarget.setPointerCapture(event.pointerId)
             keyboard.current?.focus({ preventScroll: true })
-            const rect = event.currentTarget.getBoundingClientRect()
-            void action({ action: "click", x: (event.clientX - rect.left) * dimensions.current.width / rect.width, y: (event.clientY - rect.top) * dimensions.current.height / rect.height })
-          }} onPaste={event => {
+            pointer(event, "down")
+          }} onPointerMove={event => pointer(event, "move")} onPointerUp={event => {
+            pointer(event, "up")
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+          }} onPointerCancel={event => pointer(event, "up")} onPaste={event => {
             event.preventDefault()
             void action({ action: "type", text: event.clipboardData.getData("text/plain") })
           }} onKeyDown={event => {
             if (event.nativeEvent.isComposing) return
-            if (event.key === "Tab" && !event.ctrlKey) return
             if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) return
             event.preventDefault(); event.stopPropagation()
             if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
