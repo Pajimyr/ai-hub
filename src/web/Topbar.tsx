@@ -7,6 +7,8 @@ import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { SnoozeMenu, when } from "./SnoozeMenu.tsx"
 
 interface Props {
+  readonly onBrowser?: () => void
+  readonly browserOpen?: boolean
   readonly threadCount?: number
   /** Absent in a new thread that is still a draft. */
   readonly thread: Thread | undefined
@@ -19,7 +21,7 @@ interface Props {
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, onOrganize, onDelete, onAgent, threadCount }: Props) {
+export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, onOrganize, onDelete, onAgent, threadCount, onBrowser, browserOpen }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -112,6 +114,7 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
         <button type="button" className="btn top-action" onClick={event => setMenu({ kind: "snooze", anchor: anchorOf(event.currentTarget) })}>Odložit</button>
         <button type="button" className="btn top-action" onClick={() => run({ settled: section !== "settled" }, section === "settled" ? "Thread un-settled" : "Thread settled")}>{section === "settled" ? "Obnovit" : "Settle"}<kbd>Ctrl⇧S</kbd></button>
       </>}
+      {onBrowser && <button type="button" className="btn browser-open" title="Browser threadu" aria-label="Otevřít browser threadu" aria-pressed={browserOpen ?? false} onClick={onBrowser}><Icon name="browser" size="s" />Browser</button>}
       {onAgent && <button type="button" className="btn agent-open" aria-label="Správa agenta" onClick={onAgent}><Icon name="sliders" size="s" />Agent</button>}
       {thread && menu?.kind === "thread" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(undefined)} label="Thread">

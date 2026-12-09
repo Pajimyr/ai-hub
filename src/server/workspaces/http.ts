@@ -139,6 +139,7 @@ export const workspaceRoutes = Layer.mergeAll(
               worker.configuredWorkspaces = worker.configuredWorkspaces?.filter(workspaceId => workspaceId !== id)
             }
             hub.broker.disk.save()
+            await hub.browsers.closeWorkspace(id)
             await hub.runtimes.get(id)?.dispose()
             hub.runtimes.delete(id)
             hub.disk.value.workspaces = hub.disk.value.workspaces.filter((w) => w.id !== id)

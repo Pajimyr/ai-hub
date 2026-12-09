@@ -1,3 +1,5 @@
+import { ThreadBrowsers } from "../browser/service.ts"
+import { BrowserMcp } from "../browser/mcp.ts"
 import { databaseConfig, flushDatabase } from "../database.ts"
 import { attachmentFiles } from "../attachments.ts"
 import { randomBytes, randomUUID } from "node:crypto"
@@ -65,6 +67,8 @@ export class WorkspaceHub {
   readonly localWorkers: LocalWorkers
   readonly broker: Broker
   readonly attachmentsReady: Promise<void>
+  readonly browsers = new ThreadBrowsers()
+  readonly browserMcp = new BrowserMcp(this.browsers)
   readonly runtimes = new Map<string, ReturnType<typeof runtimeFor>>()
   readonly active = new Map<string, { actorId: string; workerId?: string }>()
   constructor(
@@ -238,6 +242,12 @@ export class WorkspaceHub {
       const providers: HarnessRuntime["Service"] = {
         ...brokerRuntime,
         queued: true,
+        execute: (provider, request) => {
+          const actor = this.active.get(`${id}:${request.threadId}`) ?? this.disk.value.actors[`${id}:${request.threadId}`]
+          return this.browserMcp.turn(id, request, () => !!this.disk.value.workspaces.find(w =>
+            w.id === id && (!actor || !!w.members[actor.actorId]) && modeRank[request.mode] <= modeRank[w.resources.maxMode]
+          ), next => brokerRuntime.execute(provider, next))
+        },
         get native() { return workspace.kind === "local" && assigned().length === 1 && assigned()[0]!.local === true },
         get remote() { return workspace.kind === "server" || assigned().some(worker => !worker.local) },
         get infos() { return brokerRuntime.infos },
@@ -265,7 +275,7 @@ export class WorkspaceHub {
     if (method === "GET" || method === "HEAD") return
     if (path === "/api/settings" || path.startsWith("/api/projects")) this.manage(id, actorId)
     const threadId = /^\/api\/threads\/([^/]+)/.exec(path)?.[1]
-    if (threadId && (/\/interrupt$|\/approvals\//.test(path) || method === "DELETE")) {
+    if (threadId && (/\/interrupt$|\/approvals\/|\/browser$/.test(path) || method === "DELETE")) {
       const actor = this.active.get(`${id}:${threadId}`) ?? this.disk.value.actors[`${id}:${threadId}`]
       if (actor && actor.actorId !== actorId && !canManage(role))
         throw new HubError(403, "Cizí běh smí zastavit či schválit správce nebo vlastník")
@@ -331,6 +341,7 @@ export class WorkspaceHub {
   }
   tickLocalWorkers() { return this.localWorkers.tick() }
   async close() {
+    await this.browsers.dispose()
     await this.localWorkers.close()
     await Promise.all([...this.runtimes.values()].map((r) => r.dispose()))
     await flushDatabase(this.dataDir)

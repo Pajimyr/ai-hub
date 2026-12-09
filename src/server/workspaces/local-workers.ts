@@ -69,7 +69,9 @@ export class LocalWorkers {
       await flushDatabase(this.dataDir)
       if (request.project && !existsSync(cwd)) throw new Error("Projekt na workeru neexistuje. Nejdřív připravte Git checkout.")
       mkdirSync(cwd, { recursive: true, mode: 0o700 })
-      return this.runtime.execute(id, { ...request, cwd, signal, providerSettings: structuredClone(worker.providerSettings?.[id]),
+      return this.runtime.execute(id, { ...request, cwd, signal,
+        ...(request.browserMcp ? { browserMcp: { ...request.browserMcp, url: new URL(request.browserMcp.url, `http://127.0.0.1:${process.env.PORT ?? 4317}`).href } } : {}),
+        providerSettings: structuredClone(worker.providerSettings?.[id]),
         skillsRoot: request.resources ? materializeSkills(request.resources, join(this.dataDir, "workspaces", workspaceId, "skill-snapshots")) : request.skillsRoot })
     })
     this.active.set(key, { workerId: worker.id, workspaceId, cwd, controller, done })

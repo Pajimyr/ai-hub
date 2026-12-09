@@ -177,6 +177,10 @@ export const runCodex = async (input: CodexRunRequest, harness = new CodexHarnes
         ...Object.fromEntries(input.resources.mcps.map((mcp) => [mcp.name, { url: mcp.url, enabled: true }]))
       }
     }
+    if (input.browserMcp) config.mcp_servers = {
+      ...(config.mcp_servers as Record<string, unknown>),
+      ai_hub_browser: { url: input.browserMcp.url, http_headers: { Authorization: `Bearer ${input.browserMcp.token}` }, enabled: true }
+    }
     if (context.signal.aborted) return { status: "interrupted" }
     const efforts: ReadonlyArray<string> = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
     if (input.effort && !efforts.includes(input.effort)) return { status: "failed", message: `Codex: nepodporované úsilí ${input.effort}` }

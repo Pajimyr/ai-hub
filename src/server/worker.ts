@@ -80,6 +80,7 @@ const start = (job: Job) => {
     mkdirSync(cwd, { recursive: true, mode: 0o700 })
     await providers.execute(Schema.decodeUnknownSync(HarnessId)(job.provider), {
       ...job.request,
+      ...(job.request.browserMcp ? { browserMcp: { ...job.request.browserMcp, url: new URL(job.request.browserMcp.url, origin).href } } : {}),
       providerSettings: providerSettings[job.provider],
       prompt,
       cwd,

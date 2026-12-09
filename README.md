@@ -67,6 +67,18 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 
 Vite slouží pouze jako závislost Vitestu; web sestavuje a spouští Next.js. Původní backendové testy byly obnoveny spolu s backendem.
 
+## Browser u threadu
+
+Tlačítko **Browser** v horní liště otevře pravý panel. Stejnou stránku vidíš ty i agent. Můžeš zadat URL, klikat do náhledu, psát a scrollovat. Agent má automaticky interní MCP `ai_hub_browser` s nástroji pro otevření stránky, snapshot přístupnosti, screenshot, kliknutí, vyplnění, klávesy, scroll a JavaScript v kontextu stránky. Snapshoty poskytují reference `ref=e2` a maskují hodnoty heslových polí.
+
+Browser běží na serveru AI Hubu, také při připojení vzdáleného workeru. `localhost` proto znamená server AI Hubu. Každý thread a workspace má vlastní cookies a úložiště. Session zůstává mezi tahy agenta a při přepnutí threadu, končí zavřením browseru, po 30 minutách nečinnosti nebo restartem serveru. Najednou může běžet osm session.
+
+Při prvním otevření se automaticky stáhne Chromium. Pro přípravu bez čekání použij `npx playwright-core install chromium`; systémové knihovny na Linuxu připraví `npx playwright-core install-deps chromium`. Vlastní Chromium lze vybrat pomocí `AI_HUB_BROWSER_EXECUTABLE`. Chromium běží se sandboxem; v prostředí, které jej nepodporuje, lze explicitně nastavit `AI_HUB_BROWSER_NO_SANDBOX=1`.
+
+MCP credential platí pouze pro aktivní tah a jeden thread. Režim plánování dovoluje prohlížení, nikoli interakce se stránkou. Klikání, psaní a JavaScript v ostatních režimech vyžadují souhlas uživatele, kromě plného přístupu. Browser nemá přístup ke cookies desktopové aplikace ani k jejímu Node.js rozhraní.
+
+Implementace vychází z architektury [T3 Code ServerBrowser](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/preview/ServerBrowser.ts): Playwright na serveru a sdílený náhled místo vložení cizí stránky do iframe.
+
 ## Co umí
 
 - **Projekty** jsou lokální složky (pracovní adresář agenta). Nový thread založíš u projektu, nebo bez něj: pak dostane vlastní složku `YYYY-MM-DD-první-slova-id` v datové složce. Projekt jde připnout, archivovat a přesunout; zmizelou složku appka pozná a nabídne „Najít adresář“.

@@ -272,7 +272,13 @@ export const runClaude = async (request: TurnRequest, harness = new ClaudeHarnes
     const instructions = request.instructions + (request.resources?.skills.map((skill) => `\n<workspace-skill name="${skill.name}" revision="${skill.revision}">\n${skill.content}\n</workspace-skill>`).join("\n") ?? "")
     harness.commands.configure.run({ state, options: {
       ...claudeProviderOptions(request.providerSettings),
-      ...(request.resources ? { mcpServers: Object.fromEntries(request.resources.mcps.map((m) => [m.name, { type: "http" as const, url: m.url }])), strictMcpConfig: true } : {}),
+      ...(request.resources || request.browserMcp ? {
+        mcpServers: {
+          ...Object.fromEntries((request.resources?.mcps ?? []).map((m) => [m.name, { type: "http" as const, url: m.url }])),
+          ...(request.browserMcp ? { ai_hub_browser: { type: "http" as const, url: request.browserMcp.url, headers: { Authorization: `Bearer ${request.browserMcp.token}` } } } : {})
+        },
+        ...(request.resources ? { strictMcpConfig: true } : {})
+      } : {}),
       // Attachments live outside the project; reading them needs no extra approval.
       ...(request.files[0] ? { additionalDirectories: [dirname(dirname(request.files[0].path))] } : {}),
       cwd: request.cwd,

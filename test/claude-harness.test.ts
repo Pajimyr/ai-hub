@@ -206,6 +206,12 @@ describe("Claude Agent SDK harness", () => {
     expect(harness.state.listeners.size).toBe(0)
   })
 
+  it("adds the internal browser alongside workspace MCPs with a scoped credential", async () => {
+    stream([init, result])
+    await runClaude({ ...input, signal: new AbortController().signal, ask: async () => ({ behavior: "deny" }), emit: () => {}, browserMcp: { url: "http://127.0.0.1:4317/api/browser/mcp", token: "scoped-token" }, resources: { maxMode: "ask", mcps: [{ name: "docs", url: "https://example.test/mcp" }], skills: [], sources: [] } })
+    expect(sdk.query.mock.calls.at(-1)?.[0].options).toMatchObject({ strictMcpConfig: true, mcpServers: { docs: { type: "http", url: "https://example.test/mcp" }, ai_hub_browser: { type: "http", url: "http://127.0.0.1:4317/api/browser/mcp", headers: { Authorization: "Bearer scoped-token" } } } })
+  })
+
   it("executes the chat provider through Harness commands, preserves UI approvals and resumes sessions", async () => {
     const controller = new AbortController()
     const ask = vi.fn().mockResolvedValue({ behavior: "allow" })
