@@ -306,9 +306,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .brand .duch { filter:grayscale(1) brightness(5); height:29px; object-fit:fill; }
 .section-tabs { align-items:flex-end; padding-top:7px; }
 .section-current { width:168px; height:37px; border:0; border-radius:10px 10px 0 0; background:var(--bg); font-size:12.5px; }
-.dock-context { max-width:var(--col); margin:0 auto 8px; height:20px; }
-.context-model { padding-left:8px; color:var(--muted); }
-.context-usage { margin-left:auto; color:var(--icon-muted); font-size:10.5px; }
 .composer .send:disabled { visibility:hidden; }
 .markdown pre:has(.language-diff) { padding:8px 0; }
 .language-diff > span { display:block; padding:0 16px; white-space:pre; min-width:max-content; }
@@ -318,7 +315,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
   .section-current { width:auto; height:37px; font-size:11px; }
   .top .crumb { min-width:0; }
   .top .agent-open { font-size:11px; padding:0 6px; }
-  .context-model { display:none; }
 }
 .settings .ws-editor > .ws-fields.ws-scroll { flex:none; overflow:visible; }
 .settings .ws-editor > .ws-footer { border:0; padding:0 32px 16px; }
@@ -353,8 +349,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
   .tool-milestone { display:none; }
 }
 .new-thread .cwrap { position:static; padding:0; background:none; }
-.context-project { display:inline-flex; align-items:center; gap:6px; color:var(--soft); font:inherit; }
-.context-project:hover { color:var(--fg); }
 .section-count { margin-left:auto; color:var(--icon-muted); font:10px var(--font-mono); }
 .recent-age { width:34px; text-align:right; color:var(--icon-muted); font:10.5px var(--font-mono); }
 :root { --k-paper2:#141414; }
