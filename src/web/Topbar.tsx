@@ -1,27 +1,20 @@
 import { useEffect, useRef, useState } from "react"
-import type { Approval, ProjectInfo, Thread, UpdateThreadBody } from "../shared/schema.ts"
-import { badgeOf, sectionOf } from "../shared/threads.ts"
-import { formatTokens, sumUsage } from "./format.ts"
+import type { Thread, UpdateThreadBody } from "../shared/schema.ts"
+import { sectionOf } from "../shared/threads.ts"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { SnoozeMenu, when } from "./SnoozeMenu.tsx"
 
 interface Props {
-  readonly onBrowser?: () => void
-  readonly browserOpen?: boolean
-  readonly threadCount?: number
   /** Absent in a new thread that is still a draft. */
   readonly thread: Thread | undefined
-  readonly project: ProjectInfo | undefined
-  readonly approvals: ReadonlyArray<Approval>
   readonly onToggleSidebar: () => void
   readonly onRename: (title: string) => void
   readonly onOrganize: (thread: Thread, patch: UpdateThreadBody, label: string) => void
-  readonly onAgent?: () => void
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, onOrganize, onDelete, onAgent, threadCount, onBrowser, browserOpen }: Props) {
+export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -31,18 +24,6 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
     if (renaming) field.current?.select()
   }, [renaming])
 
-  const badge = thread && project?.missing
-    ? { className: "bs-amber", text: "Adresář nenalezen" }
-    : thread
-    ? ({
-      approval: { className: "bs-approval", text: "Čeká na schválení" },
-      question: { className: "bs-question", text: "Otázka agenta" },
-      working: { className: "bs-working", text: "Pracuje" },
-      failed: { className: "bs-failed", text: "Selhalo" }
-    } as const)[(badgeOf(thread, approvals) ?? "") as "approval" | "question" | "working" | "failed"]
-    : undefined
-
-  const total = thread ? sumUsage(thread) : undefined
   const section = thread ? sectionOf(thread, now) : undefined
   const run = (patch: UpdateThreadBody, label: string) => {
     if (!thread) return
@@ -55,17 +36,7 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
       <button type="button" className="icon-btn" title="Sidebar (Ctrl+B)" aria-label="Sidebar" onClick={onToggleSidebar}>
         <Icon name="panel" />
       </button>
-      <div className="section-tabs"><span className="section-current"><Icon name="term" size="s" />Implementer{threadCount !== undefined && <span className="section-count">{threadCount}</span>}</span></div>
       <div className="crumb">
-        {thread && (
-          <>
-            <span className="pr">
-              <Icon name="folder" size="s" />
-              {project?.name ?? "bez projektu"}
-            </span>
-            <span className="sep">/</span>
-          </>
-        )}
         {!thread ? (
           <span className="ttl">
             <span style={{ color: "var(--muted)" }}>Nový thread</span>
@@ -103,19 +74,6 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
           </button>
         )}
       </div>
-      {badge && <span className={`badge-state ${badge.className}`}>{badge.text}</span>}
-      <span className="grow" />
-      {total && total.input + total.output > 0 && (
-        <span className="total" title={`z toho z cache: ${formatTokens(total.cached)}`}>
-          ↑{formatTokens(total.input)}　↓{formatTokens(total.output)}
-        </span>
-      )}
-      {thread && <>
-        <button type="button" className="btn top-action" onClick={event => setMenu({ kind: "snooze", anchor: anchorOf(event.currentTarget) })}>Odložit</button>
-        <button type="button" className="btn top-action" onClick={() => run({ settled: section !== "settled" }, section === "settled" ? "Thread un-settled" : "Thread settled")}>{section === "settled" ? "Obnovit" : "Settle"}<kbd>Ctrl⇧S</kbd></button>
-      </>}
-      {onBrowser && <button type="button" className="btn browser-open" title="Browser threadu" aria-label="Otevřít browser threadu" aria-pressed={browserOpen ?? false} onClick={onBrowser}><Icon name="browser" size="s" />Browser</button>}
-      {onAgent && <button type="button" className="btn agent-open" aria-label="Správa agenta" onClick={onAgent}><Icon name="sliders" size="s" />Agent</button>}
       {thread && menu?.kind === "thread" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(undefined)} label="Thread">
           {section === "pinned" ? (
