@@ -105,12 +105,12 @@ export function Topbar({ thread, project, approvals, onToggleSidebar, onRename, 
       <span className="grow" />
       {total && total.input + total.output > 0 && (
         <span className="total" title={`z toho z cache: ${formatTokens(total.cached)}`}>
-          Σ ↑ {formatTokens(total.input)} · ↓ {formatTokens(total.output)}
+          ↑{formatTokens(total.input)}　↓{formatTokens(total.output)}
         </span>
       )}
       {thread && <>
-        <button type="button" className="btn top-action" onClick={event => setMenu({ kind: "snooze", anchor: anchorOf(event.currentTarget) })}><Icon name="clock" size="s" />Odložit</button>
-        <button type="button" className="btn top-action" onClick={() => run({ settled: section !== "settled" }, section === "settled" ? "Thread un-settled" : "Thread settled")}><Icon name="check" size="s" />{section === "settled" ? "Obnovit" : "Settle"}</button>
+        <button type="button" className="btn top-action" onClick={event => setMenu({ kind: "snooze", anchor: anchorOf(event.currentTarget) })}>Odložit</button>
+        <button type="button" className="btn top-action" onClick={() => run({ settled: section !== "settled" }, section === "settled" ? "Thread un-settled" : "Thread settled")}>{section === "settled" ? "Obnovit" : "Settle"}<kbd>Ctrl⇧S</kbd></button>
       </>}
       {onAgent && <button type="button" className="btn agent-open" aria-label="Správa agenta" onClick={onAgent}><Icon name="sliders" size="s" />Agent</button>}
       {thread && menu?.kind === "thread" && (

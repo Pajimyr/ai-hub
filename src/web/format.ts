@@ -7,7 +7,7 @@ export const formatDuration = (ms: number): string => {
   return `${Math.floor(total / 60)} min ${total % 60} s`
 }
 
-export const formatTokens = (count: number): string => count.toLocaleString("cs-CZ")
+export const formatTokens = (count: number): string => count >= 1_000_000 ? `${(count / 1_000_000).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })}M` : count >= 1_000 ? `${(count / 1_000).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })}k` : count.toLocaleString("cs-CZ")
 
 export const sumUsage = (thread: Thread): Usage =>
   thread.messages.reduce<Usage>(

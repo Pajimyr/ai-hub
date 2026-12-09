@@ -169,3 +169,40 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
     Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal")
   }
 })
+
+it("changes the workspace permission limit and confirms full access while preserving resources", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function (this: HTMLDialogElement) { this.open = true } })
+  const workspace: WorkspacesView["workspaces"][number] = {
+    id: "team", name: "Team", kind: "server", members: { owner: "owner" }, invitations: [], pipelines: [],
+    resources: { maxMode: "ask", mcps: [{ name: "Tools", url: "https://example.test/mcp" }], skills: [], sources: [] }
+  }
+  const view: WorkspacesView = { account: { id: "owner", name: "Owner" }, accounts: [], invitations: [], workers: [], runs: [], pipelines: [], workspaces: [workspace] }
+  const requests: Record<string, unknown>[] = []
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+    return new Response("{}")
+  }))
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const button = (text: string) => [...host.querySelectorAll("button")].find(item => item.textContent?.trim() === text)!
+  try {
+    await act(async () => root.render(
+      <WorkspaceContext value={{ view, workspace, createRequested: false, now: 0, refresh: async () => {} }}>
+        <SettingsModal settings={{ defaultProvider: "claude", defaultModel: "default", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" }} harnesses={[]} projects={[]} threads={[]} approvals={{}} initial="workspace" onSave={() => {}} onClose={() => {}} onError={() => {}} />
+      </WorkspaceContext>
+    ))
+    await act(async () => button("Úpravy").click())
+    expect(requests[0]).toEqual({ op: "resources", resources: { ...workspace.resources, maxMode: "auto-edit" } })
+    await act(async () => button("Plný přístup").click())
+    expect(requests).toHaveLength(1)
+    expect(host.querySelector("dialog dialog h2")?.textContent).toBe("Povolit plný přístup?")
+    await act(async () => button("Povolit").click())
+    expect(requests[1]).toEqual({ op: "resources", resources: { ...workspace.resources, maxMode: "full" } })
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal")
+  }
+})

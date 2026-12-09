@@ -6,7 +6,7 @@ import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
-import { switchWorkspace, workspaceId, workspaceRequest } from "./workspace-api.ts"
+import { switchWorkspace, workspaceId, workspaceRequest, workspaceAction } from "./workspace-api.ts"
 
 export function Workspaces() {
   const [view, setView] = useState<WorkspacesView>()
@@ -129,7 +129,6 @@ export function Workspaces() {
             label="Přepnout workspace"
             className="workspace-menu"
           >
-            <div className="ph">Pracovní prostředí</div>
             <div className="workspace-options">
               {view?.workspaces.map((item) => (
                 <button
@@ -170,6 +169,12 @@ export function Workspaces() {
               <Icon name="plus" size="s" />
               Nový workspace
             </button>
+            {view?.invitations.map(invitation => (
+              <button key={invitation.id} type="button" role="menuitem" className="mi workspace-invitation" onClick={() => {
+                closeMenu()
+                void workspaceAction("accept", { id: invitation.id }).then(() => switchWorkspace(invitation.id), (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+              }}>Pozvánka do {invitation.name}</button>
+            ))}
           </Popover>
         )}
         {workerMenu && (

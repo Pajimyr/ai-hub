@@ -4,7 +4,7 @@ export function WorkspaceWorkerAssignments() {
   const { workspace, view, owner, busy, action, run, confirm } = useWorkspaceControls()
   const assigned = view.workers.filter(worker => worker.workspaces.includes(workspace.id) && worker.approved.includes(workspace.id))
   const candidates = view.workers.filter(worker => worker.ownerId === view.account.id || worker.workspaces.includes(workspace.id))
-  return <Panel title="Workery workspace" hint="Práce se spouští pouze na přiřazených workerech. Jeden worker může obsluhovat více workspace se společnou kapacitou.">
+  return <Panel title="Workery workspace">
     {!assigned.length && <Callout tone="warn">Workspace nemá přiřazený worker. Než zadáš práci agentovi, přiřaď zařízení níže nebo vytvoř worker v sekci Workery.</Callout>}
     {!candidates.length && <p className="wk-empty-line">Zatím není dostupný žádný worker.</p>}
     <div className="wk-stack">{candidates.map(worker => {
