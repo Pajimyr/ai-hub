@@ -2,7 +2,6 @@
 
 import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
 
-import { formatTokens, sumUsage } from "./format.ts"
 import { NewThread } from "./NewThread.tsx"
 import { HarnessDialog } from "./HarnessDialog.tsx"
 
@@ -15,10 +14,9 @@ import { InlineApprovals, QuestionBanner } from "./Approvals.tsx"
 import { Composer } from "./Composer.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
-import { Icon } from "./Icon.tsx"
 import { Messages } from "./Messages.tsx"
 import { ModeChip, ModelChips, confirmFull } from "./Pickers.tsx"
-import { anchorOf, type Anchor } from "./Popover.tsx"
+import type { Anchor } from "./Popover.tsx"
 import { ProjectMenu } from "./ProjectMenu.tsx"
 import { SettingsModal } from "./SettingsModal.tsx"
 import { Sidebar } from "./Sidebar.tsx"
@@ -75,7 +73,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [folder, setFolder] = useState<"add" | "find">()
   const [newMenu, setNewMenu] = useState<Anchor>()
-  const [pickMenu, setPickMenu] = useState<Anchor>()
   const [deleting, setDeleting] = useState<Thread>()
   const [risk, setRisk] = useState<() => void>()
   const [toast, setToast] = useState<Toast>()
@@ -402,16 +399,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           </div>
         )}
       </div>
-      <div className="composer-context dock-context">
-        <Icon name="folder" size="x" />
-        {isDraft ? (
-          <button type="button" className="context-project" onClick={event => setPickMenu(anchorOf(event.currentTarget))}>
-            <span>{project?.name ?? "Bez projektu"}</span><Icon name="chev-d" size="x" />
-          </button>
-        ) : <span>{project?.name ?? "Bez projektu"}</span>}
-        <span className="context-model">{thread.provider}</span>
-        <span className="context-usage">↑ {formatTokens(sumUsage(thread).input)} · ↓ {formatTokens(sumUsage(thread).output)}</span>
-      </div>
       <Composer
         key={`composer:${thread.id}`}
         threadId={thread.id}
@@ -534,17 +521,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onPick={newThread}
           onAdd={() => setFolder("add")}
           onClose={() => setNewMenu(undefined)}
-        />
-      )}
-      {pickMenu && thread && (
-        <ProjectMenu
-          anchor={pickMenu}
-          title="Projekt"
-          projects={projects}
-          current={thread.projectId ?? ""}
-          onPick={(id) => api.updateThread(thread.id, { projectId: id ?? "" }).catch(report)}
-          onAdd={() => setFolder("add")}
-          onClose={() => setPickMenu(undefined)}
         />
       )}
       {folder && (
