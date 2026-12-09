@@ -261,6 +261,7 @@ export class Broker {
             effort: request.effort,
             prompt: request.prompt,
             instructions: request.instructions,
+            ...(request.browserMcp ? { browserMcp: request.browserMcp } : {}),
             resume: request.resume,
             cwd: request.cwd,
             mode: request.mode,

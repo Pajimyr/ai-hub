@@ -57,6 +57,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Install Chromium for thread browser integration tests
+        run: npx playwright-core install --with-deps chromium
+
       - name: Test SQLite and MySQL storage
         run: npm test
         env:

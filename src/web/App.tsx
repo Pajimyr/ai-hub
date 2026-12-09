@@ -1,5 +1,7 @@
 "use client"
 
+import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
+
 import { formatTokens, sumUsage } from "./format.ts"
 import { NewThread } from "./NewThread.tsx"
 import { HarnessDialog } from "./HarnessDialog.tsx"
@@ -87,6 +89,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   // A link to a thread that is gone (a draft that was dropped) leads nowhere.
   const selectedId = state.loaded && wanted && !state.threads[wanted] ? undefined : wanted
   const thread: Thread | undefined = selectedId ? state.threads[selectedId] : undefined
+  const browser = useThreadBrowser(thread?.id)
   const isDraft = thread !== undefined && isDraftThread(thread)
   const project = thread?.projectId ? projects.find((p) => p.id === thread.projectId) : undefined
   const running = thread ? isRunning(thread) : false
@@ -479,6 +482,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}
           onOrganize={organize}
           onDelete={setDeleting}
+          onBrowser={thread ? () => { void browser.action({ action: "open" }) } : undefined}
+          browserOpen={browser.state?.open}
           onAgent={thread ? () => setAgentOpen(true) : undefined}
         />
         {!state.connected && <p className="banner-top">Spojení se serverem vypadlo, zkouším znovu…</p>}
@@ -518,6 +523,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         {thread && !isDraft && composer}
 
       </main>
+      {thread && browser.state?.open && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state} error={browser.error} action={browser.action} />}
+      {browser.error && !browser.state?.open && <div className="toast" role="alert">{browser.error}</div>}
       {agentOpen && thread && <HarnessDialog key={thread.id} thread={thread} onClose={() => setAgentOpen(false)} onSelect={select} onSettings={() => { setAgentOpen(false); setSettingsOpen(true) }} />}
       {newMenu && (
         <ProjectMenu

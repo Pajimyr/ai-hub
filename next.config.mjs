@@ -1,8 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
-  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk", "mysql2"],
-  outputFileTracingIncludes: { "/*": ["./node_modules/@openai/codex*/**/*"] },
+  serverExternalPackages: ["playwright-core", "@anthropic-ai/claude-agent-sdk", "@openai/codex-sdk", "mysql2"],
+  outputFileTracingIncludes: { "/*": ["./node_modules/@openai/codex*/**/*", "./node_modules/playwright-core/**/*"] },
   reactStrictMode: true,
   devIndicators: false,
   poweredByHeader: false,

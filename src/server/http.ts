@@ -192,7 +192,9 @@ export const apiRoutes = () => Layer.mergeAll(
     "/api/threads/:id",
     respond(Effect.gen(function*() {
       const chat = yield* Chat
-      yield* chat.deleteThread(yield* threadId)
+      const hub = yield* Hub, actor = yield* Actor, id = yield* threadId
+      yield* chat.deleteThread(id)
+      yield* Effect.promise(() => hub.browsers.close(actor.workspaceId, id))
     }))
   ),
   HttpRouter.add(

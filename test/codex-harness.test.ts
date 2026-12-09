@@ -45,6 +45,12 @@ beforeEach(() => {
   stream([completed])
 })
 describe("Codex SDK harness", () => {
+  it("registers the internal browser MCP with its scoped bearer credential", async () => {
+    const { ctx } = context()
+    await run({ ...input, browserMcp: { url: "http://127.0.0.1:4317/api/browser/mcp", token: "scoped-token" } }, ctx)
+    expect(sdk.constructor).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({ mcp_servers: { ai_hub_browser: { url: "http://127.0.0.1:4317/api/browser/mcp", http_headers: { Authorization: "Bearer scoped-token" }, enabled: true } } }) }))
+  })
+
   it("uses the worker provider configuration in the actual SDK execution path", async () => {
     const { ctx } = context()
     await run({ ...input, providerSettings: { ...emptyProviderSettings(), binaryPath: "/custom/codex", homePath: "/custom/account", environment: { PROXY_TEST: "test" }, configOverrides: ["model_auto_compact_token_limit=150000"] } }, ctx)

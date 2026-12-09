@@ -1,3 +1,4 @@
+import { browserRoutes } from "./browser/routes.ts"
 import { initializeDatabase, flushDatabase, closeDatabase } from "./database.ts"
 import { NodeHttpPlatform, NodeServices } from "@effect/platform-node"
 import { Layer, ManagedRuntime } from "effect"
@@ -24,7 +25,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
       void Promise.all([hub.tickLocalWorkers(), pipelines.tick()]).catch(console.error).finally(() => { ticking = false })
     }, 1000)
     timer.unref()
-    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, databaseMiddleware).pipe(
+    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, browserRoutes, databaseMiddleware).pipe(
       Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines))),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
     )
@@ -33,7 +34,10 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
   })()
   return {
     ready: async () => (await initialized).hub.chat("local"),
-    handle: async (request: Request) => (await initialized).web.handler(request),
+    handle: async (request: Request) => {
+      const { hub, web } = await initialized
+      return new URL(request.url).pathname === "/api/browser/mcp" ? hub.browserMcp.handle(request) : web.handler(request)
+    },
     dispose: async () => {
       const { hub, pipelines, timer, web } = await initialized
       clearInterval(timer)
