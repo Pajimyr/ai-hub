@@ -12,6 +12,13 @@ const browser = (method: "GET" | "POST") => HttpRouter.add(method, "/api/threads
   const snapshot = yield* chat.events.pipe(Stream.take(1), Stream.runCollect)
   const thread = snapshot[0]?.type === "snapshot" ? snapshot[0].threads.find(item => item.id === params.id) : undefined
   if (!thread) return yield* HttpServerResponse.json({ error: "Thread neexistuje" }, { status: 404 })
+  if (method === "GET" && new URL(request.url, "http://localhost").searchParams.get("stream") === "1") {
+    if (!hub.browsers.state(actor.workspaceId, thread.id).open) return HttpServerResponse.text("Browser není otevřený", { status: 409 })
+    return HttpServerResponse.stream(Stream.fromReadableStream({
+      evaluate: () => hub.browsers.frames(actor.workspaceId, thread.id, () => hub.disk.value.workspaces.some(workspace => workspace.id === actor.workspaceId && !!workspace.members[actor.accountId])),
+      onError: error => error
+    }), { contentType: "text/event-stream", headers: { "cache-control": "no-store", "x-accel-buffering": "no" } })
+  }
   return yield* Effect.tryPromise({ try: async () => {
     if (action) return { state: await hub.browsers.action(actor.workspaceId, thread.id, action) }
     const state = hub.browsers.state(actor.workspaceId, thread.id)

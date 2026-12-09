@@ -76,3 +76,39 @@ it("rejects unsafe URLs and credentials in URLs", () => {
   expect(() => browserUrl("https://user:pass@example.com")).toThrow()
   expect(() => browserUrl("file:///tmp/test.html")).toThrow()
 })
+
+
+it("streams lossless HiDPI frames promptly after manual pointer input and releases capture on cancel", async () => {
+  await browsers.action("workspace", "stream", { action: "open", url: origin })
+  await browsers.action("workspace", "stream", { action: "resize", width: 640, height: 480 })
+  const reader = browsers.frames("workspace", "stream").getReader()
+  const next = async () => {
+    const result = await reader.read()
+    if (!result.value) throw new Error("Missing frame")
+    const frame = JSON.parse(new TextDecoder().decode(result.value).slice(6))
+    const png = Buffer.from(frame.image, "base64")
+    expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a")
+    return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+  }
+  try {
+    let resolution = await next()
+    while (resolution.width !== 1280) resolution = await next()
+    console.log("stream resolution", resolution)
+    expect(resolution).toEqual({ width: 1280, height: 960 })
+
+    const started = performance.now()
+    await browsers.action("workspace", "stream", { action: "pointer", phase: "down", x: 30, y: 15 })
+    await browsers.action("workspace", "stream", { action: "pointer", phase: "up", x: 30, y: 15 })
+    await browsers.action("workspace", "stream", { action: "type", text: "Instant" })
+    await next()
+    const elapsed = performance.now() - started
+    console.log("input to frame ms", Math.round(elapsed))
+    expect(elapsed).toBeLessThan(500)
+    expect(await browsers.action("workspace", "stream", { action: "evaluate", expression: "document.querySelector('#name').value" })).toBe("Instant")
+    await browsers.action("workspace", "stream", { action: "evaluate", expression: "document.addEventListener('mousemove', event => { document.body.dataset.drag = String(event.buttons) })" })
+    await browsers.action("workspace", "stream", { action: "pointer", phase: "down", x: 10, y: 80 })
+    await browsers.action("workspace", "stream", { action: "pointer", phase: "move", x: 100, y: 90 })
+    expect(await browsers.action("workspace", "stream", { action: "evaluate", expression: "document.body.dataset.drag" })).toBe("1")
+    await browsers.action("workspace", "stream", { action: "pointer", phase: "up", x: 100, y: 90 })
+  } finally { await reader.cancel(); await browsers.close("workspace", "stream") }
+}, 15_000)

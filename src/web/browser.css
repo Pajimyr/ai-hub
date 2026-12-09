@@ -7,7 +7,7 @@
 .browser-navigation input { min-width:0; flex:1; border:1px solid var(--input); background:var(--sidebar); padding:6px 8px; color:var(--fg); font:11px var(--font-mono); }
 .browser-navigation > button { font-size:20px; }
 .browser-viewport { flex:1; min-height:0; overflow:hidden; background:#fff; position:relative; }
-.browser-viewport > img { display:block; width:100%; height:100%; object-fit:fill; outline-offset:-2px; }
+.browser-viewport > img { display:block; width:100%; height:100%; object-fit:fill; touch-action:none; user-select:none; outline-offset:-2px; }
 .browser-empty { height:100%; display:flex; flex-direction:column; gap:12px; align-items:center; justify-content:center; padding:30px; text-align:center; color:var(--muted); background:var(--sidebar); font-size:12px; }
 .browser-empty p { max-width:280px; line-height:1.6; }
 .browser-foot { padding:8px 12px; color:var(--muted); font:10px var(--font-mono); border-top:1px solid var(--border); }
