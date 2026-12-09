@@ -138,7 +138,6 @@ const MessageView = memo(function MessageView({
   if (message.role === "user") {
     return (
       <article className="msg user">
-        <span className="turn-label">TY<time>{clock.format(message.createdAt)}</time></span>
         <AttachmentList threadId={threadId} attachments={message.attachments ?? []} />
         {message.text && (
           <div className="bubble">
@@ -163,7 +162,6 @@ const MessageView = memo(function MessageView({
   const tool = parts.find((part): part is ToolPart => part.type === "tool" && part.id === selectedTool)
   return (
     <article className="msg asst">
-      <span className="turn-label">{message.provider === "claude" ? "Claude" : message.provider === "codex" ? "Codex" : "Agent"}<time>{clock.format(message.createdAt)}</time></span>
       <div className={`assistant-split${tool ? " inspecting" : ""}`}><div className="assistant-stream">
       {/* Parts only ever get appended or replaced in place, so the index is a stable key. */}
       {blocks.map((block, index) =>
@@ -274,7 +272,6 @@ export function Messages({ threadId, queuedFiles, messages, activity, blocked, q
         {messages.map((message) => <MessageView key={message.id} threadId={threadId} message={message} selectedTool={selection?.messageId === message.id ? selection.toolId : undefined} onSelect={onSelect} onClose={onClose} />)}
         {last?.status === "streaming" && !blocked && <WorkingRow message={last} activity={activity} />}
         {tail}
-        {last && last.status !== "streaming" && !blocked && queued === undefined && <div className="timeline-waiting"><span>ČEKÁ NA PROMPT</span><i aria-hidden="true" /></div>}
         {queued !== undefined && (
           <article className="msg user queued">
             <AttachmentList threadId={threadId} attachments={queuedFiles ?? []} />

@@ -15,13 +15,7 @@
 .browser-progress { color:var(--muted); padding:4px 12px; font-size:11px; }
 .browser-resize { position:absolute; left:-4px; top:0; bottom:0; width:8px; z-index:2; cursor:col-resize; touch-action:none; }
 .browser-resize:hover, .browser-resize:focus-visible { background:var(--selected); }
-.top .browser-open { height:26px; }
 .layout:has(.thread-browser) > main .tl { padding-right:20px; }
-.layout:has(.thread-browser) > main .lane { padding-left:64px; }
-.layout:has(.thread-browser) > main .lane::before { left:40px; }
-.layout:has(.thread-browser) > main .turn-label { right:calc(100% + 36px); font-size:9px; }
-.layout:has(.thread-browser) > main .turn-label::after { right:-15px; }
-.layout:has(.thread-browser) > main .top .crumb .pr, .layout:has(.thread-browser) > main .top .crumb .sep, .layout:has(.thread-browser) > main .top .total, .layout:has(.thread-browser) > main .top .top-action { display:none; }
 @media (max-width:1000px) {
   .layout:has(.thread-browser) { grid-template-columns:var(--sbw) minmax(0,1fr); }
   .layout.collapsed:has(.thread-browser) { grid-template-columns:0 minmax(0,1fr); }
@@ -30,7 +24,6 @@
 }
 
 .layout:has(.thread-browser) > main .top { gap:6px; }
-.layout:has(.thread-browser) > main .top .browser-open { font-size:0; gap:0; padding:0 6px; }
 
 .browser-keyboard { position:absolute; top:0; left:0; width:1px; height:1px; opacity:0; pointer-events:none; resize:none; }
 .browser-viewport:focus-within { outline:1px solid var(--input); outline-offset:-1px; }

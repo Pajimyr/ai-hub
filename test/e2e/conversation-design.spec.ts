@@ -28,7 +28,11 @@ test("Pen variant C opens tool details and keeps a 48px Browser rail", async ({ 
   await inspector.getByRole("tab", { name: "Metadata", exact: true }).click()
   await expect(inspector.getByRole("tabpanel")).toContainText("Dokončeno")
   await inspector.getByRole("tab", { name: "Výsledek", exact: true }).click()
-  await page.getByRole("button", { name: "Otevřít browser threadu", exact: true }).click()
+  await expect(page.locator(".top")).toHaveText("UX audit všech nastavení AI Hubu")
+  await expect(page.locator(".turn-label, .timeline-waiting")).toHaveCount(0)
+  // The agent opens its browser through this backend action; the chat has no manual launch button.
+  const opened = await request.post(`/api/threads/${thread.id}/browser`, { data: { action: "open" } })
+  expect(opened.ok()).toBe(true)
   const browser = page.getByRole("complementary", { name: "Browser threadu", exact: true })
   await expect(browser).toBeVisible()
   await browser.getByRole("textbox", { name: "Adresa browseru" }).fill("http://127.0.0.1:5180/api/login?token=fixture")

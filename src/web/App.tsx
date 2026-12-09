@@ -3,7 +3,6 @@
 import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
 
 import { NewThread } from "./NewThread.tsx"
-import { HarnessDialog } from "./HarnessDialog.tsx"
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../shared/limits.ts"
@@ -69,7 +68,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   /** Issues picked with "#" for each draft. */
   const [picked, setPicked] = useState<ByThread<ReadonlyArray<IssueRef>>>({})
   const [sidebar, setSidebar] = useState(readSidebar)
-  const [agentOpen, setAgentOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [folder, setFolder] = useState<"add" | "find">()
   const [newMenu, setNewMenu] = useState<Anchor>()
@@ -100,7 +98,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
 
   const select = useCallback((id: string | undefined) => {
     setSelectedId(id)
-    setAgentOpen(false)
     setError(undefined)
     history.replaceState(null, "", id ? `#${id}` : location.pathname + location.search)
     if (id && matchMedia(NARROW).matches) setSidebar((s) => ({ ...s, collapsed: true }))
@@ -461,17 +458,11 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       )}
       <main className={!thread || isDraft ? "new-thread-main" : "thread-main"}>
         <Topbar
-          threadCount={Object.values(state.threads).filter(item => item.messages.length > 0).length}
           thread={isDraft ? undefined : thread}
-          project={project}
-          approvals={approvals}
           onToggleSidebar={() => updateSidebar({ ...sidebar, collapsed: !sidebar.collapsed })}
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}
           onOrganize={organize}
           onDelete={setDeleting}
-          onBrowser={thread ? () => { void browser.action({ action: "open" }) } : undefined}
-          browserOpen={browser.state?.open}
-          onAgent={thread ? () => setAgentOpen(true) : undefined}
         />
         {!state.connected && <p className="banner-top">Spojení se serverem vypadlo, zkouším znovu…</p>}
         {error && (
@@ -512,7 +503,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       </main>
       {thread && browser.state?.open && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state} error={browser.error} action={browser.action} />}
       {browser.error && !browser.state?.open && <div className="toast" role="alert">{browser.error}</div>}
-      {agentOpen && thread && <HarnessDialog key={thread.id} thread={thread} onClose={() => setAgentOpen(false)} onSelect={select} onSettings={() => { setAgentOpen(false); setSettingsOpen(true) }} />}
       {newMenu && (
         <ProjectMenu
           anchor={newMenu}
