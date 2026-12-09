@@ -63,15 +63,15 @@ function WorkerStats({ worker }: { worker: WorkerInfo }) {
   )
 }
 
-function Step({ state, title, children }: { state: "ok" | "wait" | "bad"; title: string; children: ReactNode }) {
+function Step({ state, title, summary, children }: { state: "ok" | "wait" | "bad"; title: string; summary: string; children?: ReactNode }) {
   return (
     <li className={`wk-step ${state}`}>
       <span className="wk-step-mark" aria-hidden="true">
         <Icon name={state === "ok" ? "check" : state === "bad" ? "warn" : "clock"} size="x" />
       </span>
       <div>
-        <strong>{title}</strong>
-        <div className="wk-step-body">{children}</div>
+        <div className="wk-step-heading"><strong>{title}</strong><span>{summary}</span></div>
+        {children && <div className="wk-step-body">{children}</div>}
       </div>
     </li>
   )
@@ -84,21 +84,17 @@ function ConnectionPanel({ worker, actions }: { worker: WorkerInfo; actions: boo
   const online = isOnline(worker, now)
   const mine = worker.ownerId === view.account.id
   return (
-    <Panel title="Připojení k workspace" hint="Worker pracuje pro workspace, až když ho provozovatel zpřístupní a vlastník schválí.">
+    <Panel title="Připojení k workspace">
       <ol className="wk-steps">
-        <Step state={online ? "ok" : "wait"} title="Zařízení">
-          {worker.local ? (worker.enabled ? "Lokální worker běží." : "Lokální worker je vypnutý.") : online ? "Online. Worker se právě hlásí." : "Offline. Worker se nehlásí."}
-        </Step>
-        <Step state={consent ? "ok" : "wait"} title="Souhlas provozovatele">
-          {consent ? "Workspace zpřístupněn" : "Workspace není zpřístupněn"}
+        <Step state={online ? "ok" : "wait"} title="Zařízení" summary={online ? "online" : "offline"} />
+        <Step state={consent ? "ok" : "wait"} title="Souhlas provozovatele" summary={consent ? "udělen" : "neudělen"}>
           {!consent && (
             <p>
               Vlastní zařízení přiřadíš přes „Přiřadit existující worker“. U cizího zařízení musí provozovatel nejdřív zpřístupnit workspace <code>{workspace.id}</code>.
             </p>
           )}
         </Step>
-        <Step state={approved ? "ok" : "wait"} title="Schválení vlastníkem">
-          {approved ? "Schváleno" : "Neschváleno"}
+        <Step state={approved ? "ok" : "wait"} title="Schválení vlastníkem" summary={approved ? "schváleno" : "neschváleno"}>
           {actions && consent && !approved && (
             <div className="wk-step-actions">
               {owner ? (
@@ -244,7 +240,6 @@ function LocalWorkerForm({
         )}
         <Panel
           title="Povolené adresáře"
-          hint="Worker smí pracovat jen v těchto absolutních adresářích."
           actions={
             <button type="button" className="btn" onClick={() => setRoots((current) => [...current, { key: ++pathKey, value: "" }])}>
               <Icon name="plus" size="s" />
@@ -287,7 +282,7 @@ function LocalWorkerForm({
             </div>
           )}
         </Panel>
-        <Panel title="Kapacita" hint="Kolik běhů smí worker vést současně. Dva běhy nikdy nesdílejí jeden adresář.">
+        <Panel title="Kapacita">
           <div className="wk-capacity">
             <button type="button" className="icon-btn" aria-label="Snížit kapacitu" disabled={capacity <= 1} onClick={() => setCapacity(Math.max(1, capacity - 1))}>
               <span aria-hidden="true">−</span>
@@ -301,7 +296,6 @@ function LocalWorkerForm({
         </Panel>
         <Panel
           title="Provideři workeru"
-          hint="Worker nabídne jen povolené providery, jejichž CLI má dostupné."
           flush
         >
           <ProviderRoster
@@ -382,11 +376,10 @@ function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerI
   const profileProvider = profile ? (view.localProviders ?? worker.providers).find((provider) => provider.id === profile) : undefined
   const stats = (
     <>
-      <WorkerStats worker={worker} />
       <ConnectionPanel worker={worker} actions={!editableLocal} />
     </>
   )
-  const note = <DeviceNote />
+  const note = <><details className="wk-device-facts"><summary>Informace o zařízení</summary><WorkerStats worker={worker} /><DeviceNote /></details></>
   return (
     <>
       <div className="wk" hidden={!!profileProvider}>

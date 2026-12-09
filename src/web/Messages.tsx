@@ -177,7 +177,7 @@ const MessageView = memo(function MessageView({
   const blocks = blocksOf(parts)
   return (
     <article className="msg asst">
-      <span className="turn-label">AGENT<time>{clock.format(message.createdAt)}</time></span>
+      <span className="turn-label">{message.provider === "claude" ? "Claude" : message.provider === "codex" ? "Codex" : "Agent"}<time>{clock.format(message.createdAt)}</time></span>
       {/* Parts only ever get appended or replaced in place, so the index is a stable key. */}
       {blocks.map((block, index) =>
         "tools" in block ? (
@@ -282,6 +282,7 @@ export function Messages({ threadId, queuedFiles, messages, activity, blocked, q
         {messages.map((message) => <MessageView key={message.id} threadId={threadId} message={message} />)}
         {last?.status === "streaming" && !blocked && <WorkingRow message={last} activity={activity} />}
         {tail}
+        {last && last.status !== "streaming" && !blocked && queued === undefined && <div className="timeline-waiting"><span>ČEKÁ NA PROMPT</span><i aria-hidden="true" /></div>}
         {queued !== undefined && (
           <article className="msg user queued">
             <AttachmentList threadId={threadId} attachments={queuedFiles ?? []} />

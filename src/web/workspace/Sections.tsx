@@ -1,6 +1,5 @@
 import { WorkspaceWorkerAssignments } from "./Assignments.tsx"
 import { useState } from "react"
-import type { PermissionMode } from "../../shared/schema.ts"
 import type { Workspace } from "../../shared/workspaces.ts"
 import { apiUrl, switchWorkspace, workspaceRequest } from "../workspace-api.ts"
 import { Empty, Heading, Item, roleLabel, Split, stateLabel, useWorkspaceControls } from "./shared.tsx"
@@ -25,7 +24,7 @@ export function WorkspaceGeneral() {
           <dd>{workspace.kind === "local" ? "Lokální" : "Serverové"}</dd>
           <dt>Tvoje role</dt>
           <dd>{roleLabel[workspace.members[view.account.id]!]}</dd>
-          <dt>ID workspace</dt>
+          <dt>ID</dt>
           <dd>
             <code>{workspace.id}</code>
           </dd>
@@ -33,43 +32,32 @@ export function WorkspaceGeneral() {
         <WorkspaceWorkerAssignments />
         {manager && (
           <form
+            className="ws-name-row"
             onSubmit={(event) => {
               event.preventDefault()
               void run(() => action("rename", { name }))
             }}
           >
-            <label>
-              Název workspace
-              <input value={name} onChange={(event) => setName(event.target.value)} required />
-            </label>
+            <div className="ws-setting-copy"><label htmlFor="workspace-name">Název workspace</label><p>Zobrazuje se v přepínači workspace.</p></div>
+            <input id="workspace-name" value={name} onChange={(event) => setName(event.target.value)} required />
             <button className="btn" disabled={!name.trim() || name === workspace.name}>
               Uložit název
             </button>
           </form>
         )}
         {manager && (
-          <label>
-            Nejvyšší povolený režim
-            <select
-              value={workspace.resources.maxMode}
-              onChange={(event) => {
-                const maxMode = event.target.value as PermissionMode
-                if (maxMode === "full")
-                  confirm(
-                    "Povolit plný přístup?",
-                    "Agenti budou moct měnit soubory a spouštět příkazy bez potvrzení, pokud si tento režim vyberou.",
-                    "Povolit",
-                    () => resources({ maxMode })
-                  )
-                else void run(() => resources({ maxMode }))
-              }}
-            >
-              <option value="plan">Jen čtení</option>
-              <option value="ask">Ptát se před akcí</option>
-              <option value="auto-edit">Úpravy bez ptaní</option>
-              <option value="full">Plný přístup</option>
-            </select>
-          </label>
+          <div className="ws-mode-row">
+            <div className="ws-setting-copy"><span id="workspace-mode-label">Nejvyšší povolený režim</span><p>Agenti nesmí přesáhnout tento režim.</p></div>
+            <div className="seg" role="group" aria-labelledby="workspace-mode-label">
+              {([['plan', 'Jen čtení'], ['ask', 'Ptát se'], ['auto-edit', 'Úpravy'], ['full', 'Plný přístup']] as const).map(([mode, label]) => (
+                <button key={mode} type="button" className={mode === 'full' ? 'risk' : undefined} aria-pressed={workspace.resources.maxMode === mode} onClick={() => {
+                  if (mode === workspace.resources.maxMode) return
+                  if (mode === 'full') confirm('Povolit plný přístup?', 'Agenti budou moct měnit soubory a spouštět příkazy bez potvrzení, pokud si tento režim vyberou.', 'Povolit', () => resources({ maxMode: mode }))
+                  else void run(() => resources({ maxMode: mode }))
+                }}>{label}</button>
+              ))}
+            </div>
+          </div>
         )}
         {view.invitations.map((invitation) => (
           <div className="ws-line" key={invitation.id}>
@@ -79,8 +67,8 @@ export function WorkspaceGeneral() {
             </button>
           </div>
         ))}
-        <hr />
-        <button className="btn" aria-expanded={creating} onClick={() => setCreating(!creating)}>
+        {creating && <hr />}
+        <button className="btn ws-create-toggle" aria-expanded={creating} onClick={() => setCreating(!creating)}>
           Nový workspace
         </button>
         {creating && (
@@ -109,9 +97,9 @@ export function WorkspaceGeneral() {
         )}
         {owner && (
           <>
-            <hr />
-            <h3>Odstranění workspace</h3>
-            <p>Členové ztratí přístup a běžící práce se zastaví. Soubory na disku zůstanou.</p>
+            <div className="ws-danger-row">
+            <div className="ws-setting-copy"><h3>Odstranění workspace</h3>
+            <p>Členové ztratí přístup a běžící práce se zastaví. Soubory na disku zůstanou.</p></div>
             <button
               className="btn danger"
               onClick={() =>
@@ -128,6 +116,7 @@ export function WorkspaceGeneral() {
             >
               Smazat workspace
             </button>
+            </div>
           </>
         )}
       </div>

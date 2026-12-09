@@ -105,7 +105,6 @@ export function Composer({
   const index = Math.min(selected, Math.max(0, items.length - 1))
 
   const canSend = (value.trim() !== "" || attachments.length > 0) && uploading === 0 && !(running && hasQueued) && !locked
-  const hint = sendKey === "enter" ? "Enter odešle · Shift+Enter nový řádek" : "Ctrl/⌘+Enter odešle"
 
   const pick = (key: string) => {
     setSelected(0)
@@ -251,7 +250,6 @@ export function Composer({
         />
         {chips}
         <span className="grow" />
-        <span className="note">{running ? "Esc přeruší · " : ""}{hint}</span>
         {running && (
           <button type="button" className="send stop" aria-label="Přerušit" title="Přerušit (Esc)" onClick={onStop}>
             <Icon name="stop" size="s" />
@@ -261,6 +259,12 @@ export function Composer({
           <Icon name="up" />
         </button>
       </div>
+        <div className="composer-hints" aria-hidden="true">
+          <span>{sendKey === "enter" ? "Enter" : "Ctrl/⌘+Enter"} odeslat</span>
+          <span>{sendKey === "enter" ? "Shift+Enter" : "Enter"} nový řádek</span>
+          <span>/ příkazy</span><span>@ soubory</span>{issuesEnabled && <span># issues</span>}
+          {running && <span>Esc přerušit</span>}
+        </div>
     </form>
   )
 }
