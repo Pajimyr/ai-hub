@@ -126,7 +126,7 @@ export function ThreadBrowser({ threadId, state, error, action }: {
   const message = error || frameError || state.error
   return (
     <aside className={`thread-browser${hidden ? " browser-hidden" : ""}`} aria-label="Browser threadu" style={{ width }}>
-      <div className="browser-resize" role="separator" aria-label="Šířka browseru" aria-orientation="vertical" tabIndex={0} aria-valuemin={320} aria-valuemax={900} aria-valuenow={width} onKeyDown={event => {
+      {!hidden && <div className="browser-resize" role="separator" aria-label="Šířka browseru" aria-orientation="vertical" tabIndex={0} aria-valuemin={320} aria-valuemax={900} aria-valuenow={width} onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return
         event.preventDefault()
         const next = Math.max(320, Math.min(900, width + (event.key === "ArrowLeft" ? 20 : -20)))
@@ -137,12 +137,13 @@ export function ThreadBrowser({ threadId, state, error, action }: {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
         const next = Math.max(320, Math.min(900, innerWidth - event.clientX))
         setWidth(next); localStorage.setItem("ai-hub.browser-width", String(next))
-      }} />
+      }} />}
       <header className="browser-head">
-        <Icon name="browser" size="s" /><span title={state.title}>{state.title || "Browser"}</span>
-        <button type="button" className="icon-btn" aria-label={hidden ? "Zobrazit browser" : "Sbalit browser"} onClick={() => setHidden(!hidden)}><Icon name="panel" size="s" /></button>
-        <button type="button" className="icon-btn" aria-label="Zavřít browser" onClick={() => void run({ action: "close" })}><Icon name="x" size="s" /></button>
+      {!hidden && <><Icon name="browser" size="s" /><span title={state.title}>{state.title || "Browser"}</span></>}
+        <button type="button" className="icon-btn" aria-label={hidden ? "Zobrazit browser" : "Sbalit browser"} title={hidden ? "Rozbalit Browser" : "Sbalit Browser"} onClick={() => setHidden(!hidden)}><Icon name="panel" size="s" /></button>
+        {!hidden && <button type="button" className="icon-btn" aria-label="Zavřít browser" onClick={() => void run({ action: "close" })}><Icon name="x" size="s" /></button>}
       </header>
+        {hidden && <button type="button" className="browser-rail-page icon-btn" aria-label={`Zobrazit stránku: ${state.title || state.url}`} title={`${state.title || "Browser"} · ${state.url}`} onClick={() => setHidden(false)}><Icon name="browser" /></button>}
       {!hidden && <>
         <form className="browser-navigation" onSubmit={event => { event.preventDefault(); void run({ action: "navigate", url }) }}>
           <button type="button" className="icon-btn" aria-label="Zpět" disabled={busy} onClick={() => void run({ action: "back" })}>‹</button>

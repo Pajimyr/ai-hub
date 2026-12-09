@@ -248,8 +248,8 @@ export function Composer({
             event.target.value = ""
           }}
         />
-        {chips}
         <span className="grow" />
+        {chips}
         {running && (
           <button type="button" className="send stop" aria-label="Přerušit" title="Přerušit (Esc)" onClick={onStop}>
             <Icon name="stop" size="s" />
@@ -259,12 +259,6 @@ export function Composer({
           <Icon name="up" />
         </button>
       </div>
-        <div className="composer-hints" aria-hidden="true">
-          <span>{sendKey === "enter" ? "Enter" : "Ctrl/⌘+Enter"} odeslat</span>
-          <span>{sendKey === "enter" ? "Shift+Enter" : "Enter"} nový řádek</span>
-          <span>/ příkazy</span><span>@ soubory</span>{issuesEnabled && <span># issues</span>}
-          {running && <span>Esc přerušit</span>}
-        </div>
     </form>
   )
 }

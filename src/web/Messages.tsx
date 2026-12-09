@@ -1,11 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import type { Activity, Attachment, Message, Part, ToolPart } from "../shared/schema.ts"
 import { AttachmentList } from "./AttachmentList.tsx"
 import { DuchIcon } from "./DuchIcon.tsx"
 import { formatDuration, formatTokens } from "./format.ts"
-import { Icon, type IconName } from "./Icon.tsx"
+import { Icon } from "./Icon.tsx"
+import { ToolInspector } from "./ToolInspector.tsx"
 import { splitMentions } from "./triggers.ts"
 
 const components: Components = {
@@ -54,65 +55,46 @@ const kindOf = (tool: ToolPart): Kind => {
   return "other"
 }
 
-const iconOf: Record<Kind, IconName> = { read: "eye", edit: "edit", run: "term", other: "spark" }
 
 /** Czech plural: 1 soubor, 2 až 4 soubory, jinak souborů. */
 export const plural = (n: number, one: string, few: string, many: string) =>
   `${n} ${n === 1 ? one : n >= 2 && n <= 4 ? few : many}`
 
-/** "Prošel 5 souborů a spustil 1 příkaz" out of the tools of one stretch of work. */
+/** Compact counts for one stretch of work, without repeating activity prose. */
 export const summarize = (tools: ReadonlyArray<ToolPart>): string => {
   const count = (kind: Kind) => tools.filter((t) => kindOf(t) === kind).length
   const parts = [
-    count("read") > 0 ? `prošel ${plural(count("read"), "soubor", "soubory", "souborů")}` : undefined,
-    count("edit") > 0 ? `upravil ${plural(count("edit"), "soubor", "soubory", "souborů")}` : undefined,
-    count("run") > 0 ? `spustil ${plural(count("run"), "příkaz", "příkazy", "příkazů")}` : undefined,
-    count("other") > 0 ? `použil ${plural(count("other"), "nástroj", "nástroje", "nástrojů")}` : undefined
+    count("read") > 0 ? plural(count("read"), "čtení", "čtení", "čtení") : undefined,
+    count("edit") > 0 ? plural(count("edit"), "úprava", "úpravy", "úprav") : undefined,
+    count("run") > 0 ? plural(count("run"), "příkaz", "příkazy", "příkazů") : undefined,
+    count("other") > 0 ? plural(count("other"), "nástroj", "nástroje", "nástrojů") : undefined
   ].filter((p): p is string => p !== undefined)
-  const text = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} a ${parts.at(-1)}` : (parts[0] ?? "")
+  const text = parts.join(" · ")
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-function ToolRow({ tool }: { readonly tool: ToolPart }) {
-  const row = (
-    <>
-      <Icon name={iconOf[kindOf(tool)]} size="s" />
-      <span className="l">
-        <b>{tool.name}</b>
-        <span>{tool.summary}</span>
-      </span>
-      <span className="time">{toolStatus[tool.status]}</span>
-    </>
-  )
-  if (!tool.detail && !tool.output) {
-    return <div className={`tool tool-${tool.status}`}><div className="tool-row">{row}</div></div>
-  }
-  return (
-    <details className={`tool tool-${tool.status}`}>
-      <summary>{row}</summary>
-      {tool.detail && <pre>{tool.detail}</pre>}
-      {tool.output && <pre className="tool-output">{tool.output}</pre>}
-    </details>
-  )
+type ToolSelect = (messageId: string, toolId: string, button: HTMLButtonElement) => void
+
+function ToolRow({ tool, selected, onSelect }: { tool: ToolPart; selected: boolean; onSelect: (button: HTMLButtonElement) => void }) {
+  return <button type="button" className={`tool-call tool-${tool.status}${selected ? " selected" : ""}`} aria-pressed={selected} onClick={event => onSelect(event.currentTarget)}>
+    <Icon name={tool.status === "done" ? "check" : tool.status === "running" ? "clock" : "warn"} size="s" />
+    <span className="tool-call-label"><b>{tool.name}</b><span>{tool.summary}</span></span>
+    {toolStatus[tool.status] && <span className="time">{toolStatus[tool.status]}</span>}
+    <span aria-hidden="true">↗</span>
+  </button>
 }
 
-function ToolGroup({ tools, running }: { readonly tools: ReadonlyArray<ToolPart>; readonly running: boolean }) {
+function ToolGroup({ tools, running, selected, onSelect }: { tools: ReadonlyArray<ToolPart>; running: boolean; selected?: string; onSelect: (toolId: string, button: HTMLButtonElement) => void }) {
   const [open, setOpen] = useState<boolean>()
   const shown = open ?? running
-  return (
-    <div className={`group${shown ? " open" : ""}`}>
-      <span className="tool-milestone" aria-hidden="true">{tools.every(tool => kindOf(tool) === "read") ? "READ" : tools.some(tool => kindOf(tool) === "edit") ? "DIFF" : "RUN"} {tools.length}</span>
-      <button type="button" className="gh" aria-expanded={shown} onClick={() => setOpen(!shown)}>
-        <Icon name="chev-r" size="x" className="chev" />
-        <span className="t">{summarize(tools)}</span>
-      </button>
-      {shown && (
-        <div className="gb">
-          {tools.map((tool) => <ToolRow key={tool.id} tool={tool} />)}
-        </div>
-      )}
-    </div>
-  )
+  const rows = tools.map(tool => <ToolRow key={tool.id} tool={tool} selected={selected === tool.id} onSelect={button => onSelect(tool.id, button)} />)
+  if (tools.length === 1) return <div className="tool-calls">{rows}</div>
+  return <div className={`group${shown ? " open" : ""}`}>
+    <button type="button" className="gh" aria-expanded={shown} onClick={() => setOpen(!shown)}>
+      <Icon name="chev-r" size="x" className="chev" /><span className="t">{summarize(tools)}</span>
+    </button>
+    {shown && <div className="gb">{rows}</div>}
+  </div>
 }
 
 type Block = { readonly text: string } | { readonly tools: ReadonlyArray<ToolPart> }
@@ -145,10 +127,13 @@ const clock = new Intl.DateTimeFormat("cs-CZ", { hour: "2-digit", minute: "2-dig
 
 const MessageView = memo(function MessageView({
   threadId,
-  message
+  message, selectedTool, onSelect, onClose
 }: {
   readonly threadId: string
   readonly message: Message
+  readonly selectedTool?: string
+  readonly onSelect: ToolSelect
+  readonly onClose: () => void
 }) {
   if (message.role === "user") {
     return (
@@ -175,14 +160,16 @@ const MessageView = memo(function MessageView({
   const streaming = message.status === "streaming"
   const parts = message.parts ?? [{ type: "text" as const, text: message.text }]
   const blocks = blocksOf(parts)
+  const tool = parts.find((part): part is ToolPart => part.type === "tool" && part.id === selectedTool)
   return (
     <article className="msg asst">
       <span className="turn-label">{message.provider === "claude" ? "Claude" : message.provider === "codex" ? "Codex" : "Agent"}<time>{clock.format(message.createdAt)}</time></span>
+      <div className={`assistant-split${tool ? " inspecting" : ""}`}><div className="assistant-stream">
       {/* Parts only ever get appended or replaced in place, so the index is a stable key. */}
       {blocks.map((block, index) =>
         "tools" in block ? (
           // oxlint-disable-next-line react/no-array-index-key
-          <ToolGroup key={index} tools={block.tools} running={streaming && index === blocks.length - 1} />
+          <ToolGroup key={index} tools={block.tools} running={streaming && index === blocks.length - 1} selected={selectedTool} onSelect={(id, button) => onSelect(message.id, id, button)} />
         ) : (
           // oxlint-disable-next-line react/no-array-index-key
           <div key={index} className="markdown">
@@ -192,6 +179,7 @@ const MessageView = memo(function MessageView({
           </div>
         )
       )}
+      </div>{tool && <ToolInspector key={tool.id} tool={tool} provider={message.provider} onClose={onClose} />}</div>
       {message.status === "error" && <p className="error">{message.error}</p>}
       {!streaming && (
         <div className={`msg-meta${message.status === "interrupted" ? " keep" : ""}`}>
@@ -249,6 +237,10 @@ interface Props {
 }
 
 export function Messages({ threadId, queuedFiles, messages, activity, blocked, queued, onCancelQueued, bottom, tail }: Props) {
+  const [selection, setSelection] = useState<{ messageId: string; toolId: string }>()
+  const trigger = useRef<HTMLButtonElement | null>(null)
+  const onSelect = useCallback<ToolSelect>((messageId, toolId, button) => { trigger.current = button; setSelection({ messageId, toolId }) }, [])
+  const onClose = useCallback(() => { setSelection(undefined); trigger.current?.focus() }, [])
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const count = messages.length
@@ -279,7 +271,7 @@ export function Messages({ threadId, queuedFiles, messages, activity, blocked, q
     >
       <div className="lane">
         {count === 0 && <p className="empty">Napiš první zprávu.</p>}
-        {messages.map((message) => <MessageView key={message.id} threadId={threadId} message={message} />)}
+        {messages.map((message) => <MessageView key={message.id} threadId={threadId} message={message} selectedTool={selection?.messageId === message.id ? selection.toolId : undefined} onSelect={onSelect} onClose={onClose} />)}
         {last?.status === "streaming" && !blocked && <WorkingRow message={last} activity={activity} />}
         {tail}
         {last && last.status !== "streaming" && !blocked && queued === undefined && <div className="timeline-waiting"><span>ČEKÁ NA PROMPT</span><i aria-hidden="true" /></div>}

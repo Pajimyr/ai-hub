@@ -349,7 +349,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     ? "Vyber možnost výše, nebo napiš vlastní odpověď…"
     : permissionRequests.length > 0
     ? "Napiš zprávu pro zamítnutí a přesměrování agenta…"
-    : "Zeptej se na cokoli, nebo napiš / pro příkazy"
+    : "Napiš zprávu…"
   const narrow = matchMedia(NARROW).matches
 
   const chips = thread && (
