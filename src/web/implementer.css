@@ -583,3 +583,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .workspace-menu .workspace-option > .i, .workspace-menu > .workspace-create > .i { display:block; flex:none; }
 .workspace-menu .workspace-option::before { display:none; }
 .workspace-menu .workspace-option[aria-checked="true"] { background:none; }
+.sidebar .dock { padding:2px 0; }
+.sidebar .shelf .sec-h { height:30px; }
+.sidebar .shelf { margin-top:0; }
