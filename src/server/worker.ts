@@ -1,4 +1,8 @@
 import { initializeDatabase, flushDatabase, closeDatabase } from "./database.ts"
+import { createServer } from "node:http"
+import { once } from "node:events"
+import { sameToken } from "./guard.ts"
+import type { WorkerCommand, WorkerState } from "./workspaces/protocol.ts"
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -13,9 +17,11 @@ import { workerDirectory } from "./workspaces/files.ts"
 import { Disk } from "./workspaces/disk.ts"
 
 export const runWorker = async (harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
-const origin = process.env.AI_HUB_URL ?? "http://127.0.0.1:4317"
 const token = process.env.AI_HUB_WORKER_TOKEN
-if (!token) throw new Error("Nastavte AI_HUB_WORKER_TOKEN a AI_HUB_URL")
+if (!token) throw new Error("Nastavte AI_HUB_WORKER_TOKEN")
+const host = process.env.AI_HUB_WORKER_HOST ?? "127.0.0.1"
+const port = Number(process.env.AI_HUB_WORKER_PORT ?? 4318)
+if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Neplatný port workeru")
 const dir = process.env.AI_HUB_WORKER_DATA ?? join(homedir(), ".local", "share", "ai-hub-worker")
 await initializeDatabase(dir, "worker")
 const roots = (process.env.AI_HUB_WORKER_ROOTS ?? homedir()).split(":").map((p) => resolve(p))
@@ -27,9 +33,10 @@ const workspaceRoots = Object.fromEntries(
   )
 )
 const capacity = Number(process.env.AI_HUB_CAPACITY ?? 1)
+if (!Number.isInteger(capacity) || capacity < 1 || capacity > 64) throw new Error("Kapacita musí být 1 až 64")
 const runtime = ManagedRuntime.make(harnessLayer)
 const providers = await runtime.runPromise(HarnessRuntime)
-const spool = new Disk<{ jobs: Job[] }>(join(dir, "spool.json"), () => ({ jobs: [] }))
+const spool = new Disk<{ jobs: Job[]; lastCommand?: string }>(join(dir, "spool.json"), () => ({ jobs: [] }))
 let healthAt = 0
 let providerHealth: Record<string, Awaited<ReturnType<typeof checkProvider>>> = {}
 let providerSettings: Record<string, import("../shared/provider-settings.ts").ProviderSettings> = {}
@@ -37,16 +44,6 @@ const active = new Map<
   string,
   { controller: AbortController; approval?: (decision: Decision) => void; approvalId?: string }
 >()
-const post = async <A>(path: string, body: unknown): Promise<A> => {
-  const response = await fetch(`${origin}${path}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000)
-  })
-  if (!response.ok) throw new Error(`Worker API ${response.status}: ${await response.text()}`)
-  return (await response.json()) as A
-}
 const start = (job: Job) => {
   const controller = new AbortController()
   const state: { controller: AbortController; approval?: (decision: Decision) => void; approvalId?: string } =
@@ -57,21 +54,20 @@ const start = (job: Job) => {
     spool.save()
     void flushDatabase(dir).catch(error => {
       console.error("Uložení průběhu selhalo, worker se zastavuje:", String(error))
-      stopping = true
-      for (const run of active.values()) run.controller.abort()
+      stop()
     })
   }
-  // Materialize only uploaded attachments, never synchronize a project directory.
-  const filesDir = join(dir, "files", job.workspaceId, job.threadId)
-  mkdirSync(filesDir, { recursive: true, mode: 0o700 })
-  let prompt = job.request.prompt
-  const files = job.request.files.map(({ data, originalPath, ...file }) => {
-    const path = join(filesDir, file.id.replace(/[^\w-]/g, ""))
-    writeFileSync(path, Buffer.from(data, "base64"), { mode: 0o600 })
-    if (originalPath) prompt = prompt.split(originalPath).join(path)
-    return { ...file, path }
-  })
   const run = async () => {
+    // Materialize only uploaded attachments, never synchronize a project directory.
+    const filesDir = join(dir, "files", job.workspaceId, job.threadId)
+    mkdirSync(filesDir, { recursive: true, mode: 0o700 })
+    let prompt = job.request.prompt
+    const files = job.request.files.map(({ data, originalPath, ...file }) => {
+      const path = join(filesDir, file.id.replace(/[^\w-]/g, ""))
+      writeFileSync(path, Buffer.from(data, "base64"), { mode: 0o600 })
+      if (originalPath) prompt = prompt.split(originalPath).join(path)
+      return { ...file, path }
+    })
     if (!workspaces.includes(job.workspaceId))
       throw new Error("Workspace není povolen provozovatelem workeru")
     const cwd = workerDirectory(job.request.cwd, workspaceRoots[job.workspaceId] ?? roots)
@@ -80,7 +76,6 @@ const start = (job: Job) => {
     mkdirSync(cwd, { recursive: true, mode: 0o700 })
     await providers.execute(Schema.decodeUnknownSync(HarnessId)(job.provider), {
       ...job.request,
-      ...(job.request.browserMcp ? { browserMcp: { ...job.request.browserMcp, url: new URL(job.request.browserMcp.url, origin).href } } : {}),
       providerSettings: providerSettings[job.provider],
       prompt,
       cwd,
@@ -109,7 +104,7 @@ const start = (job: Job) => {
   void run()
     .catch((error: unknown) => emit({ type: "error", message: String(error) }))
     .finally(() => {
-      job.status = "done"
+      job.status = stopping ? "interrupted" : "done"
       spool.save()
       active.delete(job.id)
     })
@@ -118,75 +113,122 @@ const start = (job: Job) => {
 for (const job of spool.value.jobs) if (job.status === "running") job.status = "interrupted"
 spool.save()
 let stopping = false
-for (const signal of ["SIGINT", "SIGTERM"] as const)
-  process.on(signal, () => {
-    stopping = true
-    for (const run of active.values()) run.controller.abort()
-  })
-while (true) {
-  if (stopping) break
-  try {
-    await flushDatabase(dir)
-    // Flush durable output before announcing active agents, including completion after a disconnect.
-    for (const job of spool.value.jobs) {
-      const result = await post<{ offset: number }>(`/api/worker/jobs/${job.id}`, {
-        offset: 0,
-        events: job.events,
-        ...(job.approval ? { approval: job.approval } : {}),
-        done: job.status === "done"
-      })
-      if (["done", "interrupted"].includes(job.status) && result.offset === job.events.length) {
-        spool.value.jobs = spool.value.jobs.filter((j) => j.id !== job.id)
-        spool.save()
-      }
-    }
-    const result = await post<{
-      jobs: Job[]
-      workspaces?: string[]
-      providerSettings?: typeof providerSettings
-      cancel: string[]
-      decisions: { jobId: string; id: string; decision: Decision }[]
-    }>("/api/worker/poll", {
-      capacity,
-      os: process.platform,
-      workspaces: advertisedWorkspaces,
-      roots,
-      workspaceRoots,
-      providerHealth,
+const status = async (): Promise<WorkerState> => {
+  await flushDatabase(dir)
+  return {
+    poll: {
+      capacity, os: process.platform, workspaces: advertisedWorkspaces, roots, workspaceRoots, providerHealth,
       providers: providers.infos.map(info => ({ ...configuredProviderInfo(info, providerSettings[info.id], providerHealth[info.id]?.models), available: providerHealth[info.id]?.available ?? info.available })),
       active: [...active.keys()]
-    })
-    workspaces = result.workspaces ?? advertisedWorkspaces
-    const nextSettings = result.providerSettings ?? {}
-    if (JSON.stringify(nextSettings) !== JSON.stringify(providerSettings) || Date.now() - healthAt > 60_000) {
-      providerHealth = Object.fromEntries(await Promise.all(Object.entries(nextSettings).map(async ([id, settings]) => [id, await checkProvider(Schema.decodeUnknownSync(HarnessId)(id), settings)])))
-      healthAt = Date.now()
-    }
-    providerSettings = nextSettings
-    for (const id of result.cancel) active.get(id)?.controller.abort()
-    for (const decision of result.decisions) {
-      const state = active.get(decision.jobId)
-      if (state?.approvalId === decision.id) state.approval?.(decision.decision)
-    }
-    for (const job of result.jobs) {
-      spool.value.jobs.push(job)
-      spool.save()
-      await flushDatabase(dir)
-      start(job)
-    }
-  } catch (error) {
-    console.error(String(error))
-    // A server outage may be spooled. A storage outage must stop execution.
-    try { await flushDatabase(dir) } catch {
-      stopping = true
-      for (const run of active.values()) run.controller.abort()
+    },
+    outputs: spool.value.jobs.map(job => ({ id: job.id, offset: 0, events: job.events,
+      ...(job.approval ? { approval: job.approval } : {}), done: job.status === "done" }))
+  }
+}
+const apply = async (command: WorkerCommand) => {
+  if (!command || typeof command.id !== "string" || !command.id || !Array.isArray(command.jobs) ||
+    !Array.isArray(command.workspaces) || !command.workspaces.every(id => typeof id === "string") ||
+    !Array.isArray(command.cancel) || !Array.isArray(command.decisions) || !Array.isArray(command.acknowledgements) ||
+    !command.providerSettings || typeof command.providerSettings !== "object") throw new Error("Neplatný příkaz")
+  if (command.id === spool.value.lastCommand) return
+  workspaces = [...new Set([...advertisedWorkspaces, ...command.workspaces])]
+  if (JSON.stringify(command.providerSettings) !== JSON.stringify(providerSettings) || Date.now() - healthAt > 60_000) {
+    providerHealth = Object.fromEntries(await Promise.all(Object.entries(command.providerSettings).map(async ([id, settings]) => [id, await checkProvider(Schema.decodeUnknownSync(HarnessId)(id), settings)])))
+    healthAt = Date.now()
+  }
+  providerSettings = command.providerSettings
+  const accepted: Job[] = []
+  for (const job of command.jobs) {
+    if (!job || !/^[\w-]+$/.test(job.id) || !/^[\w-]+$/.test(job.workspaceId) || !/^[\w-]+$/.test(job.threadId) ||
+      !job.request || typeof job.request.cwd !== "string" || !Array.isArray(job.request.files) ||
+      !workspaces.includes(job.workspaceId)) throw new Error("Neplatný běh nebo nepovolený workspace")
+    Schema.decodeUnknownSync(HarnessId)(job.provider)
+    if (spool.value.jobs.some(existing => existing.id === job.id)) continue
+    if (active.size + accepted.length >= capacity) throw new Error("Kapacita workeru je vyčerpaná")
+    workerDirectory(job.request.cwd, workspaceRoots[job.workspaceId] ?? roots)
+    accepted.push({ ...job, events: [], status: "running" })
+  }
+  // Persist receipt and jobs together before starting execution or acknowledging the command.
+  for (const ack of command.acknowledgements) {
+    const job = spool.value.jobs.find(j => j.id === ack.id)
+    if (job && ["done", "interrupted"].includes(job.status) && ack.offset === job.events.length)
+      spool.value.jobs = spool.value.jobs.filter(j => j.id !== job.id)
+  }
+  spool.value.jobs.push(...accepted)
+  spool.value.lastCommand = command.id
+  spool.save()
+  await flushDatabase(dir)
+  for (const id of command.cancel) active.get(id)?.controller.abort()
+  for (const decision of command.decisions) {
+    const state = active.get(decision.jobId)
+    if (state?.approvalId === decision.id) state.approval?.(decision.decision)
+  }
+  for (const job of accepted) start(job)
+}
+// Serialize state/command requests to avoid concurrent duplicate dispatch.
+let handling = Promise.resolve()
+const server = createServer((request, response) => {
+  const authorization = request.headers.authorization ?? ""
+  if (!sameToken(authorization, `Bearer ${token}`)) {
+    response.writeHead(401).end(); return
+  }
+  if (request.headers.origin) { response.writeHead(403).end(); return }
+  const stateRequest = request.method === "GET" && request.url === "/api/worker/state"
+  const commandRequest = request.method === "POST" && request.url === "/api/worker/command"
+  if (!stateRequest && !commandRequest) { response.writeHead(404).end(); return }
+  if (commandRequest && !request.headers["content-type"]?.startsWith("application/json")) {
+    response.writeHead(415).end(); return
+  }
+  const handle = async () => {
+    try {
+      if (stopping) { response.writeHead(503).end(); return }
+      if (commandRequest) {
+        const chunks: Buffer[] = []
+        let size = 0
+        for await (const chunk of request) {
+          size += chunk.length
+          if (size > 512 * 1024 * 1024) { response.writeHead(413).end(); return }
+          chunks.push(Buffer.from(chunk))
+        }
+        await apply(JSON.parse(Buffer.concat(chunks).toString("utf8")) as WorkerCommand)
+      }
+      const body = JSON.stringify(await status())
+      response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(body)
+    } catch (error) {
+      console.error(String(error))
+      response.writeHead(400).end(JSON.stringify({ error: "Požadavek workeru selhal" }))
+      try { await flushDatabase(dir) } catch { stop() }
     }
   }
-  await new Promise((done) => setTimeout(done, 1000))
+  handling = handling.then(handle).catch(error => { console.error(String(error)); stop() })
+})
+let finish!: () => void
+const stopped = new Promise<void>(done => { finish = done })
+const stop = () => {
+  if (stopping) return
+  stopping = true
+  for (const run of active.values()) run.controller.abort()
+  server.close(() => finish())
+  server.closeIdleConnections()
 }
-await runtime.runPromise(Effect.void)
-await runtime.dispose()
-await closeDatabase(dir)
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop)
+server.listen(port, host)
+await once(server, "listening")
+const address = server.address()
+console.log(`AI Hub worker listening on ${host}:${typeof address === "object" && address ? address.port : port}`)
+// A storage outage must stop agents even while the Hub is disconnected.
+const timer = setInterval(() => { void flushDatabase(dir).catch(error => { console.error(String(error)); stop() }) }, 1000)
+try {
+  await stopped
+  await handling
+  while (active.size) await new Promise(done => setTimeout(done, 50))
+} finally {
+  clearInterval(timer)
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stop)
+  await runtime.runPromise(Effect.void)
+  await runtime.dispose()
+  await closeDatabase(dir)
+}
 
 }
 

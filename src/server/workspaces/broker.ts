@@ -7,7 +7,7 @@ import { join } from "node:path"
 import type { Decision, HarnessRuntimeInfo } from "../../shared/schema.ts"
 import type { ResourceConfig, WorkerInfo, WorkRun } from "../../shared/workspaces.ts"
 import type { ApprovalRequest, HarnessEvent, TurnRequest } from "../harness/types.ts"
-import type { WorkerPoll } from "./protocol.ts"
+import type { WorkerCommand, WorkerPoll } from "./protocol.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
 
@@ -21,6 +21,7 @@ export interface Job extends WorkRun {
 }
 interface Worker extends WorkerInfo {
   token: string
+  pendingCommand?: WorkerCommand
 }
 interface BrokerData {
   workers: Worker[]
@@ -59,7 +60,7 @@ export class Broker {
     return this.disk.value.workers.find((w) => sameToken(w.token, token))
   }
   view() {
-    return this.disk.value.workers.map(({ token: _token, ...w }) => ({ ...w, providerSettings: publicProviderSettings(w.providerSettings) }))
+    return this.disk.value.workers.map(({ token: _token, pendingCommand: _pendingCommand, ...w }) => ({ ...w, providerSettings: publicProviderSettings(w.providerSettings) }))
   }
   revoke(workerId: string, workspaceId: string) {
     const worker = this.disk.value.workers.find((w) => w.id === workerId)

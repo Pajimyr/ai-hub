@@ -25,6 +25,7 @@ import { validateProviderSettings } from "./provider-settings.ts"
 import { checkProvider, configuredProviderInfo } from "../harness/settings.ts"
 import type { HarnessId } from "../../shared/schema.ts"
 import type { ProviderSettings } from "../../shared/provider-settings.ts"
+import { RemoteWorkers } from "./remote-workers.ts"
 import { LocalWorkers } from "./local-workers.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
@@ -64,6 +65,7 @@ const runtimeFor = (dataDir: string, providers: HarnessRuntime["Service"]) =>
   )
 export class WorkspaceHub {
   readonly disk: Disk<HubData>
+  readonly remoteWorkers: RemoteWorkers
   readonly localWorkers: LocalWorkers
   readonly broker: Broker
   readonly attachmentsReady: Promise<void>
@@ -100,6 +102,7 @@ export class WorkspaceHub {
     }
     this.attachmentsReady = Promise.all(imports).then(() => {})
     this.broker = new Broker(dataDir)
+    this.remoteWorkers = new RemoteWorkers(this.broker)
     this.localWorkers = new LocalWorkers(this.broker, providers, dataDir)
     if (!this.disk.value.workerAssignmentsMigrated) {
       for (const w of this.disk.value.workspaces) if (w.kind === "local" && w.members[this.disk.value.accounts[0]!.id] === "owner") this.localWorkers.ensure(w.id, this.disk.value.accounts[0]!.id)
@@ -341,6 +344,7 @@ export class WorkspaceHub {
   }
   tickLocalWorkers() { return this.localWorkers.tick() }
   async close() {
+    await this.remoteWorkers.close()
     await this.browsers.dispose()
     await this.localWorkers.close()
     await Promise.all([...this.runtimes.values()].map((r) => r.dispose()))

@@ -1,22 +1,5 @@
 import type { Step } from "../../shared/workspaces.ts"
 
-export const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
-export function workerCommand(input: {
-  origin: string
-  token: string
-  workspaceId: string
-  roots: string
-  capacity: number
-}) {
-  return [
-    `AI_HUB_URL=${shellQuote(input.origin)}`,
-    `AI_HUB_WORKER_TOKEN=${shellQuote(input.token)}`,
-    `AI_HUB_WORKSPACES=${shellQuote(input.workspaceId)}`,
-    `AI_HUB_WORKER_ROOTS=${shellQuote(input.roots)}`,
-    `AI_HUB_CAPACITY=${shellQuote(String(input.capacity))}`,
-    "npm run worker"
-  ].join(" \\\n")
-}
 export function insertVariable(value: string, start: number, end: number, path: string) {
   if (!/^(event(?:\.\w+)*|outputs\.\d+(?:\.\w+)*)$/.test(path))
     throw new Error("Použij cestu event.… nebo outputs.číslo.…")

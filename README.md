@@ -48,9 +48,11 @@ Na Linuxu se systemd spusť pod účtem, jehož přihlášení Claude/Codex má 
 curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- install
 ```
 
-Potřebuje Git, npm, Node 22.13+ a běžící uživatelský systemd. Skript stáhne zdrojový kód a nainstaluje npm závislosti. Na URL AI Hubu, token z **Nastavení → Workery → Připojit zařízení** a URL připravené MySQL 8+ databáze se zeptá v terminálu. Token a MySQL URL při zadávání nezobrazuje. CLI nainstaluj a přihlas samostatně, potom připojení workeru schval v AI Hubu.
+Potřebuje Git, npm, Node 22.13+ a běžící uživatelský systemd. Skript stáhne zdrojový kód a nainstaluje npm závislosti. Zeptá se pouze na URL připravené MySQL 8+ databáze, při zadávání ji nezobrazuje. Token vytvoří automaticky a vypíše ho po instalaci. V AI Hubu otevři **Nastavení → Workery → Připojit zařízení** a zadej síťovou adresu workeru a tento token. AI Hub navazuje spojení na worker; worker adresu AI Hubu nepotřebuje. CLI nainstaluj a přihlas samostatně, potom worker přiřaď k workspace.
 
-Worker běží jako služba `ai-hub-worker` pod aktuálním uživatelem. Kód je v `~/.local/lib/ai-hub-worker`, konfigurace v `~/.config/ai-hub-worker/env` s oprávněním 0600. Povolené adresáře jsou ve výchozím stavu domovská složka a kapacita je 1. Před instalací je můžeš změnit přes `export AI_HUB_WORKER_ROOTS='/srv/ai-hub-work:/home/me/projects'` a `export AI_HUB_CAPACITY=2`. Další proměnné popisuje [konfigurace workeru](docs/workspaces.md#spuštění-workeru). Po změně konfiguračního souboru restartuj službu.
+Worker běží jako služba `ai-hub-worker` pod aktuálním uživatelem a naslouchá na `0.0.0.0:4318`. Adresa workeru musí být dostupná ze serveru AI Hubu. V soukromé síti může mít tvar `http://192.168.1.20:4318`; pro internet použij HTTPS reverzní proxy. Host a port lze před instalací změnit přes `AI_HUB_WORKER_HOST` a `AI_HUB_WORKER_PORT`.
+
+Kód je v `~/.local/lib/ai-hub-worker`, konfigurace v `~/.config/ai-hub-worker/env` s oprávněním 0600. Povolené adresáře jsou ve výchozím stavu domovská složka a kapacita je 1. Před instalací je můžeš změnit přes `export AI_HUB_WORKER_ROOTS='/srv/ai-hub-work:/home/me/projects'` a `export AI_HUB_CAPACITY=2`. Další proměnné popisuje [konfigurace workeru](docs/workspaces.md#spuštění-workeru). Po změně konfiguračního souboru restartuj službu.
 
 ```sh
 systemctl --user status ai-hub-worker
@@ -66,7 +68,7 @@ Odinstalace zastaví službu a odstraní kód i konfiguraci. Pracovní data v `~
 curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- uninstall
 ```
 
-Pro opětovnou instalaci nebo změnu verze nejdřív worker odinstaluj. Instalace používá větev `main`; jinou větev, tag nebo commit lze zvolit přes `export AI_HUB_WORKER_REF=…`. Skript nespouštěj přes `sudo`.
+Před opětovnou instalací nebo změnou verze si bezpečně ulož původní `AI_HUB_WORKER_TOKEN` z konfigurace. Worker odinstaluj a token použij při nové instalaci, aby zůstala zachovaná identita a MySQL namespace. Při změně tokenu worker připoj v AI Hubu jako nové zařízení. Instalace používá větev `main`; jinou větev, tag nebo commit lze zvolit přes `export AI_HUB_WORKER_REF=…`. Skript nespouštěj přes `sudo`.
 
 ### Electron
 

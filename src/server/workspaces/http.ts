@@ -11,7 +11,7 @@ import { COOKIE } from "../guard.ts"
 import { Hub, HubError, newAccount, validateResources } from "./hub.ts"
 import { Pipelines, validatePipeline } from "./pipelines.ts"
 import { catalog, publicRepo } from "./resources.ts"
-import { WorkerPoll, WorkerOutput } from "./protocol.ts"
+import { workerEndpoint } from "./remote-workers.ts"
 
 export class Actor extends Context.Service<Actor, { workspaceId: string; accountId: string }>()(
   "ai-hub/Actor"
@@ -19,6 +19,8 @@ export class Actor extends Context.Service<Actor, { workspaceId: string; account
 export class PipelineService extends Context.Service<PipelineService, Pipelines>()("ai-hub/Pipelines") {}
 const Action = Schema.Struct({
   op: Schema.String,
+  endpoint: Schema.optionalKey(Schema.String),
+  token: Schema.optionalKey(Schema.String),
   providerId: Schema.optionalKey(HarnessId),
   providerConfig: Schema.optionalKey(ProviderSettings),
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -205,14 +207,24 @@ export const workspaceRoutes = Layer.mergeAll(
             hub.role(id, who)
             const worker = hub.broker.disk.value.workers.find(w => w.id === input.workerId && w.ownerId === who && !w.local)
             if (!worker) throw new HubError(403, "Providery spravuje provozovatel workeru")
+            if (input.endpoint) worker.endpoint = workerEndpoint(input.endpoint)
             worker.providerIds = input.providers ?? []
             worker.providers = worker.providers.filter(p => worker.providerIds!.includes(p.id))
             hub.broker.disk.save()
             await hub.runtime(id).runPromise((await hub.chat(id)).refreshHarnesses)
             return
           }
-          case "worker":
-            return hub.broker.register(who, input.name ?? "Worker")
+          case "worker": {
+            hub.role(id, who)
+            if (!input.endpoint || !input.token?.trim()) throw new HubError(400, "Zadejte adresu a token workeru")
+            const endpoint = workerEndpoint(input.endpoint)
+            const worker = hub.broker.register(who, input.name ?? "Worker")
+            worker.endpoint = endpoint
+            worker.token = input.token
+            hub.broker.disk.save()
+            hub.remoteWorkers.tick()
+            return hub.broker.view().find(item => item.id === worker.id)
+          }
           case "assign-worker":
             return hub.assignWorker(id, who, input.workerId ?? "", input.enabled !== false)
           case "approve-worker": {
@@ -279,33 +291,6 @@ export const workspaceRoutes = Layer.mergeAll(
   ),
   HttpRouter.add(
     "POST",
-    "/api/worker/poll",
-    Effect.gen(function* () {
-      const hub = yield* Hub,
-        request = yield* HttpServerRequest.HttpServerRequest
-      const worker = hub.broker.authenticate((request.headers.authorization ?? "").replace(/^Bearer /, ""))
-      if (!worker) return HttpServerResponse.text("Neplatný worker token", { status: 401 })
-      const input = yield* HttpServerRequest.schemaBodyJson(WorkerPoll)
-      return yield* attempt(async () => hub.broker.poll(worker, input))
-    })
-  ),
-  HttpRouter.add(
-    "POST",
-    "/api/worker/jobs/:id",
-    Effect.gen(function* () {
-      const hub = yield* Hub,
-        request = yield* HttpServerRequest.HttpServerRequest,
-        params = yield* HttpRouter.params
-      const worker = hub.broker.authenticate((request.headers.authorization ?? "").replace(/^Bearer /, ""))
-      if (!worker) return HttpServerResponse.text("Neplatný worker token", { status: 401 })
-      const input = yield* HttpServerRequest.schemaBodyJson(WorkerOutput)
-      return yield* attempt(async () =>
-        hub.broker.ingest(worker, params.id ?? "", input.offset, input.events, input.approval, input.done)
-      )
-    })
-  ),
-  HttpRouter.add(
-    "POST",
     "/api/webhooks/:workspaceId/:pipelineId",
     Effect.gen(function* () {
       const hub = yield* Hub,
@@ -362,7 +347,7 @@ export const workspaceGuard = <E, R>(app: Effect.Effect<HttpServerResponse.HttpS
           Effect.promise(() => hub.chat(hub.disk.value.workspaces[0]!.id))
         )
       )
-    if (path.startsWith("/api/worker/") || path.startsWith("/api/webhooks/"))
+    if (path.startsWith("/api/webhooks/"))
       return yield* app.pipe(
         Effect.provideService(Actor, { workspaceId: "local", accountId: "" }),
         Effect.provideServiceEffect(

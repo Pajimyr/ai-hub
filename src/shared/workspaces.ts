@@ -67,6 +67,7 @@ export interface LocalWorkerConfig {
   capacity: number
 }
 export interface WorkerInfo {
+  endpoint?: string
   configuredWorkspaces?: string[]
   providerHealth?: Record<string, { available: boolean; version: string; authenticated: boolean; models?: ReadonlyArray<import("./schema.ts").ModelInfo>; checkedAt: number }>
   providerSettings?: Record<string, import("./provider-settings.ts").ProviderSettings>

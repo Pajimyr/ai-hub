@@ -20,6 +20,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
     await flushDatabase(dataDir)
     let ticking = false
     const timer = setInterval(() => {
+      hub.remoteWorkers.tick()
       if (ticking) return
       ticking = true
       void Promise.all([hub.tickLocalWorkers(), pipelines.tick()]).catch(console.error).finally(() => { ticking = false })

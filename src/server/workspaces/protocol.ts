@@ -67,3 +67,18 @@ export const WorkerOutput = Schema.Struct({
   approval: Schema.optionalKey(Approval),
   done: Schema.optionalKey(Schema.Boolean)
 })
+
+/** Commands are persisted on the Hub and deduplicated durably by the worker. */
+export interface WorkerCommand {
+  id: string
+  jobs: import("./broker.ts").Job[]
+  workspaces: string[]
+  providerSettings: Record<string, import("../../shared/provider-settings.ts").ProviderSettings>
+  cancel: string[]
+  decisions: { jobId: string; id: string; decision: import("../../shared/schema.ts").Decision }[]
+  acknowledgements: { id: string; offset: number }[]
+}
+export interface WorkerState {
+  poll: typeof WorkerPoll.Type
+  outputs: ({ id: string } & typeof WorkerOutput.Type)[]
+}

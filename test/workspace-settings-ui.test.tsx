@@ -146,23 +146,18 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
     // Workers are device settings now, connected from the application group.
     await act(async () => host.querySelector<HTMLButtonElement>('.s-nav button[aria-label="Workery"]')!.click())
     await click("Vzdálené zařízení")
-    await fill(host.querySelector<HTMLInputElement>("#worker-register input")!, "Laptop")
-    await act(async () =>
-      host.querySelector("#worker-register")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
-    )
-    expect(requests[1]).toEqual({ op: "worker", name: "Laptop" })
-    const inputs = host.querySelectorAll<HTMLInputElement>(".ws-fields input")
-    await fill(inputs[0]!, "https://hub.example.test")
-    await fill(inputs[1]!, "/home/operator/my projects")
-    expect(host.querySelector<HTMLTextAreaElement>(".ws-command")!.value).toContain(
-      "AI_HUB_WORKER_TOKEN='one-time-token'"
-    )
-    expect(host.querySelector<HTMLTextAreaElement>(".ws-command")!.value).toContain("AI_HUB_WORKSPACES='team'")
+    const inputs = host.querySelectorAll<HTMLInputElement>("#worker-register input")
+    await fill(inputs[0]!, "Laptop")
+    await fill(inputs[1]!, "https://worker.example.test")
+    await fill(inputs[2]!, "worker-generated-token")
+    expect(inputs[2]!.type).toBe("password")
+    expect(host.querySelector<HTMLTextAreaElement>(".ws-command")!.value).toContain("scripts/worker.sh | bash -s -- install")
+    expect(host.querySelector<HTMLTextAreaElement>(".ws-command")!.value).not.toContain("AI_HUB_URL")
     await click("Skills")
     expect(host.querySelector("dialog dialog h2")?.textContent).toBe("Zahodit rozpracované změny?")
     await click("Zrušit")
-    await click("Příkaz mám uložený a spuštěný")
-    expect(host.querySelector(".ws-wizard-steps [aria-current='step']")?.textContent).toContain("Přiřazení")
+    await act(async () => host.querySelector("#worker-register")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
+    expect(requests[1]).toEqual({ op: "worker", name: "Laptop", endpoint: "https://worker.example.test", token: "worker-generated-token" })
     expect(requests).toHaveLength(2)
   } finally {
     await act(async () => root.unmount())

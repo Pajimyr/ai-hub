@@ -33,7 +33,7 @@ npm start
 
 První účet vlastní původní lokální workspace a používá dosavadní token. Další účet vytvoří vlastník v dialogu správy. Zobrazený přihlašovací odkaz předá konkrétnímu člověku. Přihlášení používá HttpOnly cookie, s HTTPS také Secure. Pozvánka na tento konkrétní účet se musí přijmout. Veřejná registrace není podporována.
 
-Vlastník jmenuje správce, schvaluje workery, maže workspace a navrhuje převod vlastnictví. Nový vlastník převod přijme. Správce spravuje členy, MCPs, skills a pipelines. Člen používá nástroje a zadává práci. Člen schvaluje a zastavuje vlastní běhy, správce a vlastník také cizí. Všichni členové vidí celou práci workspace. Odebrání člena ruší další API přístup i doručování SSE a zastavuje jeho běhy. Odpojený worker obdrží zastavení při dalším spojení.
+Vlastník jmenuje správce, schvaluje workery, maže workspace a navrhuje převod vlastnictví. Nový vlastník převod přijme. Správce spravuje členy, MCPs, skills a pipelines. Člen používá nástroje a zadává práci. Člen schvaluje a zastavuje vlastní běhy, správce a vlastník také cizí. Všichni členové vidí celou práci workspace. Odebrání člena ruší další API přístup i doručování SSE a zastavuje jeho běhy. Odpojený worker obdrží zastavení při dalším spojení z AI Hubu.
 
 Limit režimu v konfiguraci workspace se kontroluje při změně režimu a při každém novém spuštění. Již běžící agent dokončuje zachycenou konfiguraci. Připojení workeru není sandbox: povolené adresáře vymezují pracovní adresáře, pravomoci samotných příkazů určuje režim CLI a systémový účet workeru.
 
@@ -41,15 +41,16 @@ Limit režimu v konfiguraci workspace se kontroluje při změně režimu a při 
 
 Pro instalaci jako uživatelskou službu systemd na Linuxu použij [instalační skript v README](../README.md#instalace-samostatného-workeru). Níže je ruční spuštění z checkoutu.
 
-1. V Nastavení → Workery → Připojit zařízení zaregistruj worker a bezpečně si přenes jeho jednorázově zobrazený token.
+1. Na zařízení workeru vytvoř vlastní token. Stejný token později zadáš do AI Hubu spolu s adresou tohoto zařízení. Instalační skript token vytvoří automaticky.
 2. Na zařízení workeru musí být tento checkout, Node 22.13+, `npm ci` a přihlášené požadované CLI.
 3. Nastav prostředí a spusť worker:
 
 ```sh
 export AI_HUB_INSTALLATION=self-hosted
 export AI_HUB_MYSQL_URL='mysql://ai_hub_worker:heslo@mysql:3306/ai_hub'
-export AI_HUB_URL=https://hub.example.com
-export AI_HUB_WORKER_TOKEN='token-z-dialogu'
+export AI_HUB_WORKER_HOST=0.0.0.0
+export AI_HUB_WORKER_PORT=4318
+export AI_HUB_WORKER_TOKEN='vlastni-dlouhy-nahodny-token'
 export AI_HUB_WORKSPACES='id-workspace-a,id-workspace-b'
 export AI_HUB_WORKER_ROOTS='/srv/ai-hub-work:/home/me/projects'
 export AI_HUB_CAPACITY=2
@@ -60,7 +61,11 @@ npm run worker
 
 Volitelně lze prostředky vymezit pro každý workspace zvlášť. `AI_HUB_WORKSPACE_ROOTS` je JSON objekt s ID workspace jako klíčem a seznamem absolutních adresářů jako hodnotou. Pokud klíč chybí, použije se `AI_HUB_WORKER_ROOTS`.
 
-4. Worker ohlásí seznam workspace, adresáře, dostupné agenty a modely. Vlastník každého workspace následně schválí jeho připojení. Samotné schválení nerozšiřuje souhlas provozovatele workeru.
+4. V Nastavení → Workery → Připojit zařízení zadej adresu workeru a token. AI Hub navazuje HTTP spojení na worker a získá jeho adresáře, dostupné agenty a modely. Vlastník workspace ho následně přiřadí v Přiřazení workerů. Token opravňuje tento AI Hub k zadávání práce v povolených adresářích pod účtem workeru.
+
+Worker sám nenavazuje řídicí spojení na AI Hub a nepotřebuje `AI_HUB_URL`. Ruční spuštění naslouchá ve výchozím stavu jen na `127.0.0.1:4318`; instalační skript nastavuje `0.0.0.0:4318`. Pro připojení přes internet použij HTTPS proxy a přístup k portu vymez na server AI Hubu. Worker odmítá požadavky bez tokenu a požadavky s hlavičkou Origin. Browser MCP během agentního tahu dál používá adresu serveru z `AI_HUB_PUBLIC_ORIGIN`.
+
+Při přechodu ze staršího workeru zachovej jeho token i datovou složku, aktualizuj kód, nastav naslouchající host/port a worker restartuj. V detailu existujícího workeru v AI Hubu vyplň jeho adresu a ulož nastavení. Zachová se registrace i vazby threadů. Starší transport, kdy worker kontaktoval `/api/worker/poll` na Hubu, už není podporovaný.
 
 Automatický výběr bere nejstarší vykonatelnou práci napříč workspace. Ruční výběr offline workeru čeká, práce se automaticky nepřesune. Kapacita platí pro celý worker. Práce nad stejným pracovním adresářem na stejném workeru je postupná. Po prvním přiřazení pokračuje thread na stejném workeru kvůli adresáři a nativní session. Jiný worker lze výslovně vybrat po dokončení nebo opuštění původního běhu; nový pokus dostane historii místo cizí nativní session.
 
