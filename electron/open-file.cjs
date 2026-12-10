@@ -29,7 +29,7 @@ const resolveFile = async (cwd, reference) => {
   const listed = await run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd, maxBuffer: 32 * 1024 * 1024 })
     .then(({ stdout }) => stdout.split("\0"), () => [])
   const tail = `/${name.replace(/^\.\//, "")}`
-  const found = listed.filter((path) => `/${path}`.endsWith(tail)).sort((a, b) => a.length - b.length)[0]
+  const found = listed.filter((path) => `/${path}`.endsWith(tail)).toSorted((a, b) => a.length - b.length)[0]
   return found && (await isFile(resolve(cwd, found))) ? { path: resolve(cwd, found), line } : undefined
 }
 
