@@ -3,7 +3,7 @@ import type { PermissionMode, HarnessId } from "../../shared/schema.ts"
 import type { Pipeline, PipelineInput, Step } from "../../shared/workspaces.ts"
 import { ConfirmDialog } from "../ConfirmDialog.tsx"
 import { httpFields, insertVariable, newStep, serializeHttp, validateVariablePath } from "./model.ts"
-import { Empty, errorText, Heading, Item, Split, useWorkspaceControls } from "./shared.tsx"
+import { Empty, errorText, Heading, Item, ListAdd, Split, useWorkspaceControls } from "./shared.tsx"
 
 const kinds = { agent: "Agent", http: "HTTP požadavek", approval: "Schválení" }
 function VariableInput({
@@ -567,7 +567,8 @@ function PipelineEditor({
 }
 export function WorkspaceAutomation() {
   const { workspace, onDirtyChange } = useWorkspaceControls()
-  const [selected, setSelected] = useState<string>()
+  const [chosen, setSelected] = useState<string>()
+  const selected = chosen ?? workspace.pipelines[0]?.id
   const [dirty, setDirty] = useState(false)
   const [pending, setPending] = useState<{ id?: string }>()
   const reportDirty = useCallback(
@@ -585,7 +586,7 @@ export function WorkspaceAutomation() {
   return (
     <>
       <Split
-        detail={!!selected}
+        detail={chosen !== undefined}
         onBack={() => select()}
         list={
           <>
@@ -594,14 +595,14 @@ export function WorkspaceAutomation() {
               <Item
                 key={pipeline.id}
                 title={pipeline.name}
-                subtitle={`${pipeline.enabled ? "Zapnuto" : "Vypnuto"} · ${pipeline.steps.length} kroků`}
+                subtitle={`${pipeline.enabled ? "Zapnuto" : "Vypnuto"} · ${pipeline.steps.length} ${pipeline.steps.length === 1 ? "krok" : pipeline.steps.length >= 2 && pipeline.steps.length <= 4 ? "kroky" : "kroků"}`}
                 selected={selected === pipeline.id}
                 onClick={() => select(pipeline.id)}
               />
             ))}
-            <button className="btn ws-list-add" onClick={() => select("new")}>
-              + Nová pipeline
-            </button>
+            <ListAdd current={selected === "new"} onClick={() => select("new")}>
+              Nová pipeline
+            </ListAdd>
           </>
         }
       >

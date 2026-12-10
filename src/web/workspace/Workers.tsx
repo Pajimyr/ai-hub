@@ -1,4 +1,3 @@
-import { WorkspaceWorkerAssignments } from "./Assignments.tsx"
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Icon, type IconName } from "../Icon.tsx"
 import { ConfirmDialog } from "../ConfirmDialog.tsx"
@@ -6,17 +5,14 @@ import type { HarnessId } from "../../shared/schema.ts"
 import type { WorkerInfo } from "../../shared/workspaces.ts"
 import { ProviderProfileEditor, ProviderRoster, type Tab } from "./ProviderSettings.tsx"
 import { workerCommand } from "./model.ts"
-import { Callout, Dot, Field, Panel, Split, Switch, useReportDirty, useWorkspaceControls, type Tone } from "./shared.tsx"
+import { Callout, Dot, Field, ListAdd, Panel, Split, Switch, useReportDirty, useWorkspaceControls, type Tone } from "./shared.tsx"
 
 /* ---------- Shared helpers ---------- */
 
 const isOnline = (worker: WorkerInfo, now: number) => (worker.local ? !!worker.enabled : now - worker.lastSeen < 10_000)
-const stateText = (worker: WorkerInfo, now: number) =>
-  worker.local ? (worker.enabled ? "Zapnutý" : "Vypnutý") : isOnline(worker, now) ? "Online" : "Offline"
-const approvalText = (worker: WorkerInfo, workspaceId: string) =>
-  worker.approved.includes(workspaceId) ? "Schváleno" : worker.workspaces.includes(workspaceId) ? "Čeká na schválení" : "Nezpřístupněno"
-const rowTone = (worker: WorkerInfo, workspaceId: string, now: number): Tone =>
-  !isOnline(worker, now) ? "off" : worker.approved.includes(workspaceId) ? "ok" : "warn"
+const rowText = (worker: WorkerInfo, now: number) =>
+  `${worker.local ? "lokální" : "vzdálený"} · ${isOnline(worker, now) ? "online" : worker.local ? "vypnutý" : "offline"}`
+const rowTone = (worker: WorkerInfo, now: number): Tone => (isOnline(worker, now) ? "ok" : "off")
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item) => b.includes(item))
 
 function Hero({ icon, title, subtitle, actions }: { icon: IconName; title: string; subtitle: ReactNode; actions?: ReactNode }) {
@@ -49,11 +45,11 @@ function Stat({ label, children, tone }: { label: string; children: ReactNode; t
 }
 
 function WorkerStats({ worker }: { worker: WorkerInfo }) {
-  const { workspace, view, now } = useWorkspaceControls()
+  const { view, now } = useWorkspaceControls()
   const online = isOnline(worker, now)
   return (
     <div className="wk-stats">
-      <Stat label="Stav" tone={rowTone(worker, workspace.id, now)}>{online ? (worker.local ? "Zapnutý" : "Online") : worker.local ? "Vypnutý" : "Offline"}</Stat>
+      <Stat label="Stav" tone={rowTone(worker, now)}>{online ? (worker.local ? "Zapnutý" : "Online") : worker.local ? "Vypnutý" : "Offline"}</Stat>
       <Stat label="Kapacita">
         {worker.capacity} <small>souběžných běhů</small>
       </Stat>
@@ -77,62 +73,49 @@ function Step({ state, title, summary, children }: { state: "ok" | "wait" | "bad
   )
 }
 
-function ConnectionPanel({ worker, actions }: { worker: WorkerInfo; actions: boolean }) {
-  const { workspace, view, owner, now, action, confirm, run } = useWorkspaceControls()
-  const consent = worker.workspaces.includes(workspace.id)
-  const approved = worker.approved.includes(workspace.id)
+function ConnectionPanel({ worker }: { worker: WorkerInfo }) {
+  const { now } = useWorkspaceControls()
   const online = isOnline(worker, now)
-  const mine = worker.ownerId === view.account.id
+  // A local worker belongs to this device; a remote one is offered by its operator.
+  const consent = !!worker.local || worker.workspaces.length > 0
   return (
-    <Panel title="Připojení k workspace">
+    <Panel title="Připojení">
       <ol className="wk-steps">
-        <Step state={online ? "ok" : "wait"} title="Zařízení" summary={online ? "online" : "offline"} />
+        <Step state={online ? "ok" : "wait"} title="Zařízení" summary={online ? "online" : worker.local ? "vypnuté" : "offline"} />
         <Step state={consent ? "ok" : "wait"} title="Souhlas provozovatele" summary={consent ? "udělen" : "neudělen"}>
-          {!consent && (
-            <p>
-              Vlastní zařízení přiřadíš přes „Přiřadit existující worker“. U cizího zařízení musí provozovatel nejdřív zpřístupnit workspace <code>{workspace.id}</code>.
-            </p>
-          )}
-        </Step>
-        <Step state={approved ? "ok" : "wait"} title="Schválení vlastníkem" summary={approved ? "schváleno" : "neschváleno"}>
-          {actions && consent && !approved && (
-            <div className="wk-step-actions">
-              {owner ? (
-                <button className="btn pri" type="button" onClick={() => void run(() => action("approve-worker", { workerId: worker.id }), "Připojení schváleno")}>
-                  Schválit připojení
-                </button>
-              ) : (
-                <p>Připojení musí schválit vlastník workspace.</p>
-              )}
-            </div>
-          )}
-          {actions && approved && (owner || mine) && (
-            <div className="wk-step-actions">
-              <button
-                className="btn danger"
-                type="button"
-                onClick={() =>
-                  confirm(
-                    "Odebrat připojení?",
-                    "Worker přestane přijímat práci z tohoto workspace a jeho běžící práce se zruší. Provozovatel může workspace dál nabízet, nové připojení vyžaduje opětovné schválení.",
-                    "Odebrat připojení",
-                    () => action("revoke-worker", { workerId: worker.id })
-                  )
-                }
-              >
-                Odebrat připojení
-              </button>
-            </div>
-          )}
+          {!consent && <p>Provozovatel musí na zařízení zpřístupnit aspoň jeden workspace.</p>}
         </Step>
       </ol>
     </Panel>
   )
 }
 
+/** Where the worker runs; assignments themselves change in each workspace's settings. */
+function AssignedIn({ worker }: { worker: WorkerInfo }) {
+  const { view } = useWorkspaceControls()
+  const assigned = view.workspaces.filter((item) => worker.workspaces.includes(item.id) && worker.approved.includes(item.id))
+  return (
+    <section className="wk-assigned">
+      <h3>Přiřazen ve workspace</h3>
+      {assigned.length ? (
+        <div className="wk-chips">
+          {assigned.map((item) => (
+            <span className="wk-ws-chip" key={item.id}>
+              <i aria-hidden="true" />
+              {item.name}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="wk-empty-line">Zatím v žádném workspace.</p>
+      )}
+      <p className="wk-hint">Přiřazení měníš v nastavení konkrétního workspace.</p>
+    </section>
+  )
+}
+
 function Directories({ worker }: { worker: WorkerInfo }) {
-  const { workspace } = useWorkspaceControls()
-  const roots = worker.workspaceRoots?.[workspace.id] ?? worker.roots
+  const roots = worker.roots
   return (
     <Panel title="Povolené adresáře" hint="Worker smí číst a měnit soubory jen v těchto adresářích." flush>
       {roots.length ? (
@@ -148,15 +131,6 @@ function Directories({ worker }: { worker: WorkerInfo }) {
         <p className="wk-empty-line">Worker zatím neohlásil povolené adresáře.</p>
       )}
     </Panel>
-  )
-}
-
-function DeviceNote() {
-  return (
-    <p className="wk-note">
-      <Icon name="shield" size="s" />
-      <span>Adresáře a dostupné workspaces nastavuje provozovatel na zařízení. Soubory zůstávají na tomto workeru, přenos mezi zařízeními probíhá přes Git.</span>
-    </p>
   )
 }
 
@@ -363,12 +337,12 @@ function RemoteProviders({ worker, onProfile, onDirty }: { worker: WorkerInfo; o
 /* ---------- Detail of one worker ---------- */
 
 function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerInfo; onFormDirty: (dirty: boolean) => void; onProfileDirty: (dirty: boolean) => void }) {
-  const { workspace, view, owner, action, run, busy } = useWorkspaceControls()
+  const { view, owner, action, run, busy } = useWorkspaceControls()
   const [profile, setProfile] = useState<HarnessId>()
   const [tab, setTab] = useState<Tab>("general")
   const [stopping, setStopping] = useState(false)
   const mine = worker.ownerId === view.account.id
-  const editableLocal = !!worker.local && owner && !!view.canManageLocalWorkers && worker.workspaces.includes(workspace.id) && worker.approved.includes(workspace.id)
+  const editableLocal = !!worker.local && owner && !!view.canManageLocalWorkers && mine
   const ownsRemote = !worker.local && mine
   const providerIds = worker.providerIds ?? worker.providers.map((provider) => provider.id)
   const apply = (enabled: boolean) =>
@@ -376,17 +350,17 @@ function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerI
   const profileProvider = profile ? (view.localProviders ?? worker.providers).find((provider) => provider.id === profile) : undefined
   const stats = (
     <>
-      <ConnectionPanel worker={worker} actions={!editableLocal} />
+      <ConnectionPanel worker={worker} />
+      <AssignedIn worker={worker} />
     </>
   )
-  const note = <><details className="wk-device-facts"><summary>Informace o zařízení</summary><WorkerStats worker={worker} /><DeviceNote /></details></>
   return (
     <>
       <div className="wk" hidden={!!profileProvider}>
         <Hero
           icon={worker.local ? "term" : "panel"}
           title={worker.name}
-          subtitle={worker.local ? "Lokální worker · běží na zařízení s AI Hubem" : "Vzdálené zařízení · připojení k tomuto workspace"}
+          subtitle={worker.local ? "Lokální worker · běží na zařízení s AI Hubem" : "Vzdálený worker · běží na jiném zařízení"}
           actions={
             editableLocal &&
             (worker.enabled ? (
@@ -403,10 +377,9 @@ function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerI
           }
         />
         {editableLocal ? (
-          <LocalWorkerForm key={`${worker.id}|${providerIds.join()}|${worker.roots.join()}|${worker.capacity}`} worker={worker} lead={stats} tail={note} onProfile={mine ? setProfile : undefined} onDirty={onFormDirty} />
+          <LocalWorkerForm key={`${worker.id}|${providerIds.join()}|${worker.roots.join()}|${worker.capacity}`} worker={worker} lead={stats} onProfile={mine ? setProfile : undefined} onDirty={onFormDirty} />
         ) : (
           <div className="wk-scroll">
-            <WorkspaceWorkerAssignments />
             {stats}
             <Directories worker={worker} />
             {ownsRemote ? (
@@ -416,7 +389,6 @@ function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerI
                 {worker.providers.length ? <ProviderRoster providers={worker.providers} worker={worker} {...(mine ? { onProfile: setProfile } : {})} /> : <p className="wk-empty-line">Zatím žádní</p>}
               </Panel>
             )}
-            {note}
           </div>
         )}
       </div>
@@ -465,10 +437,10 @@ function WorkerWizard({ done, onCredential }: { done: () => void; onCredential: 
   const copy = () => {
     void navigator.clipboard?.writeText(command).then(() => setCopied(true), () => {})
   }
-  const labels = ["Registrace", "Spuštění na zařízení", "Schválení"]
+  const labels = ["Registrace", "Spuštění na zařízení", "Přiřazení"]
   return (
     <div className="wk ws-editor">
-      <Hero icon="panel" title="Připojit zařízení" subtitle={`Worker pro ${workspace.name}`} />
+      <Hero icon="panel" title="Vzdálené zařízení" subtitle="Připojí worker běžící na jiném počítači nebo serveru" />
       <ol className="ws-wizard-steps" aria-label="Postup připojení">
         {labels.map((label, index) => (
           <li key={label} aria-current={index === step ? "step" : undefined} data-done={index < step ? "" : undefined}>
@@ -501,7 +473,7 @@ function WorkerWizard({ done, onCredential }: { done: () => void; onCredential: 
             <ol className="wk-howto">
               <li><b>1</b><div><strong>Registrace</strong><p>Získáš přístupový údaj, který se ukáže jen jednou.</p></div></li>
               <li><b>2</b><div><strong>Spuštění</strong><p>Na cílovém zařízení spustíš připravený příkaz.</p></div></li>
-              <li><b>3</b><div><strong>Schválení</strong><p>Vlastník workspace připojení potvrdí.</p></div></li>
+              <li><b>3</b><div><strong>Přiřazení</strong><p>Vlastník workspace worker přiřadí v Přiřazení workerů.</p></div></li>
             </ol>
             <p className="wk-hint">Registrací získáš přístupový údaj. Samotné zařízení připojíš v dalším kroku.</p>
           </form>
@@ -546,12 +518,12 @@ function WorkerWizard({ done, onCredential }: { done: () => void; onCredential: 
           <div className="wk-stack">
             <p className="wk-waiting">
               <span className="wk-pulse" aria-hidden="true" />
-              Čekáme na ohlášení workeru a schválení připojení. Stav se obnovuje automaticky.
+              Čekáme na ohlášení workeru. Stav se obnovuje automaticky. Do workspace ho pak přiřadíš v Přiřazení workerů.
             </p>
             {worker ? (
               <>
                 <WorkerStats worker={worker} />
-                <ConnectionPanel worker={worker} actions />
+                <ConnectionPanel worker={worker} />
                 <Directories worker={worker} />
               </>
             ) : (
@@ -598,25 +570,25 @@ function WorkerWizard({ done, onCredential }: { done: () => void; onCredential: 
 
 /* ---------- Page: list of devices + detail ---------- */
 
-function WorkersOverview({ onLocal, onConnect, canLocal }: { onLocal: () => void; onConnect: () => void; canLocal: boolean }) {
+function ConnectWorker({ onLocal, onConnect, canLocal }: { onLocal: () => void; onConnect: () => void; canLocal: boolean }) {
   return (
     <div className="wk wk-empty">
       <div className="wk-empty-card">
         <span className="wk-tile huge" aria-hidden="true">
           <Icon name="term" />
         </span>
-        <h2>Vyber zařízení</h2>
-        <p>Vyber worker v seznamu pro stav připojení a povolené adresáře. Worker je zařízení, které pro workspace spouští AI agenty nad tvými soubory.</p>
+        <h2>Připojit worker</h2>
+        <p>Worker je zařízení, které spouští AI agenty nad tvými soubory. Po připojení ho přiřadíš do workspace v Přiřazení workerů.</p>
         <div className="wk-cta">
           {canLocal && (
             <button type="button" className="btn pri" onClick={onLocal}>
               <Icon name="term" size="s" />
-              Nastavit lokální worker
+              Lokální worker
             </button>
           )}
           <button type="button" className="btn" onClick={onConnect}>
-            <Icon name="plus" size="s" />
-            Připojit další zařízení
+            <Icon name="panel" size="s" />
+            Vzdálené zařízení
           </button>
         </div>
       </div>
@@ -626,8 +598,8 @@ function WorkersOverview({ onLocal, onConnect, canLocal }: { onLocal: () => void
 
 type Dirty = { form: boolean; profile: boolean; credential: boolean }
 export function WorkspaceWorkers() {
-  const { workspace, view, now, owner, onDirtyChange } = useWorkspaceControls()
-  const [selected, setSelected] = useState<string>()
+  const { view, now, owner, onDirtyChange } = useWorkspaceControls()
+  const [chosen, setSelected] = useState<string>()
   const [dirty, setDirty] = useState<Dirty>({ form: false, profile: false, credential: false })
   const [pending, setPending] = useState<{ next?: string }>()
   const report = useCallback((source: keyof Dirty, value: boolean) => setDirty((current) => (current[source] === value ? current : { ...current, [source]: value })), [])
@@ -638,51 +610,44 @@ export function WorkspaceWorkers() {
   useEffect(() => {
     onDirtyChange(anyDirty)
   }, [anyDirty, onDirtyChange])
+  // The page opens on the first device, so its settings are visible right away.
+  const selected = chosen ?? view.workers[0]?.id ?? "connect"
   const worker = view.workers.find((item) => item.id === selected)
-  const leave = (next?: string) => {
+  const leave = (next: string) => {
     if (next === selected) return
     if (anyDirty) setPending({ next })
     else setSelected(next)
   }
-  const visible = view.workers
-  const canLocal = owner && !!view.canManageLocalWorkers && !view.workers.some((w) => w.local && w.workspaces.includes(workspace.id))
+  const canLocal = owner && !!view.canManageLocalWorkers && !view.workers.some((w) => w.local && w.ownerId === view.account.id)
   return (
     <>
       <Split
         className="ws-workers"
-        detail={!!selected}
-        onBack={() => leave()}
+        detail={chosen !== undefined}
+        onBack={() => setSelected(undefined)}
         list={
           <>
-            <div className="ws-list-head">
-              Zařízení <small>{visible.length}</small>
-            </div>
-            {visible.map((item) => (
+            <div className="ws-list-head">Zařízení</div>
+            {view.workers.map((item) => (
               <button key={item.id} type="button" className="ws-item wk-row" aria-current={item.id === selected ? "true" : undefined} onClick={() => leave(item.id)}>
                 <span className="wk-row-icon" aria-hidden="true">
                   <Icon name={item.local ? "term" : "panel"} size="s" />
-                  <Dot tone={rowTone(item, workspace.id, now)} />
+                  <Dot tone={rowTone(item, now)} />
                 </span>
                 <span className="wk-row-copy">
                   <strong>{item.name}</strong>
-                  <small>{`${stateText(item, now)} · ${approvalText(item, workspace.id)}`}</small>
+                  <small>{rowText(item, now)}</small>
                 </span>
               </button>
             ))}
-            {!visible.length && <p className="wk-list-empty">Zatím žádné zařízení. Připoj první worker.</p>}
-            <button className="btn ws-list-add" onClick={() => leave("assign")}>+ Přiřadit existující worker</button>
-            {canLocal && (
-              <button className="btn ws-list-add" onClick={() => leave("local")}>
-                + Lokální worker
-              </button>
-            )}
-            <button className="btn ws-list-add" onClick={() => leave("new")}>
-              + Připojit zařízení
-            </button>
+            {!view.workers.length && <p className="wk-list-empty">Zatím žádné zařízení.</p>}
+            <ListAdd current={selected === "connect" || selected === "local" || selected === "new"} onClick={() => leave("connect")}>
+              Připojit worker
+            </ListAdd>
           </>
         }
       >
-        {selected === "assign" ? (<div className="wk wk-scroll"><WorkspaceWorkerAssignments /></div>) : selected === "local" ? (
+        {selected === "local" ? (
           <div className="wk">
             <Hero icon="term" title="Lokální worker" subtitle="Spustí agenty přímo na tomto zařízení" />
             <LocalWorkerForm onDirty={reportForm} done={(id) => setSelected(id)} />
@@ -692,7 +657,7 @@ export function WorkspaceWorkers() {
         ) : worker ? (
           <WorkerDetail key={worker.id} worker={worker} onFormDirty={reportForm} onProfileDirty={reportProfile} />
         ) : (
-          <WorkersOverview canLocal={canLocal} onLocal={() => leave("local")} onConnect={() => leave("new")} />
+          <ConnectWorker canLocal={canLocal} onLocal={() => leave("local")} onConnect={() => leave("new")} />
         )}
       </Split>
       {pending && (

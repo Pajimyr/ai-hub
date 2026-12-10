@@ -35,7 +35,7 @@ const view: WorkspacesView = {
 
 describe("workspace settings", () => {
   it("renders each section inside the existing settings content without another dialog or section navigation", () => {
-    for (const page of ["workspace", "members", "mcps", "skills", "workers", "automation", "history"] as const) {
+    for (const page of ["workspace", "members", "permissions", "mcps", "skills", "workers", "assignments", "automation"] as const) {
       const markup = renderToStaticMarkup(
         <WorkspaceContext
           value={{ view, workspace: view.workspaces[0], now: 0, refresh: async () => {}, createRequested: false }}
@@ -44,7 +44,8 @@ describe("workspace settings", () => {
         </WorkspaceContext>
       )
       expect(markup).not.toContain("<dialog")
-      expect(markup).not.toContain("ws-tabs")
+      // Only Automatizace splits into its Pipelines and Běhy tabs.
+      if (page !== "automation") expect(markup).not.toContain("ws-tabs")
       expect(markup).toContain("workspace-settings")
     }
   })

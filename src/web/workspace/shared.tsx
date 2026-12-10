@@ -3,7 +3,7 @@ import { Icon, type IconName } from "../Icon.tsx"
 import type { ResourceConfig, Workspace } from "../../shared/workspaces.ts"
 import type { WorkspaceUi } from "../workspace-context.ts"
 
-export type WorkspacePage = "workspace" | "members" | "mcps" | "skills" | "workers" | "automation" | "history"
+export type WorkspacePage = "workspace" | "members" | "permissions" | "mcps" | "skills" | "workers" | "assignments" | "automation"
 export const roleLabel = { owner: "Vlastník", admin: "Správce", member: "Člen" }
 export const stateLabel: Record<string, string> = {
   queued: "Ve frontě",
@@ -28,6 +28,8 @@ export interface WorkspaceControls extends WorkspaceUi {
   confirm: (title: string, message: string, label: string, task: () => Promise<unknown>) => void
   onClose: () => void
   onDirtyChange: (dirty: boolean) => void
+  /** Opens another settings page, e.g. from an assignment to the device settings. */
+  navigate: (page: WorkspacePage) => void
 }
 export const WorkspaceControlsContext = createContext<WorkspaceControls | undefined>(undefined)
 export function useWorkspaceControls() {
@@ -200,3 +202,24 @@ export function Field({ label, hint, error, children }: { label: ReactNode; hint
   )
 }
 
+
+/** The "+ …" action pinned under a settings list. */
+export function ListAdd({ children, onClick, current }: { children: ReactNode; onClick: () => void; current?: boolean }) {
+  return (
+    <button type="button" className="btn ws-list-add" aria-current={current ? "true" : undefined} onClick={onClick}>
+      <Icon name="plus" size="s" />
+      {children}
+    </button>
+  )
+}
+
+const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
+/** Short time for lists: today only the time, then "včera", then the date. */
+export function shortTime(at: number, now: number) {
+  const date = new Date(at)
+  const day = startOfDay
+  const days = Math.round((day(new Date(now)) - day(date)) / 86_400_000)
+  if (days === 0) return date.toLocaleTimeString("cs", { hour: "2-digit", minute: "2-digit" })
+  if (days === 1) return "včera"
+  return date.toLocaleDateString("cs", { day: "numeric", month: "numeric" })
+}

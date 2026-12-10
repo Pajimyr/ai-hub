@@ -29,9 +29,13 @@ export class LocalWorkers {
     let worker = this.broker.disk.value.workers.find(w => w.local && (workerId ? w.id === workerId : w.workspaces.includes(workspaceId)))
     if (workerId && !worker) throw new Error("Lokální worker neexistuje")
     if (worker && worker.ownerId !== ownerId) throw new Error("Worker patří jinému provozovateli")
+    // Editing a worker (from the device settings) keeps its assignments; only a new worker joins the open workspace.
+    const attach = !workerId
     if (!worker) worker = this.broker.register(ownerId, "Lokální worker")
     Object.assign(worker, config, {
-      local: true, workspaces: [...new Set([...worker.workspaces, workspaceId])], approved: [...new Set([...worker.approved, workspaceId])],
+      local: true,
+      workspaces: attach ? [...new Set([...worker.workspaces, workspaceId])] : worker.workspaces,
+      approved: attach ? [...new Set([...worker.approved, workspaceId])] : worker.approved,
       providerIds: config.providers,
       providers: this.runtime.infos.filter(info => config.providers.includes(info.id)).map(info => ({ ...configuredProviderInfo(info, worker!.providerSettings?.[info.id], worker!.providerHealth?.[info.id]?.models), available: worker!.providerHealth?.[info.id]?.available ?? info.available })),
       os: process.platform, lastSeen: config.enabled ? Date.now() : 0

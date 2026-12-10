@@ -1,35 +1,51 @@
 import type { Approval, ProjectInfo, HarnessRuntimeInfo, Settings, Thread } from "../shared/schema.ts"
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
-import { isRunning } from "../shared/threads.ts"
 import { api } from "./api.ts"
 import { DesktopUpdateSettings } from "./DesktopUpdates.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
-import { Icon, type IconName } from "./Icon.tsx"
-import { modeHelp, modeLabel, modeOrder } from "./Pickers.tsx"
+import { Icon } from "./Icon.tsx"
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { canManage } from "../shared/workspaces.ts"
 import type { WorkspacePage } from "./workspace/shared.tsx"
 import { anchorOf } from "./Popover.tsx"
-import { when } from "./SnoozeMenu.tsx"
 
 type Page = "general" | "appearance" | "projects" | WorkspacePage
+type Entry = { id: Page; title: string; words: string }
 
-const pages: ReadonlyArray<{ id: Page; icon: IconName; title: string; words: string }> = [
-  { id: "general", icon: "sliders", title: "Obecné", words: "model effort oprávnění odeslání instrukce prompt enter" },
-  { id: "appearance", icon: "palette", title: "Vzhled", words: "motiv tmavý světlý systém" },
-  { id: "projects", icon: "folder", title: "Projekty", words: "projekt adresář složka archiv připnout odstranit" }
+/** Settings of this device, whatever workspace is open. */
+const pages: ReadonlyArray<Entry> = [
+  { id: "general", title: "Obecné", words: "odeslání instrukce prompt enter psaní" },
+  { id: "appearance", title: "Vzhled", words: "motiv tmavý světlý systém paleta" },
+  { id: "workers", title: "Workery", words: "zařízení připojení adresáře kapacita provideři lokální vzdálený" }
 ]
 
-const workspacePages: ReadonlyArray<{ id: WorkspacePage; icon: IconName; title: string; words: string }> = [
-  { id: "workspace", icon: "organization", title: "Workspace", words: "workspace organizace název oprávnění" },
-  { id: "members", icon: "shield", title: "Členové", words: "účty pozvánky vlastnictví role" },
-  { id: "mcps", icon: "term", title: "MCP servery", words: "nástroje připojení URL" },
-  { id: "skills", icon: "spark", title: "Skills", words: "katalog repozitáře kopie instalace aktualizace" },
-  { id: "workers", icon: "panel", title: "Workery", words: "zařízení připojení adresáře kapacita" },
-  { id: "automation", icon: "sliders", title: "Automatizace", words: "webhook pipelines kroky" },
-  { id: "history", icon: "clock", title: "Historie", words: "běhy obnova události schválení" }
+/** Settings of the open workspace, in the groups the navigation shows. */
+const workspaceGroups: ReadonlyArray<{ title: string; items: ReadonlyArray<Entry> }> = [
+  {
+    title: "Správa",
+    items: [
+      { id: "workspace", title: "Přehled", words: "workspace organizace název smazat" },
+      { id: "members", title: "Členové", words: "účty pozvánky vlastnictví role" },
+      { id: "projects", title: "Projekty", words: "projekt adresář složka archiv připnout odstranit" }
+    ]
+  },
+  {
+    title: "Agenti",
+    items: [
+      { id: "permissions", title: "Oprávnění", words: "režim strop výchozí plný přístup ptát se úpravy" },
+      { id: "mcps", title: "MCP servery", words: "nástroje připojení URL" },
+      { id: "skills", title: "Skills", words: "katalog repozitáře kopie instalace aktualizace" }
+    ]
+  },
+  {
+    title: "Provoz",
+    items: [
+      { id: "assignments", title: "Přiřazení workerů", words: "worker přiřadit odebrat schválení zařízení" },
+      { id: "automation", title: "Automatizace", words: "webhook pipelines kroky běhy historie obnova schválení" }
+    ]
+  }
 ]
 
 interface Props {
@@ -55,7 +71,6 @@ const Row = ({ title, hint, children, column }: { title: string; hint?: string; 
 )
 
 function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
-  const [risk, setRisk] = useState(false)
   const [prompt, setPrompt] = useState(settings.systemPrompt)
   const latest = useRef({ settings, onSave })
   useEffect(() => {
@@ -77,30 +92,6 @@ function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
 
   return (
     <>
-      <div className="s-sec">
-        <h3>Výchozí oprávnění</h3>
-        <p className="s-description">Platí pro nové thready. V threadu jde změnit zvlášť.</p>
-        <div className="s-card">
-          <div className="perms">
-            {modeOrder.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={`perm${id === "full" ? " risk" : ""}`}
-                aria-pressed={settings.defaultMode === id}
-                onClick={() => (id === "full" && settings.defaultMode !== "full" ? setRisk(true) : onSave({ ...settings, defaultMode: id }))}
-              >
-                <span className="perm-radio" aria-hidden="true" />
-                <span>
-                  <div className="pt">{modeLabel(settings.defaultProvider, id)}</div>
-                  <div className="pd">{modeHelp[id]}</div>
-                </span>
-                <kbd>{modeOrder.indexOf(id) + 1}</kbd>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
       <div className="s-sec">
         <h3>Psaní</h3>
         <div className="s-card">
@@ -127,20 +118,10 @@ function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
         </div>
         <div className="s-foot">
           <Icon name="check" size="s" />
-          Změny se ukládají hned.
+          Změny se ukládají hned
         </div>
       </div>
       <DesktopUpdateSettings />
-      {risk && (
-        <ConfirmDialog
-          title="Plný přístup jako výchozí?"
-          message="Nové thready budou moct spouštět cokoli a měnit libovolné soubory bez ptaní."
-          confirm="Zapnout"
-          danger
-          onConfirm={() => onSave({ ...settings, defaultMode: "full" })}
-          onClose={() => setRisk(false)}
-        />
-      )}
     </>
   )
 }
@@ -188,33 +169,17 @@ function Appearance({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
           ))}
         </div>
       </div>
-      <div className="s-foot">Platí pro celou aplikaci.</div>
+      <div className="s-foot">
+        <Icon name="check" size="s" />
+        Změny se ukládají hned
+      </div>
     </div>
   )
 }
 
-const Avatar = ({ project, large }: { project: ProjectInfo; large?: boolean }) => (
-  <span className={`av${large ? " lg" : ""}${project.pinnedAt !== undefined ? " pin" : ""}`} aria-hidden="true">
-    {project.name.charAt(0)}
-  </span>
-)
+const threadWord = (n: number) => (n === 1 ? "thread" : n >= 2 && n <= 4 ? "thready" : "threadů")
 
-function Stats({ project, threads, approvals }: { project: ProjectInfo; threads: ReadonlyArray<Thread>; approvals: Props["approvals"] }) {
-  const mine = threads.filter((t) => t.projectId === project.id && t.messages.length > 0)
-  const running = mine.filter(isRunning).length
-  const waiting = mine.filter((t) => (approvals[t.id]?.length ?? 0) > 0).length
-  const last = Math.max(0, ...mine.map((t) => t.updatedAt))
-  return (
-    <div className="stats">
-      {running > 0 && <span className="stat run"><i />{running} běží</span>}
-      {waiting > 0 && <span className="stat wait"><i />{waiting} čeká na tebe</span>}
-      <span className="stat">{mine.length} threadů</span>
-      {last > 0 && <span className="stat">naposledy {when(last)}</span>}
-    </div>
-  )
-}
-
-function Projects({ projects, threads, approvals, onError }: Pick<Props, "projects" | "threads" | "approvals" | "onError">) {
+function Projects({ projects, threads, onError }: Pick<Props, "projects" | "threads" | "onError">) {
   const [selected, setSelected] = useState<string | undefined>(projects[0]?.id)
   const [folder, setFolder] = useState<"add" | "find">()
   const [removing, setRemoving] = useState(false)
@@ -237,22 +202,21 @@ function Projects({ projects, threads, approvals, onError }: Pick<Props, "projec
     if (project) api.updateProject(project.id, patch).catch(onError)
   }
 
+  const threadsOf = (id: string) => threads.filter((t) => t.projectId === id && t.messages.length > 0).length
+  const shownGroups = groups.filter((g) => g.list.length > 0)
+
   return (
     <div className="p-split">
       <div className="p-list">
-        {groups.filter((g) => g.list.length > 0).map((g) => (
+        {shownGroups.map((g) => (
           <div key={g.title}>
-            <div className="gl">{g.title}</div>
+            {shownGroups.length > 1 && <div className="gl">{g.title}</div>}
             {g.list.map((p) => {
-              const mine = threads.filter((t) => t.projectId === p.id && t.messages.length > 0)
-              const sub = p.missing ? "Adresář nenalezen" : `${mine.length} threadů`
+              const n = threadsOf(p.id)
               return (
                 <button key={p.id} type="button" className={`li${p.archivedAt === undefined ? "" : " arch"}`} aria-current={p.id === project?.id ? "true" : undefined} onClick={() => setSelected(p.id)}>
-                  <Avatar project={p} />
-                  <span className="main">
-                    <div className="nm">{p.name}</div>
-                    <div className="sub">{sub}</div>
-                  </span>
+                  <span className="nm">{p.name}</span>
+                  <span className="sub">{p.missing ? "chybí adresář" : `${n} ${threadWord(n)}`}</span>
                 </button>
               )
             })}
@@ -261,7 +225,7 @@ function Projects({ projects, threads, approvals, onError }: Pick<Props, "projec
         <div className="add">
           <button type="button" onClick={() => setFolder("add")}>
             <Icon name="plus" size="s" />
-            Přidat projekt…
+            Přidat projekt
           </button>
         </div>
       </div>
@@ -272,69 +236,68 @@ function Projects({ projects, threads, approvals, onError }: Pick<Props, "projec
             <div>
               <button type="button" className="btn pri" onClick={() => setFolder("add")}>
                 <Icon name="plus" size="s" />
-                Přidat projekt…
+                Přidat projekt
               </button>
             </div>
           </div>
         ) : (
           <div className="s-in">
             <div className="p-hero">
-              <Avatar project={project} large />
-              <div>
-                <h1>{project.name}</h1>
-                <div className="pa">{project.path}</div>
-                <Stats project={project} threads={threads} approvals={approvals} />
-              </div>
+              <h1>{project.name}</h1>
+              <div className="pa">{project.path}</div>
             </div>
             <div className="s-sec">
-              <h3>Projekt</h3>
               <div className="s-card">
-                <Row title="Název" hint="Ve výchozím stavu název adresáře">
-                  <input
-                    className="tx"
-                    style={{ width: 200 }}
-                    aria-label="Název projektu"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    onBlur={() => {
-                      const next = name.trim()
-                      if (next && next !== project.name) update({ name: next })
-                      else setName(project.name)
-                    }}
-                    onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-                  />
+                <Row title="Název" hint="Zobrazuje se u threadů a v sidebaru.">
+                  <label className="p-name">
+                    <input
+                      className="tx"
+                      aria-label="Název projektu"
+                      maxLength={40}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      onBlur={() => {
+                        const next = name.trim()
+                        if (next && next !== project.name) update({ name: next })
+                        else setName(project.name)
+                      }}
+                      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+                    />
+                    <small aria-hidden="true">{name.length}/40</small>
+                  </label>
+                </Row>
+                <Row title="Připnout" hint="Projekt zůstane nahoře v seznamu.">
+                  <button type="button" className="toggle" role="switch" aria-label="Připnout projekt" aria-checked={project.pinnedAt !== undefined} onClick={() => update({ pinned: project.pinnedAt === undefined })} />
+                </Row>
+                <Row title="Archivovat" hint="Zmizí z výběru projektů. Thready a soubory zůstanou.">
+                  <button type="button" className="toggle" role="switch" aria-label="Archivovat projekt" aria-checked={project.archivedAt !== undefined} onClick={() => update({ archived: project.archivedAt === undefined })} />
                 </Row>
                 <Row
                   title="Adresář"
-                  hint={project.missing ? "Adresář na disku už není. Čtení konverzací funguje, odesílání je zablokované." : "Pracovní adresář agenta, po založení se nemění"}
+                  hint={project.missing ? "Adresář na disku už není. Čtení konverzací funguje, odesílání je zablokované." : "Složka na přiřazeném workeru, ve které agent pracuje."}
                 >
-                  {project.missing && (
-                    <button type="button" className="btn pri" onClick={() => setFolder("find")}>
-                      Najít adresář…
-                    </button>
-                  )}
-                </Row>
-                <Row title="Připnout" hint="Připnutý projekt je v pickerech nahoře">
-                  <button type="button" className="toggle" role="switch" aria-label="Připnout projekt" aria-checked={project.pinnedAt !== undefined} onClick={() => update({ pinned: project.pinnedAt === undefined })} />
-                </Row>
-                <Row title={project.archivedAt === undefined ? "Archivovat" : "Obnovit z archivu"} hint="Zmizí z pickerů. Thready a soubory zůstanou.">
-                  <button type="button" className="btn" onClick={() => update({ archived: project.archivedAt === undefined })}>
-                    <Icon name="archive" size="s" />
-                    {project.archivedAt === undefined ? "Archivovat" : "Obnovit"}
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={!project.missing}
+                    title={project.missing ? undefined : "Adresář jde změnit, jen když na disku chybí."}
+                    onClick={() => setFolder("find")}
+                  >
+                    <Icon name="folder" size="s" />
+                    Změnit
                   </button>
                 </Row>
               </div>
             </div>
-            <div className="s-sec">
-              <h3>Danger</h3>
-              <div className="s-card">
-                <Row title="Odstranit projekt" hint={`Smaže záznam projektu a ${count} threadů. Soubory na disku se nedotknou.`}>
-                  <button type="button" className="btn danger" onClick={() => setRemoving(true)}>
-                    <Icon name="trash" size="s" />
-                    Odstranit projekt
-                  </button>
-                </Row>
+            <div className="p-danger">
+              <div className="txt">
+                <div className="t">Odstranit projekt</div>
+                <div className="d">Smaže projekt a jeho {count} {threadWord(count)}. Složka na disku zůstane.</div>
               </div>
+              <button type="button" className="btn danger" onClick={() => setRemoving(true)}>
+                <Icon name="trash" size="s" />
+                Odebrat
+              </button>
             </div>
           </div>
         )}
@@ -371,7 +334,7 @@ function Projects({ projects, threads, approvals, onError }: Pick<Props, "projec
   )
 }
 
-export function SettingsModal({ settings, projects, threads, approvals, initial, onSave, onClose, onError }: Props) {
+export function SettingsModal({ settings, projects, threads, initial, onSave, onClose, onError }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const [page, setPage] = useState<Page>(initial ?? "general")
@@ -380,13 +343,19 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
   const [pending, setPending] = useState<{ run: () => void }>()
   const ui = useContext(WorkspaceContext)
   const manager = canManage(ui?.workspace?.members[ui.view.account.id])
-  const availableWorkspacePages = workspacePages.filter(
-    (item) =>
-      ui &&
-      (!["mcps", "skills", "automation"].includes(item.id) || manager) &&
-      (item.id !== "automation" || ui.workspace?.kind === "server")
-  )
-  const available = [...pages, ...availableWorkspacePages]
+  // Workers live on this device, but are managed through the open workspace.
+  // Without workspaces (plain local mode) projects stay with the application.
+  const appPages = ui
+    ? pages.filter((item) => item.id !== "workers" || ui.workspace)
+    : [...pages.filter((item) => item.id !== "workers"), ...workspaceGroups.flatMap((group) => group.items).filter((item) => item.id === "projects")]
+  const groups = ui
+    ? workspaceGroups.map((group) => ({
+        ...group,
+        items: group.items.filter((item) => item.id === "projects" || (ui.workspace && (!["mcps", "skills"].includes(item.id) || manager)))
+      }))
+    : []
+  const workspaceEntries = groups.flatMap((group) => group.items)
+  const available = [...appPages, ...workspaceEntries]
   const request = (task: () => void) => {
     if (dirty) setPending({ run: task })
     else task()
@@ -413,8 +382,26 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
     if (!dialog.current?.open) dialog.current?.showModal()
   }, [])
 
-  const shown = available.filter((p) => `${p.title} ${p.words}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const matches = (item: Entry) => `${item.title} ${item.words}`.toLowerCase().includes(query.trim().toLowerCase())
+  const shownApp = appPages.filter(matches)
+  const shownGroups = groups.map((group) => ({ ...group, items: group.items.filter(matches) })).filter((group) => group.items.length > 0)
   const current = available.find((p) => p.id === page) ?? pages[0]
+  const inWorkspace = workspaceEntries.some((item) => item.id === page)
+  const workspaceName = ui?.workspace?.name ?? "Workspace"
+  const item = (p: Entry) => (
+    <button
+      key={p.id}
+      type="button"
+      className="item"
+      aria-label={p.title}
+      aria-current={p.id === page ? "page" : undefined}
+      onClick={() => navigate(p.id)}
+    >
+      {p.title}
+      {appPages.includes(p) && <kbd aria-hidden="true">{appPages.indexOf(p) + 1}</kbd>}
+    </button>
+  )
+  const plain = page === "general" || page === "appearance" || page === "permissions"
 
   return (
     <dialog
@@ -433,10 +420,12 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
       onKeyDown={(event) => {
         // "/" jumps to the search, unless something is being typed.
         const typing = event.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(event.target.tagName)
-        if (!typing && (event.target as HTMLElement).closest(".s-nav") && /^[1-3]$/.test(event.key)) {
-          event.preventDefault()
-          const item = pages[Number(event.key) - 1]
-          if (item) navigate(item.id)
+        if (!typing && (event.target as HTMLElement).closest(".s-nav") && /^[1-9]$/.test(event.key)) {
+          const target = appPages[Number(event.key) - 1]
+          if (target) {
+            event.preventDefault()
+            navigate(target.id)
+          }
         }
         if (event.key === "/" && !typing) {
           event.preventDefault()
@@ -462,48 +451,33 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
             }}
           />
         </label>
-        {[
-          {
-            id: "application",
-            title: "Aplikace",
-            items: shown.filter((item) => pages.some((entry) => entry.id === item.id))
-          },
-          {
-            id: "workspace",
-            title: ui?.workspace?.name ?? "Workspace",
-            items: shown.filter((item) => workspacePages.some((entry) => entry.id === item.id))
-          }
-        ].map(
-          (group) =>
-            group.items.length > 0 && (
-              <div className="s-nav-group" key={group.id}>
-                {group.id === "workspace" && ui?.onSwitchWorkspace ? (
-                  <button type="button" className="s-nav-label s-workspace-switch" aria-label="Přepnout workspace v nastavení" onClick={event => { const anchor = anchorOf(event.currentTarget); request(() => ui.onSwitchWorkspace?.(anchor)) }}>
-                    <i />{group.title}<Icon name="chev-d" size="x" />
-                  </button>
-                ) : <div className="s-nav-label">{group.title}</div>}
-                {group.items.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="item"
-                    aria-label={p.title}
-                    aria-current={p.id === page ? "page" : undefined}
-                    onClick={() => navigate(p.id)}
-                  >
-                    {p.title}
-                    {pages.some(item => item.id === p.id) && <kbd aria-hidden="true">{pages.findIndex(item => item.id === p.id) + 1}</kbd>}
-                  </button>
-                ))}
-              </div>
-            )
+        {shownApp.length > 0 && (
+          <div className="s-nav-group">
+            <div className="s-nav-label">Aplikace</div>
+            {shownApp.map(item)}
+          </div>
         )}
-        {shown.length === 0 && <p className="empty">Nic nenalezeno.</p>}
+        {shownGroups.length > 0 && (
+          <div className="s-nav-group s-nav-workspace">
+            {ui?.onSwitchWorkspace ? (
+              <button type="button" className="s-nav-label s-workspace-switch" aria-label="Přepnout workspace v nastavení" onClick={event => { const anchor = anchorOf(event.currentTarget); request(() => ui.onSwitchWorkspace?.(anchor)) }}>
+                <i />{workspaceName}<Icon name="chev-d" size="x" />
+              </button>
+            ) : <div className="s-nav-label">{workspaceName}</div>}
+            {shownGroups.map((group) => (
+              <div className="s-nav-sub" role="group" aria-label={group.title} key={group.title}>
+                <div className="s-nav-sublabel" aria-hidden="true">{group.title}</div>
+                {group.items.map(item)}
+              </div>
+            ))}
+          </div>
+        )}
+        {shownApp.length === 0 && shownGroups.length === 0 && <p className="empty">Nic nenalezeno.</p>}
       </nav>
       <div className="s-content">
         <div className="s-head">
           <div className="crumb">
-            <span>Nastavení</span>
+            <span>{inWorkspace ? workspaceName : "Nastavení"}</span>
             <span className="sep">/</span>
             <span>{current?.title}</span>
           </div>
@@ -518,19 +492,15 @@ export function SettingsModal({ settings, projects, threads, approvals, initial,
             <Icon name="x" />
           </button>
         </div>
-        <div className={`s-page${page !== "general" && page !== "appearance" ? " split" : ""}`}>
+        <div className={`s-page${plain ? "" : " split"}`}>
           {page === "projects" ? (
-            <Projects projects={projects} threads={threads} approvals={approvals} onError={onError} />
-          ) : page !== "general" && page !== "appearance" ? (
-            <WorkspaceSettings page={page} onClose={onClose} onDirtyChange={setDirty} />
+            <Projects projects={projects} threads={threads} onError={onError} />
+          ) : page === "general" ? (
+            <div className="s-in"><General settings={settings} onSave={onSave} /></div>
+          ) : page === "appearance" ? (
+            <div className="s-in"><Appearance settings={settings} onSave={onSave} /></div>
           ) : (
-            <div className="s-in">
-              {page === "general" ? (
-                <General settings={settings} onSave={onSave} />
-              ) : (
-                <Appearance settings={settings} onSave={onSave} />
-              )}
-            </div>
+            <WorkspaceSettings page={page} settings={settings} onSave={onSave} onNavigate={navigate} onClose={onClose} onDirtyChange={setDirty} />
           )}
         </div>
       </div>

@@ -8,13 +8,22 @@ import { WorkspaceGeneral, WorkspaceMembers, WorkspaceMcps, WorkspaceHistory } f
 import { WorkspaceSkills } from "./workspace/Skills.tsx"
 import { WorkspaceWorkers } from "./workspace/Workers.tsx"
 import { WorkspaceAutomation } from "./workspace/Automation.tsx"
+import { WorkspaceWorkerAssignments } from "./workspace/Assignments.tsx"
+import { WorkspacePermissions } from "./workspace/Permissions.tsx"
+import type { Settings } from "../shared/schema.ts"
 
 export function WorkspaceSettings({
   page,
+  settings,
+  onSave,
+  onNavigate,
   onClose,
   onDirtyChange
 }: {
   page: WorkspacePage
+  settings?: Settings
+  onSave?: (settings: Settings) => void
+  onNavigate?: (page: WorkspacePage) => void
   onClose: () => void
   onDirtyChange: (dirty: boolean) => void
 }) {
@@ -71,7 +80,8 @@ export function WorkspaceSettings({
     },
     confirm: (title, message, label, task) => setConfirmation({ title, message, label, task }),
     onClose,
-    onDirtyChange
+    onDirtyChange,
+    navigate: onNavigate ?? (() => {})
   }
   return (
     <WorkspaceControlsContext value={controls}>
@@ -89,17 +99,13 @@ export function WorkspaceSettings({
         <fieldset className="ws-surface" disabled={busy} aria-busy={busy}>
           {page === "workspace" && <WorkspaceGeneral />}
           {page === "members" && <WorkspaceMembers />}
+          {page === "permissions" && settings && onSave && <div className="s-in"><WorkspacePermissions settings={settings} onSave={onSave} /></div>}
           {page === "mcps" && (manager ? <WorkspaceMcps /> : <p className="empty">MCP spravuje správce workspace.</p>)}
           {page === "skills" &&
             (manager ? <WorkspaceSkills /> : <p className="empty">Skills spravuje správce workspace.</p>)}
           {page === "workers" && <WorkspaceWorkers />}
-          {page === "automation" &&
-            (manager && workspace.kind === "server" ? (
-              <WorkspaceAutomation />
-            ) : (
-              <p className="empty">Automatizace je dostupná správcům serverového workspace.</p>
-            ))}
-          {page === "history" && <WorkspaceHistory />}
+          {page === "assignments" && <WorkspaceWorkerAssignments />}
+          {page === "automation" && <AutomationPage pipelines={manager && workspace.kind === "server"} />}
         </fieldset>
       </div>
       {confirmation && (
@@ -113,6 +119,28 @@ export function WorkspaceSettings({
         />
       )}
     </WorkspaceControlsContext>
+  )
+}
+
+/** Pipelines and the runs they (and agents) produced, as two tabs of one page. */
+function AutomationPage({ pipelines }: { pipelines: boolean }) {
+  const ui = useContext(WorkspaceContext)
+  const [tab, setTab] = useState<"pipelines" | "runs">(pipelines ? "pipelines" : "runs")
+  const id = ui?.workspace?.id
+  const waiting = ui ? [...ui.view.runs, ...ui.view.pipelines].filter((item) => item.workspaceId === id && item.status === "approval").length : 0
+  return (
+    <div className="ws-tabbed">
+      <div className="ws-tabs" role="tablist" aria-label="Automatizace">
+        <button type="button" role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>
+          Pipelines
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "runs"} onClick={() => setTab("runs")}>
+          Běhy
+          {waiting > 0 && <span className="ws-tab-badge">{waiting} čeká</span>}
+        </button>
+      </div>
+      <div className="ws-tab-panel" role="tabpanel">{tab === "runs" ? <WorkspaceHistory /> : pipelines ? <WorkspaceAutomation /> : <p className="empty">Pipelines jsou dostupné správcům serverového workspace.</p>}</div>
+    </div>
   )
 }
 

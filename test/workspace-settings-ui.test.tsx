@@ -143,8 +143,9 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
       body: { keep: true },
       custom: "preserved"
     })
-    await click("Workery")
-    await click("+ Připojit zařízení")
+    // Workers are device settings now, connected from the application group.
+    await act(async () => host.querySelector<HTMLButtonElement>('.s-nav button[aria-label="Workery"]')!.click())
+    await click("Vzdálené zařízení")
     await fill(host.querySelector<HTMLInputElement>("#worker-register input")!, "Laptop")
     await act(async () =>
       host.querySelector("#worker-register")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
@@ -161,7 +162,7 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
     expect(host.querySelector("dialog dialog h2")?.textContent).toBe("Zahodit rozpracované změny?")
     await click("Zrušit")
     await click("Příkaz mám uložený a spuštěný")
-    expect(host.querySelector(".ws-wizard-steps [aria-current='step']")?.textContent).toContain("Schválení")
+    expect(host.querySelector(".ws-wizard-steps [aria-current='step']")?.textContent).toContain("Přiřazení")
     expect(requests).toHaveLength(2)
   } finally {
     await act(async () => root.unmount())
@@ -190,9 +191,13 @@ it("changes the workspace permission limit and confirms full access while preser
   try {
     await act(async () => root.render(
       <WorkspaceContext value={{ view, workspace, createRequested: false, now: 0, refresh: async () => {} }}>
-        <SettingsModal settings={{ defaultProvider: "claude", defaultModel: "default", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" }} harnesses={[]} projects={[]} threads={[]} approvals={{}} initial="workspace" onSave={() => {}} onClose={() => {}} onError={() => {}} />
+        <SettingsModal settings={{ defaultProvider: "claude", defaultModel: "default", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" }} harnesses={[]} projects={[]} threads={[]} approvals={{}} initial="permissions" onSave={() => {}} onClose={() => {}} onError={() => {}} />
       </WorkspaceContext>
     ))
+    // With the ceiling at "Ptát se", stronger default modes are locked and labelled.
+    const locked = [...host.querySelectorAll<HTMLButtonElement>(".perm")].filter(item => item.disabled).map(item => item.querySelector(".pt")?.textContent)
+    expect(locked).toEqual(["Úpravy bez ptaní", "Plný přístup"])
+    expect(host.querySelectorAll(".perm-capped")).toHaveLength(2)
     await act(async () => button("Úpravy").click())
     expect(requests[0]).toEqual({ op: "resources", resources: { ...workspace.resources, maxMode: "auto-edit" } })
     await act(async () => button("Plný přístup").click())

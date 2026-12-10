@@ -1,13 +1,13 @@
-import { WorkspaceWorkerAssignments } from "./Assignments.tsx"
 import { useState } from "react"
 import type { Workspace } from "../../shared/workspaces.ts"
 import { apiUrl, switchWorkspace, workspaceRequest } from "../workspace-api.ts"
-import { Empty, Heading, Item, roleLabel, Split, stateLabel, useWorkspaceControls } from "./shared.tsx"
+import { Empty, Heading, Item, ListAdd, roleLabel, shortTime, Split, stateLabel, useWorkspaceControls } from "./shared.tsx"
 
 export function WorkspaceGeneral() {
-  const { workspace, view, owner, manager, resources, action, run, confirm, createRequested } = useWorkspaceControls()
+  const { workspace, view, owner, manager, action, run, confirm, createRequested } = useWorkspaceControls()
   const [name, setName] = useState(workspace.name)
-  const [creating, setCreating] = useState(createRequested)
+  // "Nový workspace" in the switcher opens this page with the form below.
+  const creating = createRequested
   const [newName, setNewName] = useState("")
   const [kind, setKind] = useState<Workspace["kind"]>("local")
   return (
@@ -29,7 +29,6 @@ export function WorkspaceGeneral() {
             <code>{workspace.id}</code>
           </dd>
         </dl>
-        <WorkspaceWorkerAssignments />
         {manager && (
           <form
             className="ws-name-row"
@@ -45,34 +44,9 @@ export function WorkspaceGeneral() {
             </button>
           </form>
         )}
-        {manager && (
-          <div className="ws-mode-row">
-            <div className="ws-setting-copy"><span id="workspace-mode-label">Nejvyšší povolený režim</span><p>Agenti nesmí přesáhnout tento režim.</p></div>
-            <div className="seg" role="group" aria-labelledby="workspace-mode-label">
-              {([['plan', 'Jen čtení'], ['ask', 'Ptát se'], ['auto-edit', 'Úpravy'], ['full', 'Plný přístup']] as const).map(([mode, label]) => (
-                <button key={mode} type="button" className={mode === 'full' ? 'risk' : undefined} aria-pressed={workspace.resources.maxMode === mode} onClick={() => {
-                  if (mode === workspace.resources.maxMode) return
-                  if (mode === 'full') confirm('Povolit plný přístup?', 'Agenti budou moct měnit soubory a spouštět příkazy bez potvrzení, pokud si tento režim vyberou.', 'Povolit', () => resources({ maxMode: mode }))
-                  else void run(() => resources({ maxMode: mode }))
-                }}>{label}</button>
-              ))}
-            </div>
-          </div>
-        )}
-        {view.invitations.map((invitation) => (
-          <div className="ws-line" key={invitation.id}>
-            <span>Pozvánka do {invitation.name}</span>
-            <button className="btn" onClick={() => void run(() => action("accept", { id: invitation.id }))}>
-              Přijmout
-            </button>
-          </div>
-        ))}
-        {creating && <hr />}
-        <button className="btn ws-create-toggle" aria-expanded={creating} onClick={() => setCreating(!creating)}>
-          Nový workspace
-        </button>
         {creating && (
           <form
+            className="ws-create"
             onSubmit={(event) => {
               event.preventDefault()
               void run(async () => {
@@ -126,7 +100,9 @@ export function WorkspaceGeneral() {
 
 export function WorkspaceMembers() {
   const { workspace, view, owner, manager, action, run, confirm } = useWorkspaceControls()
-  const [selected, setSelected] = useState<string>()
+  const [chosen, setSelected] = useState<string>()
+  // The first member is open by default, so the page never starts empty.
+  const selected = chosen ?? Object.keys(workspace.members)[0]
   const [name, setName] = useState("")
   const [token, setToken] = useState("")
   const role = selected ? workspace.members[selected] : undefined
@@ -134,13 +110,11 @@ export function WorkspaceMembers() {
   const label = account?.name ?? selected ?? "Členové"
   return (
     <Split
-      detail={!!selected}
+      detail={chosen !== undefined}
       onBack={() => setSelected(undefined)}
       list={
         <>
-          <div className="ws-list-head">
-            Členové <small>{Object.keys(workspace.members).length}</small>
-          </div>
+          <div className="ws-list-head">Členové</div>
           {Object.entries(workspace.members).map(([id, memberRole]) => (
             <Item
               key={id}
@@ -153,28 +127,30 @@ export function WorkspaceMembers() {
               }}
             />
           ))}
-          {manager && workspace.kind === "server" && (
-            <Item
-              title="Pozvat účet"
-              subtitle="Přidat do tohoto workspace"
-              selected={selected === "invite"}
-              onClick={() => {
-                setSelected("invite")
-                setToken("")
-              }}
-            />
-          )}
-          {owner && (
-            <button
-              className="btn ws-list-add"
-              onClick={() => {
-                setSelected("new")
-                setToken("")
-              }}
-            >
-              + Vytvořit účet
-            </button>
-          )}
+          <div className="ws-list-actions">
+            {manager && workspace.kind === "server" && (
+              <ListAdd
+                current={selected === "invite"}
+                onClick={() => {
+                  setSelected("invite")
+                  setToken("")
+                }}
+              >
+                Pozvat účet
+              </ListAdd>
+            )}
+            {owner && (
+              <ListAdd
+                current={selected === "new"}
+                onClick={() => {
+                  setSelected("new")
+                  setToken("")
+                }}
+              >
+                Nový účet
+              </ListAdd>
+            )}
+          </div>
         </>
       }
     >
@@ -189,7 +165,7 @@ export function WorkspaceMembers() {
           <div className="ws-fields ws-scroll">
             {role && (
               <>
-                <dl className="ws-facts">
+                <dl className="ws-facts ws-facts-card">
                   <dt>ID účtu</dt>
                   <dd>
                     <code>{selected}</code>
@@ -207,7 +183,7 @@ export function WorkspaceMembers() {
                   </button>
                 )}
                 {owner && role !== "owner" && (
-                  <>
+                  <div className="ws-member-actions">
                     <button
                       className="btn"
                       onClick={() =>
@@ -231,9 +207,14 @@ export function WorkspaceMembers() {
                     >
                       Předat vlastnictví
                     </button>
-                  </>
+                  </div>
                 )}
                 {role !== "owner" && (owner || (manager && role === "member") || selected === view.account.id) && (
+                  <div className="ws-danger-row">
+                  <div className="ws-setting-copy">
+                    <h3>{selected === view.account.id ? "Opustit workspace" : "Odebrat člena"}</h3>
+                    <p>{label} ztratí přístup do {workspace.name}.</p>
+                  </div>
                   <button
                     className="btn danger"
                     onClick={() =>
@@ -249,8 +230,9 @@ export function WorkspaceMembers() {
                       )
                     }
                   >
-                    {selected === view.account.id ? "Opustit workspace" : "Odebrat člena"}
+                    {selected === view.account.id ? "Opustit" : "Odebrat přístup"}
                   </button>
+                  </div>
                 )}
               </>
             )}
@@ -317,7 +299,7 @@ function McpEditor({ index, done }: { index: number; done: () => void }) {
   const [url, setUrl] = useState(current?.url ?? "")
   return (
     <form
-      className="ws-editor"
+      className="ws-editor ws-mcp"
       onSubmit={(event) => {
         event.preventDefault()
         void run(async () => {
@@ -336,8 +318,9 @@ function McpEditor({ index, done }: { index: number; done: () => void }) {
           <input value={name} onChange={(event) => setName(event.target.value)} required />
         </label>
         <label>
-          URL serveru
+          URL
           <input
+            className="mono"
             type="url"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
@@ -364,7 +347,7 @@ function McpEditor({ index, done }: { index: number; done: () => void }) {
               )
             }
           >
-            Odebrat
+            Odebrat server
           </button>
         )}
       </footer>
@@ -373,10 +356,11 @@ function McpEditor({ index, done }: { index: number; done: () => void }) {
 }
 export function WorkspaceMcps() {
   const { workspace } = useWorkspaceControls()
-  const [selected, setSelected] = useState<number>()
+  const [chosen, setSelected] = useState<number>()
+  const selected = chosen ?? (workspace.resources.mcps.length ? 0 : undefined)
   return (
     <Split
-      detail={selected !== undefined}
+      detail={chosen !== undefined}
       onBack={() => setSelected(undefined)}
       list={
         <>
@@ -390,9 +374,9 @@ export function WorkspaceMcps() {
               onClick={() => setSelected(index)}
             />
           ))}
-          <button className="btn ws-list-add" onClick={() => setSelected(-1)}>
-            + Přidat server
-          </button>
+          <ListAdd current={selected === -1} onClick={() => setSelected(-1)}>
+            Připojit server
+          </ListAdd>
         </>
       }
     >
@@ -406,8 +390,8 @@ export function WorkspaceMcps() {
 }
 
 export function WorkspaceHistory() {
-  const { workspace, view, manager, action, run, confirm, onClose } = useWorkspaceControls()
-  const [selected, setSelected] = useState<string>()
+  const { workspace, view, manager, action, run, confirm, onClose, now } = useWorkspaceControls()
+  const [chosen, setSelected] = useState<string>()
   const [details, setDetails] = useState<unknown>()
   const jobs = view.runs.filter((item) => item.workspaceId === workspace.id)
   const pipelines = view.pipelines.filter((item) => item.workspaceId === workspace.id)
@@ -422,6 +406,7 @@ export function WorkspaceHistory() {
   ]
     .toSorted((a, b) => b.createdAt - a.createdAt)
     .slice(0, 100)
+  const selected = chosen ?? entries[0]?.id
   const job = jobs.find((item) => item.id === selected)
   const pipeline = pipelines.find((item) => item.id === selected)
   const entry = entries.find((item) => item.id === selected)
@@ -434,7 +419,7 @@ export function WorkspaceHistory() {
     )
   return (
     <Split
-      detail={!!selected}
+      detail={chosen !== undefined}
       onBack={() => setSelected(undefined)}
       list={
         <>
@@ -443,7 +428,7 @@ export function WorkspaceHistory() {
             <Item
               key={item.id}
               title={item.title}
-              subtitle={`${stateLabel[item.status]} · ${new Date(item.createdAt).toLocaleString("cs")}`}
+              subtitle={`${stateLabel[item.status]} · ${shortTime(item.createdAt, now)}`}
               selected={item.id === selected}
               onClick={() => {
                 setSelected(item.id)
@@ -458,10 +443,10 @@ export function WorkspaceHistory() {
       {!entry ? (
         <Empty>Vyber běh pro zobrazení průběhu a možností obnovy.</Empty>
       ) : (
-        <>
+        <div className="ws-run ws-scroll">
           <Heading title={entry.title} hint={stateLabel[entry.status]} />
-          <div className="ws-fields ws-scroll">
-            <dl className="ws-facts">
+          <div className="ws-fields">
+            <dl className="ws-facts ws-facts-card">
               <dt>Začátek</dt>
               <dd>{new Date(entry.createdAt).toLocaleString("cs")}</dd>
               <dt>ID běhu</dt>
@@ -469,23 +454,9 @@ export function WorkspaceHistory() {
                 <code>{entry.id}</code>
               </dd>
             </dl>
-            <a className="btn" href={apiUrl("/") + `#${job?.threadId ?? pipeline?.threadId}`} onClick={onClose}>
-              Otevřít thread
-            </a>
             {job && (
               <>
-                <p>{job.reason}</p>
-                <button
-                  className="btn"
-                  onClick={() =>
-                    void run(
-                      async () => setDetails(await workspaceRequest(`/api/workspaces/runs/${job.id}`)),
-                      "Průběh načten"
-                    )
-                  }
-                >
-                  Načíst průběh
-                </button>
+                {job.reason && <p>{job.reason}</p>}
                 {details !== undefined && <pre>{JSON.stringify(details, null, 2)}</pre>}
               </>
             )}
@@ -502,10 +473,18 @@ export function WorkspaceHistory() {
               </>
             )}
           </div>
-          <footer className="ws-footer">
-            {job && ["running", "interrupted"].includes(job.status) && (manager || job.actorId === view.account.id) && (
-              <button className="btn danger" onClick={() => duplicate("abandon")}>
-                Opustit původní běh
+          <footer className="ws-footer ws-run-actions">
+            {job && details === undefined && (
+              <button
+                className="btn"
+                onClick={() =>
+                  void run(
+                    async () => setDetails(await workspaceRequest(`/api/workspaces/runs/${job.id}`)),
+                    "Průběh načten"
+                  )
+                }
+              >
+                Načíst průběh
               </button>
             )}
             {pipeline && manager && (
@@ -560,8 +539,16 @@ export function WorkspaceHistory() {
                 </button>
               </>
             )}
+            <a className="btn" href={apiUrl("/") + `#${job?.threadId ?? pipeline?.threadId}`} onClick={onClose}>
+              Otevřít thread
+            </a>
+            {job && ["running", "interrupted"].includes(job.status) && (manager || job.actorId === view.account.id) && (
+              <button className="btn danger" onClick={() => duplicate("abandon")}>
+                Opustit původní běh
+              </button>
+            )}
           </footer>
-        </>
+        </div>
       )}
     </Split>
   )
