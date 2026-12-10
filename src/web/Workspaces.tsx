@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { WorkspacesView } from "../shared/workspaces.ts"
 import { DesktopUpdateNotice } from "./DesktopUpdates.tsx"
 import { App } from "./App.tsx"
+import { DuchIcon } from "./DuchIcon.tsx"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
@@ -13,12 +14,8 @@ export function Workspaces() {
   const [now, setNow] = useState(0)
   const [error, setError] = useState("")
   const [menu, setMenu] = useState<Anchor>()
-  const [workerMenu, setWorkerMenu] = useState<Anchor>()
   const [createRequested, setCreateRequested] = useState(false)
   const [settingsRequested, setSettingsRequested] = useState(false)
-  const [selectedWorker, setSelectedWorker] = useState(
-    () => localStorage.getItem(`ai-hub.worker.${workspaceId()}`) ?? ""
-  )
   const trigger = useRef<HTMLButtonElement>(null)
   const refresh = useCallback(
     () =>
@@ -54,7 +51,6 @@ export function Workspaces() {
     setSettingsRequested(true)
   }
   const workers = view?.workers.filter((w) => w.approved.includes(workspace?.id ?? "") && w.workspaces.includes(workspace?.id ?? "")) ?? []
-  const worker = workers.find((w) => w.id === selectedWorker)
   const workspaceFooter = (
     <header className="workspace-bar">
       <button
@@ -66,30 +62,13 @@ export function Workspaces() {
         aria-expanded={!!menu}
         onClick={(event) => setMenu(menu ? undefined : anchorOf(event.currentTarget))}
       >
-        <span className={`ws-avatar ${workspace?.kind ?? "local"}`}>
-          <Icon name={workspace?.kind === "server" ? "organization" : "panel"} size="s" />
+        <DuchIcon size={22} fast={false} />
+        <span className="workspace-copy">
+          <span className="workspace-trigger-name">{workspace?.name ?? "AI Hub"}</span>
+          <span className="ws-type">{workspace?.kind === "server" ? "Serverový" : "Lokální"} · {workers.length} {workers.length === 1 ? "worker" : "workerů"}</span>
         </span>
-        <span className="workspace-trigger-name">{workspace?.name ?? "AI Hub"}</span>
-        <span className="ws-type">{workspace?.kind === "server" ? "Serverový" : "Lokální"}</span>
-        <Icon name="chev-d" size="x" />
+        <Icon name={menu ? "chev-r" : "chev-d"} size="x" className={menu ? "workspace-chevron-open" : undefined} />
       </button>
-      {workspace && (
-        <button
-          type="button"
-          className="workspace-worker"
-          aria-haspopup="menu"
-          aria-expanded={!!workerMenu}
-          onClick={(event) => setWorkerMenu(workerMenu ? undefined : anchorOf(event.currentTarget))}
-        >
-          <Icon name="term" size="s" />
-          <span>{worker?.name ?? (selectedWorker ? "Nepřiřazený worker" : workers.length ? `Automaticky · ${workers.length} přiřazených` : "Přiřaď worker")}</span>
-          <Icon name="chev-d" size="x" />
-        </button>
-      )}
-      <span className="workspace-account">
-        <span className="workspace-account-dot">{view?.account.name.charAt(0)}</span>
-        {view?.account.name}
-      </span>
     </header>
   )
   return (
@@ -131,41 +110,21 @@ export function Workspaces() {
           >
             <div className="workspace-options">
               {view?.workspaces.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="mi workspace-option"
-                  role="menuitemradio"
-                  aria-checked={item.id === workspace?.id}
-                  onClick={() => {
+                <div key={item.id} className={`workspace-choice${item.id === workspace?.id ? " current" : ""}`}>
+                  <button type="button" className="mi workspace-option" role="menuitemradio" aria-checked={item.id === workspace?.id} onClick={() => {
                     closeMenu()
                     if (item.id !== workspace?.id) switchWorkspace(item.id)
-                  }}
-                >
-                  <span className={`ws-avatar ${item.kind}`}>
-                    <Icon name={item.kind === "local" ? "panel" : "organization"} size="s" />
-                  </span>
-                  <span className="workspace-option-copy">
-                    <strong>{item.name}</strong>
-                    <small>
-                      {item.kind === "local"
-                        ? "Na tomto počítači"
-                        : `${Object.keys(item.members).length} členů · Serverový workspace`}
-                    </small>
-                  </span>
-                  {item.id === workspace?.id && <Icon name="check" size="s" />}
-                </button>
+                  }}>
+                    <Icon name={item.kind === "local" ? "monitor" : "server"} size="s" />
+                    <span className="workspace-option-name">{item.name}</span>
+                    {item.id === workspace?.id && <Icon name="check" size="s" />}
+                  </button>
+                  {item.id === workspace?.id && <button type="button" role="menuitem" className="icon-btn workspace-option-settings" aria-label={`Nastavení workspace: ${item.name}`} onClick={() => manage()}><Icon name="settings" size="s" /></button>}
+                </div>
               ))}
             </div>
             <hr />
-            <button type="button" role="menuitem" className="mi" onClick={() => manage()}>
-              <Icon name="settings" size="s" />
-              Nastavení workspace
-              <span className="when">
-                <Icon name="chev-r" size="x" />
-              </span>
-            </button>
-            <button type="button" role="menuitem" className="mi" onClick={() => manage(true)}>
+            <button type="button" role="menuitem" className="mi workspace-create" onClick={() => manage(true)}>
               <Icon name="plus" size="s" />
               Nový workspace
             </button>
@@ -175,39 +134,6 @@ export function Workspaces() {
                 void workspaceAction("accept", { id: invitation.id }).then(() => switchWorkspace(invitation.id), (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
               }}>Pozvánka do {invitation.name}</button>
             ))}
-          </Popover>
-        )}
-        {workerMenu && (
-          <Popover
-            menuNavigation
-            anchor={workerMenu}
-            onClose={() => setWorkerMenu(undefined)}
-            label="Výběr workeru"
-          >
-            <div className="ph">Přiřazené workery workspace</div>
-            {[{ id: "", name: "Automatický výběr" }, ...workers].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="mi"
-                role="menuitemradio"
-                aria-checked={selectedWorker === item.id}
-                onClick={() => {
-                  setSelectedWorker(item.id)
-                  localStorage.setItem(`ai-hub.worker.${workspace?.id}`, item.id)
-                  setWorkerMenu(undefined)
-                }}
-              >
-                <Icon name="term" size="s" />
-                {item.name}
-                {selectedWorker === item.id && (
-                  <span className="when">
-                    <Icon name="check" size="s" />
-                  </span>
-                )}
-              </button>
-            ))}
-            <hr /><button type="button" className="mi" onClick={() => { setWorkerMenu(undefined); manage() }}>Přiřadit workery…</button>
           </Popover>
         )}
       </div>

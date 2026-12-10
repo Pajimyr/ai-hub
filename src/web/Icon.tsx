@@ -1,5 +1,10 @@
 // Lucide icons, drawn inline so the app needs no icon package. Stroke 1.75 comes from the CSS.
 const paths = {
+  loader: <path d="M12 2a10 10 0 1 0 10 10" />,
+  checks: <><path d="m18 6-7 7-3-3M22 10l-7 7-3-3M2 12l5 5 3-3" /></>,
+  monitor: <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></>,
+  server: <><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h.01M7 17.5h.01" /></>,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M5 21v-2a7 7 0 0 1 14 0v2" /></>,
   browser: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 8h18M7 5.5h.01M10 5.5h.01" /></>,
   refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6 7a7 7 0 0 1 11-2l3 3M4 16l3 3a7 7 0 0 0 11-2" /></>,
   organization: <><rect x="3" y="7" width="18" height="14" rx="2" /><path d="M8 7V3h8v4M8 11h.01M16 11h.01M8 15h.01M16 15h.01M10 21v-4h4v4" /></>,

@@ -1,9 +1,7 @@
-import { useContext, useEffect, useState, type DragEvent, type RefObject, type ReactNode } from "react"
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject, type ReactNode } from "react"
 import type { Activity, Approval, ProjectInfo, Thread, UpdateThreadBody } from "../shared/schema.ts"
 import { badgeOf, groupThreads, sectionOf, type Badge, type Section } from "../shared/threads.ts"
-import { formatRelativeTime } from "./format.ts"
 import { WorkspaceContext } from "./workspace-context.ts"
-import { roleLabel } from "./workspace/shared.tsx"
 import { DuchIcon } from "./DuchIcon.tsx"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, pointAnchor, type Anchor } from "./Popover.tsx"
@@ -47,6 +45,10 @@ interface RowProps {
   readonly project: string
   readonly badge: Badge | undefined
   readonly activity: Activity | undefined
+  readonly worker: string
+  readonly localWorker: boolean
+  readonly profile: string | undefined
+  readonly now: number
   readonly selected: boolean
   readonly menuOpen: boolean
   readonly dragging: boolean
@@ -67,7 +69,10 @@ function ThreadRow({
   section,
   project,
   badge,
-  activity,
+  worker,
+  localWorker,
+  profile,
+  now,
   selected,
   menuOpen,
   dragging,
@@ -83,13 +88,14 @@ function ThreadRow({
   onDragOverRow
 }: RowProps) {
   const needs = badge === "approval" || badge === "question" || badge === "failed" || badge === "woke"
-  const slot = badge === "working"
-    ? <DuchIcon fast={activity === "thinking"} size={14} />
-    : badge === "woke"
-    ? <span className="pill">Woke</span>
-    : badge
-    ? <span className={`dot ${badge}`} />
-    : null
+  const last = thread.messages.findLast((message) => message.role === "assistant")
+  const working = badge === "working"
+  const done = !working && last?.status === "done"
+  const state = badge === "approval" || badge === "question" || badge === "failed" || badge === "woke" ? badge : working ? "working" : done ? "done" : "idle"
+  const timestamp = working ? last?.createdAt ?? thread.updatedAt : done ? last.createdAt + (last.durationMs ?? 0) : thread.updatedAt
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
+  const age = seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : seconds < 86400 ? `${Math.floor(seconds / 3600)}h` : `${Math.floor(seconds / 86400)}d`
+  const initials = profile?.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toLocaleUpperCase()
   const settle = (event: { stopPropagation: () => void }) => {
     event.stopPropagation()
     onOrganize(thread, { settled: true }, "Thread settled")
@@ -97,6 +103,7 @@ function ThreadRow({
   return (
     <div
       className={["row", needs && "attn", menuOpen && "menuopen", dragging && "drag", marked && "ins"].filter(Boolean).join(" ")}
+      data-thread-id={thread.id}
       role="button"
       tabIndex={0}
       draggable
@@ -125,15 +132,24 @@ function ThreadRow({
       onDragOver={() => section === "pinned" && onDragOverRow()}
       onDrop={onDropBefore}
     >
-      <span className={`thread-status ${badge ?? "idle"}`} aria-hidden="true" />
       <div className="main">
-        <span className="t">{thread.title}</span>
-        <span className="pj">{project}</span>
+        <div className="thread-title-line">
+          <span className="t">{thread.title}</span>
+          <span className={`thread-state ${state}`} title={working ? "Délka aktuálního běhu" : done ? "Čas od dokončení" : badge ? badgeLabel[badge] : undefined}>
+            <time className="thread-age">{section === "snoozed" && thread.snoozedUntil ? when(thread.snoozedUntil) : age}</time>
+            {state !== "idle" && <Icon name={state === "working" ? "loader" : state === "done" ? "check" : state === "failed" || state === "approval" ? "warn" : "bell"} size="x" />}
+          </span>
+        </div>
+        <div className="thread-details">
+          <span className="thread-project"><Icon name="folder" size="x" />{project}</span>
+          <span aria-hidden="true">·</span>
+          <span className="thread-worker" title={`Worker: ${worker}`}><Icon name={localWorker ? "monitor" : "server"} size="x" />{worker}</span>
+          <span className="thread-provider">{thread.provider === "codex" ? "Codex" : thread.provider === "claude" ? "Claude" : thread.provider}</span>
+          {initials && <span className="thread-profile" title={`Profil providera: ${profile}`}>{initials}</span>}
+        </div>
         {snippet && <span className="snippet">{snippet}</span>}
       </div>
       <div className="slot">
-        <span className="st-slot">{slot}</span>
-        <time className="thread-age">{formatRelativeTime(thread.updatedAt)}</time>
         <span className="acts">
           {section === "settled" ? (
             <button
@@ -240,6 +256,49 @@ export function Sidebar({
   onResize
 }: Props) {
   const ui = useContext(WorkspaceContext)
+  const sidebarRef = useRef<HTMLElement>(null)
+  const positions = useRef(new Map<string, { left: number; top: number; section: string }>())
+  useLayoutEffect(() => {
+    const nodes = sidebarRef.current?.querySelectorAll<HTMLElement>("[data-thread-id]")
+    const next = new Map<string, { left: number; top: number; section: string }>()
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    nodes?.forEach((node) => {
+      const id = node.dataset.threadId!
+      const previous = positions.current.get(id)
+      const rect = node.getBoundingClientRect()
+      const target = { left: rect.left, top: rect.top, section: node.closest(".sec")?.className ?? "" }
+      if (node.getAnimations?.().length) {
+        const animation = node.getAnimations()[0]
+        if (animation?.playState === "running") return
+      }
+      next.set(id, target)
+      if (!reduced && previous && (previous.top !== target.top || previous.left !== target.left)) {
+        let moving = node
+        let layer: HTMLElement | undefined
+        if (previous.section !== target.section && typeof node.animate === "function") {
+          layer = document.createElement("div")
+          layer.className = "sidebar sidebar-motion-layer"
+          layer.setAttribute("aria-hidden", "true")
+          Object.assign(layer.style, { position: "fixed", left: `${target.left}px`, top: `${target.top}px`, width: `${rect.width}px`, height: `${rect.height}px` })
+          layer.append(node.cloneNode(true))
+          document.body.append(layer)
+          moving = layer
+          node.style.visibility = "hidden"
+        }
+        const animation = moving.animate?.([
+          { transform: `translate(${previous.left - target.left}px, ${previous.top - target.top}px)`, zIndex: 2 },
+          { transform: "translate(0, 0)", zIndex: 2 }
+        ], { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" })
+        if (layer && animation) {
+          const finish = () => { layer.remove(); node.style.removeProperty("visibility") }
+          animation.addEventListener("finish", finish, { once: true })
+          animation.addEventListener("cancel", finish, { once: true })
+        }
+      }
+    })
+    for (const [id, position] of positions.current) if (!next.has(id) && sidebarRef.current?.querySelector(`[data-thread-id="${id}"]`)) next.set(id, position)
+    positions.current = next
+  })
   const [query, setQuery] = useState("")
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves)
   const [moreSettled, setMoreSettled] = useState(false)
@@ -252,7 +311,7 @@ export function Sidebar({
 
   // Sections depend on the clock: a snooze ends without any event for the sidebar.
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 15_000)
+    const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
 
@@ -266,7 +325,7 @@ export function Sidebar({
   const total = threads.filter((t) => t.messages.length > 0).length
 
   const toggleShelf = (key: string) => {
-    const next = { ...shelves, [key]: !shelves[key] }
+    const next = { ...shelves, [key]: !(shelves[key] ?? key !== "settled") }
     setShelves(next)
     try {
       localStorage.setItem(shelfKey, JSON.stringify(next))
@@ -306,6 +365,13 @@ export function Sidebar({
         project={projectName(thread)}
         badge={badgeOf(thread, approvals[thread.id] ?? [])}
         activity={activity[thread.id]}
+        now={now}
+        {...(() => {
+          const run = ui?.view.runs.filter((item) => item.threadId === thread.id && item.workspaceId === ui.workspace?.id).toSorted((a, b) => b.createdAt - a.createdAt)[0]
+          const worker = ui?.view.workers.find((item) => item.id === run?.workerId)
+          const localWorker = worker?.local ?? !run?.workerId
+          return { worker: localWorker ? "PC" : worker?.name ?? "Nepřiřazený", localWorker, profile: worker?.providerSettings?.[thread.provider]?.displayName || undefined }
+        })()}
         selected={thread.id === selectedId}
         menuOpen={menu?.thread.id === thread.id}
         dragging={drag === thread.id}
@@ -345,14 +411,15 @@ export function Sidebar({
     const verb = over === section && draggedFrom ? verbFor(draggedFrom, section) : undefined
     const inner = (
       <>
-        {title}
+        {shelf && <Icon name={shelf === "working" ? "loader" : shelf === "snoozed" ? "clock" : "checks"} size="s" className={shelf === "working" ? "working-spinner" : undefined} />}
+        <span>{title}</span>
         {verb && <span className="verb">{verb}</span>}
         {count !== undefined && <span className="n">{count}</span>}
         {shelf && <Icon name="chev-d" size="s" className="chev" />}
       </>
     )
     return shelf ? (
-      <button type="button" className="sec-h" aria-expanded={searching || !shelves[shelf]} onClick={() => toggleShelf(shelf)}>
+      <button type="button" className="sec-h" aria-expanded={searching || (shelves[shelf] ?? shelf !== "settled")} onClick={() => toggleShelf(shelf)}>
         {inner}
       </button>
     ) : (
@@ -362,12 +429,12 @@ export function Sidebar({
 
   const shelf = (key: "working" | "snoozed" | "settled", title: string, list: ReadonlyArray<Thread>, section: Section) => {
     if (list.length === 0) return null
-    const open = searching || shelves[key] === true
+    const open = searching || (shelves[key] ?? key !== "settled")
     const cut = key === "settled" && !moreSettled && !searching && list.length > SETTLED_SHOWN
     const shown = cut ? list.slice(0, SETTLED_SHOWN) : list
     return (
       <section
-        className={["sec shelf", open ? "" : "closed", droppable(section) ? "can" : "", over === section ? "over" : ""].filter(Boolean).join(" ")}
+        className={["sec shelf", `shelf-${key}`, open ? "" : "closed", droppable(section) ? "can" : "", over === section ? "over" : ""].filter(Boolean).join(" ")}
         {...(key === "working" || key === "snoozed" ? {} : dropProps(section))}
       >
         {head(section, title, list.length, key)}
@@ -388,20 +455,14 @@ export function Sidebar({
   const nothing = sections.pinned.length + sections.active.length + sections.working.length + sections.snoozed.length + sections.settled.length === 0
 
   return (
-    <aside className="sidebar" aria-label="Thready">
+    <aside ref={sidebarRef} className="sidebar" aria-label="Thready">
       <div className="sb-head">
-        <div className="brand">
-          <DuchIcon fast={false} size={22} />
-          AI Hub
-        </div>
-        <button type="button" className="icon-btn" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}>
-          <Icon name="edit" />
-        </button>
+        {workspaceFooter ?? <div className="brand"><DuchIcon fast={false} size={22} />AI Hub</div>}
         <button type="button" className="icon-btn" title="Skrýt sidebar (Ctrl+B)" aria-label="Skrýt sidebar" onClick={onHide}>
           <Icon name="panel" />
         </button>
       </div>
-      <label className="search">
+      <div className="sb-search-row"><label className="search">
         <Icon name="search" size="s" />
         <input
           ref={searchRef}
@@ -417,6 +478,8 @@ export function Sidebar({
           }}
         />
       </label>
+        <button type="button" className="icon-btn" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}><Icon name="edit" /></button>
+      </div>
       <nav className="scroll" aria-label="Pinned a Active">
         {total === 0 ? (
           <p className="empty centered">
@@ -442,7 +505,7 @@ export function Sidebar({
               className={["sec", droppable("active") ? "can" : "", over === "active" ? "over" : ""].filter(Boolean).join(" ")}
               {...dropProps("active")}
             >
-              {head("active", "Aktivní")}
+              {head("active", "Aktivní", sections.active.length)}
               <div className="rows">
                 {rows(sections.active, "active")}
                 {sections.active.length === 0 && !searching && <p className="empty">Nic nečeká. Klid.</p>}
@@ -456,12 +519,11 @@ export function Sidebar({
         {shelf("working", "Working", sections.working, "active")}
         {shelf("snoozed", "Snoozed", sections.snoozed, "snoozed")}
         {shelf("settled", "Settled", sections.settled, "settled")}
-        <button type="button" className="sb-foot" aria-label="Nastavení" onClick={onSettings}>
-          <span>{ui?.workspace ? roleLabel[ui.workspace.members[ui.view.account.id]!] : "Nastavení"}</span>
-          <Icon name="settings" size="s" />
-        </button>
       </div>
-      {workspaceFooter}
+      <div className="sb-account">
+        <button type="button" className="account-profile" title={ui?.view.account.name ?? "Profil"} aria-label="Profil a nastavení účtu" onClick={onSettings}><Icon name="user" size="s" /></button>
+        <button type="button" className="icon-btn" aria-label="Nastavení" onClick={onSettings}><Icon name="settings" size="s" /></button>
+      </div>
       <div
         className="resize"
         role="separator"
