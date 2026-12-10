@@ -55,14 +55,24 @@ Worker běží jako služba `ai-hub-worker` pod aktuálním uživatelem a naslou
 Kód je v `~/.local/lib/ai-hub-worker`, konfigurace v `~/.config/ai-hub-worker/env` s oprávněním 0600. Povolené adresáře jsou ve výchozím stavu domovská složka a kapacita je 1. Před instalací je můžeš změnit přes `export AI_HUB_WORKER_ROOTS='/srv/ai-hub-work:/home/me/projects'` a `export AI_HUB_CAPACITY=2`. Další proměnné popisuje [konfigurace workeru](docs/workspaces.md#spuštění-workeru). Po změně konfiguračního souboru restartuj službu.
 
 ```sh
-systemctl --user status ai-hub-worker
-journalctl --user -u ai-hub-worker -f
-systemctl --user restart ai-hub-worker
+ai-hub-worker status
+ai-hub-worker start
+ai-hub-worker stop
+ai-hub-worker restart
+ai-hub-worker logs
 # Spouštění po startu stroje a běh i po odhlášení:
 sudo loginctl enable-linger "$USER"
 ```
 
-Odinstalace zastaví službu a odstraní kód i konfiguraci. Pracovní data v `~/.local/share/ai-hub-worker`, MySQL záznamy, projekty a přihlášení CLI ponechá. Registraci workeru odeber zvlášť v AI Hubu.
+Instalátor přidá příkaz `ai-hub-worker` do `~/.local/bin`. Pokud tento adresář nemáš v PATH, spusť `export PATH="$HOME/.local/bin:$PATH"` a přidej tento řádek do konfigurace svého shellu. Nápovědu zobrazíš přes `ai-hub-worker --help`, odinstalaci spustíš přes `ai-hub-worker uninstall`.
+
+U již nainstalovaného workeru doplníš příkaz bez přeinstalace:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- install-command
+```
+
+Odinstalace zastaví službu a odstraní kód, konfiguraci i ovládací příkaz. Pracovní data v `~/.local/share/ai-hub-worker`, MySQL záznamy, projekty a přihlášení CLI ponechá. Registraci workeru odeber zvlášť v AI Hubu.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- uninstall
