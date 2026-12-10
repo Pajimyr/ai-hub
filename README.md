@@ -40,6 +40,34 @@ npm start
 
 Stejné proměnné nastav i při `npm run worker`. Server a worker mají oddělené namespace. Chybějící nebo nedostupná MySQL zastaví spuštění, nepoužije se SQLite. Existující SQLite se při přechodu automaticky importuje. Připojení, namespace a migrace popisuje [dokumentace workspaces](docs/workspaces.md#výpadky-a-data).
 
+### Instalace samostatného workeru
+
+Na Linuxu se systemd spusť pod účtem, jehož přihlášení Claude/Codex má worker používat:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- install
+```
+
+Potřebuje Git, npm, Node 22.13+ a běžící uživatelský systemd. Skript stáhne zdrojový kód a nainstaluje npm závislosti. Na URL AI Hubu, token z **Nastavení → Workery → Připojit zařízení** a URL připravené MySQL 8+ databáze se zeptá v terminálu. Token a MySQL URL při zadávání nezobrazuje. CLI nainstaluj a přihlas samostatně, potom připojení workeru schval v AI Hubu.
+
+Worker běží jako služba `ai-hub-worker` pod aktuálním uživatelem. Kód je v `~/.local/lib/ai-hub-worker`, konfigurace v `~/.config/ai-hub-worker/env` s oprávněním 0600. Povolené adresáře jsou ve výchozím stavu domovská složka a kapacita je 1. Před instalací je můžeš změnit přes `export AI_HUB_WORKER_ROOTS='/srv/ai-hub-work:/home/me/projects'` a `export AI_HUB_CAPACITY=2`. Další proměnné popisuje [konfigurace workeru](docs/workspaces.md#spuštění-workeru). Po změně konfiguračního souboru restartuj službu.
+
+```sh
+systemctl --user status ai-hub-worker
+journalctl --user -u ai-hub-worker -f
+systemctl --user restart ai-hub-worker
+# Spouštění po startu stroje a běh i po odhlášení:
+sudo loginctl enable-linger "$USER"
+```
+
+Odinstalace zastaví službu a odstraní kód i konfiguraci. Pracovní data v `~/.local/share/ai-hub-worker`, MySQL záznamy, projekty a přihlášení CLI ponechá. Registraci workeru odeber zvlášť v AI Hubu.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- uninstall
+```
+
+Pro opětovnou instalaci nebo změnu verze nejdřív worker odinstaluj. Instalace používá větev `main`; jinou větev, tag nebo commit lze zvolit přes `export AI_HUB_WORKER_REF=…`. Skript nespouštěj přes `sudo`.
+
 ### Electron
 
 ```sh
