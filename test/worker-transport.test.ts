@@ -22,8 +22,10 @@ it("accepts inbound commands without a Hub URL and never re-executes a retried c
   }
   const launch = async () => {
     base = ""
+    const env = { ...process.env }
+    for (const key of ["AI_HUB_INSTALLATION", "AI_HUB_MYSQL_URL", "AI_HUB_PUBLIC_ORIGIN", "AI_HUB_HOST"]) delete env[key]
     child = spawn(process.execPath, ["--import", "tsx", "test/fixtures/worker.ts"], {
-      env: { ...process.env, AI_HUB_INSTALLATION: "local", AI_HUB_URL: "", AI_HUB_WORKER_HOST: "127.0.0.1", AI_HUB_WORKER_PORT: "0", AI_HUB_WORKER_TOKEN: token, AI_HUB_WORKER_DATA: dir, AI_HUB_WORKER_ROOTS: dir },
+      env: { ...env, AI_HUB_URL: "", AI_HUB_WORKER_HOST: "127.0.0.1", AI_HUB_WORKER_PORT: "0", AI_HUB_WORKER_TOKEN: token, AI_HUB_WORKER_DATA: dir, AI_HUB_WORKER_ROOTS: dir },
       stdio: ["ignore", "pipe", "pipe"]
     })
     child.stderr?.on("data", data => logs.push(String(data)))

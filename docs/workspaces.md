@@ -46,8 +46,7 @@ Pro instalaci jako uživatelskou službu systemd na Linuxu použij [instalační
 3. Nastav prostředí a spusť worker:
 
 ```sh
-export AI_HUB_INSTALLATION=self-hosted
-export AI_HUB_MYSQL_URL='mysql://ai_hub_worker:heslo@mysql:3306/ai_hub'
+export AI_HUB_INSTALLATION=local # SQLite; pro MySQL zvol self-hosted a nastav AI_HUB_MYSQL_URL
 export AI_HUB_WORKER_HOST=0.0.0.0
 export AI_HUB_WORKER_PORT=4318
 export AI_HUB_WORKER_TOKEN='vlastni-dlouhy-nahodny-token'
@@ -57,7 +56,7 @@ export AI_HUB_CAPACITY=2
 npm run worker
 ```
 
-`AI_HUB_WORKER_DATA` je pracovní adresář workeru, výchozí `~/.local/share/ai-hub-worker`. Trvalý spool samostatného self-hosted workeru je v MySQL. Každý registrovaný worker musí mít vlastní token, vlastní namespace databáze a vlastní pracovní adresář. Stejnou identitu workeru nespouštěj současně ve dvou procesech.
+`AI_HUB_WORKER_DATA` je pracovní adresář workeru, výchozí `~/.local/share/ai-hub-worker`. Výchozí úložiště workeru je SQLite v `AI_HUB_WORKER_DATA/ai-hub.sqlite`. Instalátor nabízí `sqlite/mysql`; Enter vybere SQLite. Volitelný režim self-hosted ukládá spool do MySQL. Každý registrovaný worker musí mít vlastní token, vlastní namespace databáze a vlastní pracovní adresář. Stejnou identitu workeru nespouštěj současně ve dvou procesech.
 
 Volitelně lze prostředky vymezit pro každý workspace zvlášť. `AI_HUB_WORKSPACE_ROOTS` je JSON objekt s ID workspace jako klíčem a seznamem absolutních adresářů jako hodnotou. Pokud klíč chybí, použije se `AI_HUB_WORKER_ROOTS`.
 
@@ -111,7 +110,7 @@ Nejasný HTTP výsledek po restartu nebo chybě spojení přejde do stavu `unkno
 Databáze se volí pro celou instalaci, nikoli podle typu jednotlivého workspace:
 
 - `AI_HUB_INSTALLATION=local` používá SQLite v `AI_HUB_DATA/ai-hub.sqlite`. To je výchozí režim lokálního serveru na loopbacku a desktopové aplikace. Workery spravované přímo v aplikaci používají stejnou databázi.
-- `AI_HUB_INSTALLATION=self-hosted` vyžaduje `AI_HUB_MYSQL_URL`. Samostatný worker standardně běží v tomto režimu. MySQL se automaticky zvolí také při nastaveném MySQL URL, veřejném originu nebo `AI_HUB_HOST` mimo loopback. Při chybě připojení ani zápisu se SQLite nepoužije.
+- `AI_HUB_INSTALLATION=self-hosted` vyžaduje `AI_HUB_MYSQL_URL`. Samostatný worker bez konfigurace používá SQLite; MySQL lze zvolit v instalátoru nebo těmito proměnnými. MySQL se automaticky zvolí také při nastaveném MySQL URL, veřejném originu nebo `AI_HUB_HOST` mimo loopback. Při chybě připojení ani zápisu se SQLite nepoužije.
 
 Použij MySQL 8+, databázi vytvoř předem a účtu dovol vytvářet tabulky a číst/zapisovat jejich obsah. Pro větší přílohy a spool nastav na serveru dostatečné `max_allowed_packet`, například `128M`. Přihlašovací údaje v URL musí být URL-encoded. Parametry připojení zpracovává mysql2, včetně TLS přes parametr `ssl`. Pro TLS s ověřením systémovou CA lze přidat `?ssl=%7B%7D`. Pro připojení k MySQL s vlastní CA je potřeba dodat odpovídající TLS konfiguraci; ověřování se automaticky nevypíná.
 

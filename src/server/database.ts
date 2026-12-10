@@ -17,7 +17,7 @@ const keyOf = (directory: string) => databaseLocation(directory).file
 const mysqlFor = (directory: string) => stores.get(keyOf(directory))
 
 export const databaseConfig = (role: "server" | "worker", env: Record<string, string | undefined> = process.env) => {
-  const mode = env.AI_HUB_INSTALLATION ?? (role === "worker" || env.AI_HUB_MYSQL_URL || env.AI_HUB_PUBLIC_ORIGIN || (env.AI_HUB_HOST && !["127.0.0.1", "localhost", "::1"].includes(env.AI_HUB_HOST)) ? "self-hosted" : "local")
+  const mode = env.AI_HUB_INSTALLATION ?? (env.AI_HUB_MYSQL_URL || env.AI_HUB_PUBLIC_ORIGIN || (env.AI_HUB_HOST && !["127.0.0.1", "localhost", "::1"].includes(env.AI_HUB_HOST)) ? "self-hosted" : "local")
   if (mode !== "local" && mode !== "self-hosted") throw new Error("AI_HUB_INSTALLATION musí být local nebo self-hosted")
   if (mode === "local") return { mode } as const
   if (!env.AI_HUB_MYSQL_URL) throw new Error("Self-hosted instalace vyžaduje AI_HUB_MYSQL_URL; SQLite se nepoužije")
