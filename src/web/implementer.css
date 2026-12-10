@@ -475,7 +475,7 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 
 /* Pen.dev variant C: tool output stays beside the conversation. */
 .assistant-split { min-width:0; }
-.assistant-split.inspecting { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:24px; align-items:start; }
+.assistant-split.inspecting { display:grid; grid-template-columns:minmax(0,1fr) 440px; gap:24px; align-items:start; }
 .assistant-stream { min-width:0; }
 .lane:has(.tool-inspector) { max-width:1240px; }
 .tool-call { display:flex; align-items:center; gap:9px; width:100%; min-height:34px; padding:6px 10px; text-align:left; color:var(--soft); border-radius:4px; font-size:14px; }
@@ -490,12 +490,25 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .tool-calls { margin:2px 0 12px; }
 .tool-inspector { min-width:0; border-left:1px solid var(--border); padding-left:24px; display:flex; flex-direction:column; gap:20px; font-size:14px; }
 .tool-inspector header { display:flex; justify-content:space-between; align-items:center; color:var(--soft); }
-.tool-inspector h3 { margin:0; font-size:20px; font-weight:500; overflow-wrap:anywhere; outline-offset:4px; }
+.tool-inspector h3 { margin:0; font-size:18px; font-weight:600; overflow-wrap:anywhere; outline-offset:4px; }
+.tool-inspector .inspector-title { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.tool-inspector .inspector-status.tool-done { color:var(--green); }
+.tool-inspector .inspector-status:is(.tool-error,.tool-denied) { color:var(--red); }
+.tool-inspector .inspector-subject pre { max-height:190px; border-left:3px solid var(--indigo); }
+.tool-inspector .inspector-subject p { margin:0; padding:10px 14px; background:var(--card); border-left:3px solid var(--indigo); font:13px/1.6 var(--font-mono); overflow-wrap:anywhere; }
+.tool-inspector [role=tabpanel] { display:flex; flex-direction:column; gap:14px; max-height:460px; overflow:auto; }
+.tool-inspector h4 { margin:0 0 6px; font:600 11px var(--font-mono); color:var(--indigo); overflow-wrap:anywhere; }
+.tool-inspector .inspector-empty { margin:0; color:var(--muted); font-size:13px; }
+.tool-inspector .line-number { display:inline-block; min-width:3ch; margin-right:12px; text-align:right; color:var(--muted); user-select:none; }
+.tool-inspector .tone-add { color:var(--green); }
+.tool-inspector .tone-remove { color:var(--red); }
+.tool-inspector .tone-change { color:var(--amber); }
 .tool-inspector .inspector-status { display:flex; align-items:center; gap:8px; margin:0; color:var(--soft); font-size:13px; }
 .tool-inspector [role=tablist] { display:flex; gap:22px; border-bottom:1px solid var(--border); }
 .tool-inspector [role=tab] { padding-bottom:10px; color:var(--muted); border-bottom:2px solid transparent; }
 .tool-inspector [aria-selected=true] { color:var(--fg); border-color:var(--fg); }
-.tool-inspector pre { margin:0; padding:14px; background:var(--card); white-space:pre-wrap; overflow-wrap:anywhere; max-height:460px; overflow:auto; font:13px/1.6 var(--font-mono); border-radius:3px; }
+.tool-inspector pre { margin:0; padding:14px; background:var(--card); white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; font:12.5px/1.65 var(--font-mono); font-variant-ligatures:none; border:1px solid var(--input); border-radius:6px; flex:none; }
+.tool-inspector pre code { background:none; padding:0; font-size:inherit; }
 .tool-inspector dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:14px; margin:0; font-size:13px; }
 .tool-inspector dt { color:var(--muted); }
 .tool-inspector dd { margin:0; overflow-wrap:anywhere; font-family:var(--font-mono); }
@@ -505,12 +518,10 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .composer .send:disabled { visibility:visible; }
 @container (max-width:1000px) {
   .assistant-split.inspecting { grid-template-columns:minmax(0,1fr); }
-  .tool-inspector { padding:18px 0; border-left:0; border-top:1px solid var(--border); }
 }
 .layout > main { container-type:inline-size; }
 @media (max-width:650px) {
   .assistant-split.inspecting { grid-template-columns:minmax(0,1fr); }
-  .tool-inspector { padding:18px 0; border-left:0; border-top:1px solid var(--border); }
   .composer .cf { gap:6px; padding:4px 12px 8px; }
 }
 
@@ -687,6 +698,10 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .settings .ws-run-actions .btn { text-decoration:none; color:var(--fg); background:var(--raised); border:0; }
 .settings .ws-run-actions .btn.danger { color:var(--red); background:var(--red-bg); }
 .settings .ws-list .ws-item small { font-family:var(--font-mono); font-size:11px; }
+dialog.tool-inspector[open] { position:fixed; inset:0; margin:auto; width:calc(100vw - 20px); max-width:none; height:fit-content; max-height:calc(100dvh - 32px); overflow-y:auto; padding:16px; gap:16px; border:1px solid var(--input); border-radius:10px; background:var(--bg); color:var(--fg); }
+dialog.tool-inspector::backdrop { background:rgb(0 0 0 / .6); }
+dialog.tool-inspector > * { flex:none; }
+dialog.tool-inspector [role=tabpanel] { max-height:none; overflow:visible; }
 .settings .ws-tab-panel > .empty { padding:24px 32px; margin:0; color:var(--muted); }
 
 /* Icon-only composer controls explain themselves on hover and keyboard focus. */
