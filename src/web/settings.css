@@ -121,3 +121,7 @@ dialog.folder-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
   .s-nav-label { padding: 0 8px; max-width: 100px; }
   .s-nav-group + .s-nav-group { border-left: 1px solid var(--border); margin-left: 8px; padding-left: 8px; }
 }
+
+.profile-details { display: grid; grid-template-columns: minmax(100px, 1fr) 2fr; gap: 12px 20px; }
+.profile-details dt { opacity: .7; }
+.profile-details dd { margin: 0; overflow-wrap: anywhere; }

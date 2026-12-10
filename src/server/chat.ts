@@ -46,6 +46,7 @@ type ChatEffect<A = void> = Effect.Effect<A, ChatError>
 export class Chat extends Context.Service<Chat, {
   readonly harnessView: (id: string, section: HarnessSection, sessionId?: string) => ChatEffect<HarnessView>
   readonly harnessAction: (id: string, action: HarnessAction) => ChatEffect<HarnessActionResult>
+  readonly refreshData: ChatEffect
   readonly refreshHarnesses: ChatEffect
   readonly events: Stream.Stream<ServerEvent>
   readonly createThread: (projectId: string | undefined, provider: HarnessId, model: string, automation?: boolean) => ChatEffect<Thread>
@@ -493,7 +494,14 @@ export const ChatLive = Layer.effect(
     // Right away (a snooze may have run out while the app was closed), then every few seconds.
     yield* Effect.forkScoped(Effect.forever(Effect.andThen(tick, Effect.sleep("15 seconds"))))
 
+    const refreshData = lock.withPermit(Effect.sync(() => {
+      if (store.refresh()) emit({ type: "snapshot", threads: store.threads(), settings: store.settings(), harnesses: harnessRuntime.infos, projects: projectInfos(), approvals: Object.fromEntries(store.threads().map(thread => [thread.id, approvalsFor(thread.id)])) })
+    }))
+    // Incoming relay changes update open clients without recreating agent runtimes.
+    if (harnessRuntime.remote) yield* Effect.forkScoped(Effect.forever(Effect.andThen(refreshData, Effect.sleep("1 second"))))
+
     return {
+      refreshData,
       refreshHarnesses,
       // Subscribe before reading the snapshot so nothing falls between the two.
       events: Stream.unwrap(

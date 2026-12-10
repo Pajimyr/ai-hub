@@ -1,3 +1,4 @@
+import { WorkspaceInvite } from "./Invitation.tsx"
 import { useState } from "react"
 import type { Workspace } from "../../shared/workspaces.ts"
 import { apiUrl, switchWorkspace, workspaceRequest } from "../workspace-api.ts"
@@ -15,13 +16,13 @@ export function WorkspaceGeneral() {
       <Heading
         title={workspace.name}
         hint={
-          workspace.kind === "local" ? "Lokální prostředí na tomto počítači" : "Sdílené prostředí se vzdálenými workery"
+          workspace.kind === "local" ? "Lokální prostředí na tomto počítači" : view.remoteSharing ? "Sdílené prostředí přes Evolu relay" : "Sdílené prostředí se vzdálenými workery"
         }
       />
       <div className="ws-fields">
         <dl className="ws-facts">
           <dt>Prostředí</dt>
-          <dd>{workspace.kind === "local" ? "Lokální" : "Serverové"}</dd>
+          <dd>{workspace.kind === "local" ? "Lokální" : "Sdílené"}</dd>
           <dt>Tvoje role</dt>
           <dd>{roleLabel[workspace.members[view.account.id]!]}</dd>
           <dt>ID</dt>
@@ -63,7 +64,7 @@ export function WorkspaceGeneral() {
               Prostředí
               <select value={kind} onChange={(event) => setKind(event.target.value as Workspace["kind"])}>
                 <option value="local">Lokální</option>
-                <option value="server">Serverové</option>
+                <option value="server">Sdílené</option>
               </select>
             </label>
             <button className="btn pri">Vytvořit workspace</button>
@@ -103,8 +104,7 @@ export function WorkspaceMembers() {
   const [chosen, setSelected] = useState<string>()
   // The first member is open by default, so the page never starts empty.
   const selected = chosen ?? Object.keys(workspace.members)[0]
-  const [name, setName] = useState("")
-  const [token, setToken] = useState("")
+
   const role = selected ? workspace.members[selected] : undefined
   const account = view.accounts.find((item) => item.id === selected)
   const label = account?.name ?? selected ?? "Členové"
@@ -123,33 +123,22 @@ export function WorkspaceMembers() {
               selected={selected === id}
               onClick={() => {
                 setSelected(id)
-                setToken("")
               }}
             />
           ))}
           <div className="ws-list-actions">
+            {workspace.kind === "local" && <p className="empty">Osobní workspace nelze sdílet. V přepínači vytvoř nový workspace a vyber Sdílené.</p>}
             {manager && workspace.kind === "server" && (
               <ListAdd
                 current={selected === "invite"}
                 onClick={() => {
                   setSelected("invite")
-                  setToken("")
-                }}
+                  }}
               >
-                Pozvat účet
+                Pozvat uživatele
               </ListAdd>
             )}
-            {owner && (
-              <ListAdd
-                current={selected === "new"}
-                onClick={() => {
-                  setSelected("new")
-                  setToken("")
-                }}
-              >
-                Nový účet
-              </ListAdd>
-            )}
+
           </div>
         </>
       }
@@ -159,7 +148,7 @@ export function WorkspaceMembers() {
       ) : (
         <>
           <Heading
-            title={selected === "new" ? "Nový účet" : selected === "invite" ? "Pozvat účet" : label}
+            title={selected === "invite" ? "Pozvat uživatele" : label}
             hint={role ? roleLabel[role] : "Přístup do workspace"}
           />
           <div className="ws-fields ws-scroll">
@@ -213,15 +202,15 @@ export function WorkspaceMembers() {
                   <div className="ws-danger-row">
                   <div className="ws-setting-copy">
                     <h3>{selected === view.account.id ? "Opustit workspace" : "Odebrat člena"}</h3>
-                    <p>{label} ztratí přístup do {workspace.name}.</p>
+                    <p>Odebrání ze seznamu neodvolá již předaný klíč. Přístup lze odvolat až přesunem dat pod nový SharedOwner.</p>
                   </div>
                   <button
                     className="btn danger"
                     onClick={() =>
                       confirm(
                         selected === view.account.id ? "Opustit workspace?" : "Odebrat člena?",
-                        `${label} ztratí přístup do ${workspace.name}.`,
-                        "Odebrat přístup",
+                        `${label} bude odebrán ze seznamu členů. Již předaný klíč zůstane funkční.`,
+                        "Odebrat ze seznamu",
                         async () => {
                           await action("member", { accountId: selected, role: "remove" })
                           if (selected === view.account.id) location.assign("/")
@@ -230,61 +219,13 @@ export function WorkspaceMembers() {
                       )
                     }
                   >
-                    {selected === view.account.id ? "Opustit" : "Odebrat přístup"}
+                    {selected === view.account.id ? "Opustit" : "Odebrat ze seznamu"}
                   </button>
                   </div>
                 )}
               </>
             )}
-            {selected === "invite" && (
-              <>
-                <p>Vyber konkrétní existující účet. Pozvánku přijme ve svém nastavení.</p>
-                {view.accounts
-                  .filter((item) => !workspace.members[item.id])
-                  .map((item) => (
-                    <div className="ws-line" key={item.id}>
-                      <span>{item.name}</span>
-                      <button
-                        className="btn"
-                        disabled={workspace.invitations.includes(item.id)}
-                        onClick={() => void run(() => action("invite", { accountId: item.id }))}
-                      >
-                        {workspace.invitations.includes(item.id) ? "Pozvánka odeslána" : "Pozvat"}
-                      </button>
-                    </div>
-                  ))}
-              </>
-            )}
-            {selected === "new" && (
-              <>
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault()
-                    void run(async () => {
-                      const result = await action<{ token: string }>("account", { name })
-                      setToken(`${location.origin}/api/login?token=${encodeURIComponent(result.token)}`)
-                      setName("")
-                    }, "Účet vytvořen. Ulož si jeho přihlašovací odkaz.")
-                  }}
-                >
-                  <label>
-                    Jméno účtu
-                    <input value={name} onChange={(event) => setName(event.target.value)} required />
-                  </label>
-                  <button className="btn pri">Vytvořit účet</button>
-                </form>
-                <p>Účet pak pozvi do workspace. Přihlašovací odkaz se zobrazí jen nyní.</p>
-                {token && (
-                  <label>
-                    Přihlašovací odkaz
-                    <textarea readOnly value={token} onFocus={(event) => event.target.select()} />
-                    <button className="btn" onClick={() => setToken("")}>
-                      Skrýt odkaz
-                    </button>
-                  </label>
-                )}
-              </>
-            )}
+            {selected === "invite" && <WorkspaceInvite />}
           </div>
         </>
       )}

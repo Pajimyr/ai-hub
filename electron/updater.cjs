@@ -87,7 +87,9 @@ function createUpdater({
 }
 const trustedUpdateSender = (event, origin) => {
   try {
-    return event.senderFrame === event.sender.mainFrame && new URL(event.senderFrame.url).origin === origin
+    const actual = new URL(event.senderFrame.url)
+    const expected = new URL(origin)
+    return event.senderFrame === event.sender.mainFrame && actual.protocol === expected.protocol && actual.host === expected.host
   } catch {
     return false
   }

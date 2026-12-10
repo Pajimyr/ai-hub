@@ -49,6 +49,7 @@ export interface Pipeline extends PipelineInput {
 export interface Workspace {
   id: string
   name: string
+  pendingSync?: boolean
   kind: "local" | "server"
   members: Record<string, Role>
   invitations: string[]
@@ -87,6 +88,8 @@ export interface WorkerInfo {
   ownerId: string
 }
 export interface WorkspacesView {
+  /** SharedOwner access is exchanged using a portable relay invitation. */
+  remoteSharing?: boolean
   canManageLocalWorkers?: boolean
   localProviders?: readonly HarnessRuntimeInfo[]
   localRoots?: string[]

@@ -2,6 +2,21 @@
 
 Implementace rozhodnutí z [mapy #3](https://github.com/Pajimyr/ai-hub/issues/3) a rozhodovacích ticketů #4, #5, #6, #8 a #9. Pro soubory platí uživatelem potvrzený výchozí režim k #27: adresář patří konkrétnímu workeru, přenos přes Git připravuje uživatel a automatická synchronizace souborů není zapnutá.
 
+## Pozvánka přes Evolu relay
+
+1. V Nastavení → Evolu relays nastav vlastní relay.
+2. Vytvoř workspace typu Sdílené. V Nastavení → Členové → Pozvat uživatele klikni na Vytvořit pozvánku.
+3. Zkopíruj celý kód a předej ho druhému uživateli.
+4. Příjemce se přihlásí svou identitou. V přepínači workspace otevře Přijmout pozvánku, vloží kód a potvrdí přijetí.
+
+Pozvánka obsahuje klíč konkrétního SharedOwner, ID workspace a adresy relayů. Osobní mnemonic ani přihlašovací údaje workerů neobsahuje. Příjemce uloží přístup do své databáze a přidá uvedené relays ke své konfiguraci. Členství se zapíše pod SharedOwner a objeví se u ostatních členů po synchronizaci. Při čekání na data aplikace zobrazí stav načítání workspace. Stejnou pozvánku lze přijmout opakovaně bez duplicitního workspace nebo změny již přidělené role.
+
+Každá instalace otevírá pouze přihlášený účet a jeho vlastní databázi. Aplikace neprohledává ostatní účty na PC a nezprostředkovává přístup k jejich databázím. Změny workspace přicházejí přes relay a aktualizují otevřené rozhraní. Přijatá data jsou dostupná z lokální kopie i po vypnutí aplikace vlastníka. Osobní workspace se nesdílí.
+
+Pozvánka poskytuje čtení i zápis. Každý její držitel má klíč workspace. Role v aplikaci nejsou kryptografické omezení klíče a odebrání člena ze seznamu tento klíč neodvolá. Skutečné odvolání vyžaduje nový SharedOwner a přesun dat. Pozvánky proto předávej jen zamýšleným spolupracovníkům.
+
+`test/desktop-sharing.test.ts` používá skutečný Evolu relay a dvě oddělené instalační složky. Ověřuje přenos pozvánky, změny oběma směry, soukromá data, opakované přijetí, restart příjemce i odstranění původního lokálního mechanismu. `npm run test:desktop` po buildu ověřuje vytvoření a přijetí kódu přes rozhraní dvou izolovaných aplikací Electronu.
+
 ## Použití
 
 Přepínač v horní liště nabízí dostupné workspaces a odkaz do nastavení. Správa je záložkou **Workspace** ve stávajícím nastavení a obsahuje členy, vzdálené MCPs, katalog a instalované skills, workery, přehled práce a u serverové varianty také pipelines. Přepnutí zachová běžící práci v původním workspace. Projekty, thready, přílohy a nastavení jsou oddělené. Stávající data se objeví v původním lokálním workspace, bez přesouvání či přepisování historie.
@@ -22,7 +37,6 @@ Výchozí spuštění zůstává `npm start` na `127.0.0.1:4317`. Server lze pro
 
 ```sh
 AI_HUB_INSTALLATION=self-hosted \
-AI_HUB_MYSQL_URL='mysql://ai_hub:heslo@mysql:3306/ai_hub' \
 AI_HUB_HOST=0.0.0.0 \
 AI_HUB_PUBLIC_ORIGIN=https://hub.example.com \
 AI_HUB_WORK_ROOT=/srv/ai-hub-work \
@@ -31,7 +45,7 @@ npm start
 
 `AI_HUB_PUBLIC_ORIGIN` určuje povolený Host a Origin. Proxy musí zachovat Host a podporovat SSE. Vzdáleně používej HTTPS. `AI_HUB_DATA` určuje datový adresář serveru. `AI_HUB_WORK_ROOT` je absolutní základ adresářů pro thready bez projektu **na workerech**, ne adresář synchronizovaný ze serveru. Na každém vybraném workeru musí být tento základ povolený a dostupný.
 
-První účet vlastní původní lokální workspace a používá dosavadní token. Další účet vytvoří vlastník v dialogu správy. Zobrazený přihlašovací odkaz předá konkrétnímu člověku. Přihlášení používá HttpOnly cookie, s HTTPS také Secure. Pozvánka na tento konkrétní účet se musí přijmout. Veřejná registrace není podporována.
+V Electronu se každý uživatel registruje samostatně nebo obnoví svou identitu pomocí mnemonic. Přístup do sdíleného workspace předá vlastník přenosnou pozvánkou popsanou výše. Nabídka vytváření dalších účtů přihlašovacím tokenem ani výběr lokálních účtů se v rozhraní nepoužívá. Volitelný webový transport má vlastní autentizaci pomocí HttpOnly cookie, s HTTPS také Secure.
 
 Vlastník jmenuje správce, schvaluje workery, maže workspace a navrhuje převod vlastnictví. Nový vlastník převod přijme. Správce spravuje členy, MCPs, skills a pipelines. Člen používá nástroje a zadává práci. Člen schvaluje a zastavuje vlastní běhy, správce a vlastník také cizí. Všichni členové vidí celou práci workspace. Odebrání člena ruší další API přístup i doručování SSE a zastavuje jeho běhy. Odpojený worker obdrží zastavení při dalším spojení z AI Hubu.
 
@@ -46,7 +60,6 @@ Pro instalaci jako uživatelskou službu systemd na Linuxu použij [instalační
 3. Nastav prostředí a spusť worker:
 
 ```sh
-export AI_HUB_INSTALLATION=local # SQLite; pro MySQL zvol self-hosted a nastav AI_HUB_MYSQL_URL
 export AI_HUB_WORKER_HOST=0.0.0.0
 export AI_HUB_WORKER_PORT=4318
 export AI_HUB_WORKER_TOKEN='vlastni-dlouhy-nahodny-token'
@@ -56,7 +69,7 @@ export AI_HUB_CAPACITY=2
 npm run worker
 ```
 
-`AI_HUB_WORKER_DATA` je pracovní adresář workeru, výchozí `~/.local/share/ai-hub-worker`. Výchozí úložiště workeru je SQLite v `AI_HUB_WORKER_DATA/ai-hub.sqlite`. Instalátor nabízí `sqlite/mysql`; Enter vybere SQLite. Volitelný režim self-hosted ukládá spool do MySQL. Každý registrovaný worker musí mít vlastní token, vlastní namespace databáze a vlastní pracovní adresář. Stejnou identitu workeru nespouštěj současně ve dvou procesech.
+`AI_HUB_WORKER_DATA` je pracovní adresář workeru, výchozí `~/.local/share/ai-hub-worker`. Worker ukládá svou frontu do SQLite v `AI_HUB_WORKER_DATA/ai-hub.sqlite`. Každý registrovaný worker musí mít vlastní token a vlastní pracovní adresář. Stejnou identitu workeru nespouštěj současně ve dvou procesech.
 
 Volitelně lze prostředky vymezit pro každý workspace zvlášť. `AI_HUB_WORKSPACE_ROOTS` je JSON objekt s ID workspace jako klíčem a seznamem absolutních adresářů jako hodnotou. Pokud klíč chybí, použije se `AI_HUB_WORKER_ROOTS`.
 
@@ -107,28 +120,19 @@ Potvrzená fronta, události, verze konfigurace, průběh workerů, schválení 
 
 Nejasný HTTP výsledek po restartu nebo chybě spojení přejde do stavu `unknown`. Uživatel ověří účinek a potvrdí dokončení, nebo výslovně dovolí opakování s rizikem dvojího provedení. Úspěšné kroky se při opakování selhaného kroku neopakují. Pozdní výstup opuštěného agenta zůstává u původního běhu, dostupný přes „Průběh běhu“, a neposune pipeline.
 
-Databáze se volí pro celou instalaci, nikoli podle typu jednotlivého workspace:
+Server používá Evolu pro lokální i self-hosted instalaci. `AI_HUB_INSTALLATION` mění výchozí typ workspace, nikoli databázový backend. Data jsou v `AI_HUB_DATA/evolu`; adresář obsahuje identitu s oprávněním 0600 a soubory spravované Evolu. Relay zatím není nakonfigurovaný.
 
-- `AI_HUB_INSTALLATION=local` používá SQLite v `AI_HUB_DATA/ai-hub.sqlite`. To je výchozí režim lokálního serveru na loopbacku a desktopové aplikace. Workery spravované přímo v aplikaci používají stejnou databázi.
-- `AI_HUB_INSTALLATION=self-hosted` vyžaduje `AI_HUB_MYSQL_URL`. Samostatný worker bez konfigurace používá SQLite; MySQL lze zvolit v instalátoru nebo těmito proměnnými. MySQL se automaticky zvolí také při nastaveném MySQL URL, veřejném originu nebo `AI_HUB_HOST` mimo loopback. Při chybě připojení ani zápisu se SQLite nepoužije.
+Schémata jsou v `src/shared/evolu`. Serverový interní storage thread hostuje adaptéry Evolu a odděluje jejich asynchronní IO od služeb serveru. Není to vzdálený výpočetní worker. Uživatelé, workery, workspace, členství, pozvánky, pipelines, projekty, thready a zprávy mají samostatné záznamy. Stav front a běhů je rovněž v Evolu. Přílohy jsou rozdělené do bloků. Doplňková metadata zachovávají existující API formát a externí ID.
 
-Použij MySQL 8+, databázi vytvoř předem a účtu dovol vytvářet tabulky a číst/zapisovat jejich obsah. Pro větší přílohy a spool nastav na serveru dostatečné `max_allowed_packet`, například `128M`. Přihlašovací údaje v URL musí být URL-encoded. Parametry připojení zpracovává mysql2, včetně TLS přes parametr `ssl`. Pro TLS s ověřením systémovou CA lze přidat `?ssl=%7B%7D`. Pro připojení k MySQL s vlastní CA je potřeba dodat odpovídající TLS konfiguraci; ověřování se automaticky nevypíná.
+Každý workspace má náhodný SharedOwner a jeho přístupový klíč je uložený pod identitou instalace. Nastavení patří odvozenému shardu. Server dále kontroluje oprávnění účtů a workerů pro HTTP operace. Členství v tabulce samo o sobě není kryptografické udělení nebo odvolání přístupu. Prohlížečový EvoluAppProvider spravuje svou lokální identitu; operace backendu používají autorizované HTTP API. Není mezi nimi automaticky zapnutá synchronizace.
 
-MySQL používá InnoDB tabulky `ai_hub_documents` a `ai_hub_attachments`. Obsah je stejný jako v SQLite tabulkách `documents` a `attachments`: účty, členství, konfigurace, projekty, thready, zprávy, workery, fronta, pipelines, přihlašovací token, spool a binární přílohy. Stavové dokumenty jsou v databázi uložené jako JSON text. Přílohy se načítají jednotlivě jako BLOB, nikoli všechny do paměti při startu.
+Samostatný výpočetní worker je aplikace mimo Evolu klienta. Má vlastní SQLite `AI_HUB_WORKER_DATA/ai-hub.sqlite` pro přijaté úlohy, události a potvrzení příkazů. Zápisy používají `synchronous=FULL`; po restartu worker obnoví frontu a nespouští automaticky znovu nedokončené běhy. Jeho registrace, vlastník a přiřazení do workspace zůstávají na serveru v Evolu. Pracovní adresáře, CLI sessions, přihlášení a kopie souborů zůstávají na zařízení workeru.
 
-`AI_HUB_DATABASE_NAMESPACE` odděluje instalace ve stejné MySQL databázi. Výchozí namespace serveru je `server`, worker má stabilní namespace odvozený z jeho tokenu. Více serverů musí mít odlišné namespace nebo samostatné databáze. Pro worker lze nastavit vlastní stálý název, například `worker-vps-1`. Jeden namespace smí používat pouze jeden proces; připojení drží MySQL advisory lock. Worker se připojuje vlastními údaji a nemusí používat stejnou databázi jako server. Databáze se nikam automaticky nereplikuje.
+Před migrací zastav původní server a zálohuj datový adresář. Stará serverová SQLite se otevře pouze pro čtení, importuje do Evolu a přejmenuje na `ai-hub.sqlite.pre-evolu`. Původní JSON soubory a token se po zápisu přejmenují na `.pre-evolu`. Při chybě zůstanou zdroje zachované; import lze opakovat. ID a přihlašovací tokeny se zachovávají. Staré adresáře příloh se importují při startu.
 
-Při přechodu na MySQL nejdřív zastav původní proces a spusť ho nad stejným `AI_HUB_DATA`, u workeru `AI_HUB_WORKER_DATA`, s novou konfigurací. Původní SQLite se importuje v jedné MySQL transakci včetně všech workspace a příloh a po úspěšném commitu se odstraní. Pokud vybraný namespace už obsahuje odlišná data, import se zastaví a SQLite zůstane zachovaná. Použij prázdný namespace. Opačná migrace z MySQL do SQLite není automatická.
+Pro jednorázový import MySQL spusť `npm run migrate:mysql` s původním `AI_HUB_MYSQL_URL`, `AI_HUB_DATABASE_NAMESPACE` a cílovým `AI_HUB_DATA`. Nástroj vyžaduje vývojové závislosti a původní MySQL nemění. Po úspěchu odstraň MySQL proměnné z konfigurace serveru. Produkční server MySQL neotevírá.
 
-Původní `data.json`, `workspaces.json`, `workers.json`, `pipelines.json`, soubor `token`, `spool.json` a adresáře příloh se importují do zvolené databáze. Zdroj se odstraní až po potvrzeném zápisu. Nečitelný JSON nebo neplatný formát zastaví spuštění a původní soubor zůstane zachovaný. Migrace se dá zopakovat po přerušení. Existující záznam má přednost před starým JSON souborem. Import zachovává přihlašovací tokeny a ID.
-
-HTTP odpověď potvrzující změnu, předání práce workeru a spuštění HTTP kroku pipeline čekají na potvrzený zápis. Při výpadku MySQL server nevrací úspěšná potvrzení; worker při chybě ukládání průběhu přeruší agenty. Po obnovení databáze restartuj dotčený proces. SQLite používá synchronizaci FULL a soubor s oprávněním 0600. Plánovač i úložiště zůstávají určené pro jeden proces řídicího serveru a jeden proces na identitu workeru.
-
-Pracovní adresáře projektů a threadů zůstávají na workeru. Agenti potřebují soubory přímo na disku. Totéž platí pro odvozené pracovní kopie skills a příloh. Server vytváří kopie příloh a náhledy v dočasném adresáři systému a při běžném ukončení je odstraní. Jejich trvalým zdrojem je databáze. Samostatný worker má pracovní kopie pod `files/` a `skill-snapshots/`; obsah doručených úloh zůstává i v databázi spoolu. Nativní sessions a přihlášení providerů nadále spravují jejich CLI. Prohlížeč ukládá místní preference rozhraní do localStorage a přihlášení do cookie.
-
-Pro zálohu lokální instalace zastav server a zkopíruj `ai-hub.sqlite`. U MySQL použij konzistentní zálohu InnoDB, například `mysqldump --single-transaction`. Samostatně zálohuj databáze vzdálených workerů, projektové adresáře a požadované nativní sessions providerů. Horizontální replikace, automatické čištění historie, kvóty, účetní přehled nákladů a externí identity nejsou součástí tohoto prototypu. Testy používají Demo agenta; placené běhy Claude a Codex se při `npm run check` nespouštějí.
-
-Integrační testy MySQL spustíš příkazem `AI_HUB_TEST_MYSQL_URL='mysql://…/testovaci_databaze' npm test`. Testy používají samostatné namespace a ověřují migraci, skutečný zápis před HTTP potvrzením, oddělení workeru, výpadek spojení, přílohy a restart serveru během schvalování. Testovací účet pro simulaci výpadku potřebuje možnost ukončit vlastní připojení.
+Pro zálohu zastav server a zkopíruj celý adresář `evolu`, včetně identity. Bez identity nelze databázi obnovit. Samostatně zálohuj SQLite vzdálených workerů a projektové adresáře. HTTP odpovědi a předání práce čekají na potvrzené uložení. Plánovač je určený pro jeden serverový proces na datový adresář. Testy používají Demo agenta a nespouštějí placená volání.
 
 ## Konfigurace providerů workeru
 
@@ -136,7 +140,7 @@ U vybraného workeru rozbal **Nastavení providerů → Konfigurace providera**.
 
 Konfigurace se používá při skutečném volání oficiálních SDK. Prázdné cesty a prostředí zachovají nativní přihlášení. Jiný konfigurační adresář umožní použít jiný již přihlášený účet. Každý worker má vlastní konfiguraci; změna nezasahuje do prostředí ostatních workerů ani do už běžícího SDK procesu. U vzdáleného workeru se změny doručí při jeho příštím spojení a použijí pro nové běhy.
 
-Proměnné se ukládají do souboru workerů s oprávněním 0600. Klient dostává jen jejich názvy a maskované hodnoty. Nezměněná maskovaná hodnota při uložení zachová původní hodnotu. Odebrání proměnné obnoví její dědění z prostředí zařízení. Kontrola lokálního CLI ověřuje verzi a stav nativního přihlášení, nespouští AI tah.
+Proměnné se ukládají do soukromých záznamů workeru v Evolu. Klient dostává jen jejich názvy a maskované hodnoty. Nezměněná maskovaná hodnota při uložení zachová původní hodnotu. Odebrání proměnné obnoví její dědění z prostředí zařízení. Kontrola lokálního CLI ověřuje verzi a stav nativního přihlášení, nespouští AI tah.
 
 Návrh vychází z T3 Code, zejména `packages/contracts/src/settings.ts` a `apps/web/src/components/settings/ProviderInstanceCard.tsx`. Nejde o úplnou kopii T3 Code: konfigurace je jedna pro každý typ providera na workeru, nemá více instancí stejného typu na jediném workeru, T3 shadow-home se sdíleným stavem, instalační/aktualizační a přihlašovací průvodce ani plánovač idle kompakce. Codex SDK neposkytuje obecné argumenty procesu app-serveru. Claude SDK nepřijímá vlastní config directory v pomocných filesystem funkcích pro seznam/historii/větvení sessions a čtení konfigurace; při vlastním home jsou tyto funkce vypnuté. Samotné SDK běhy a resume vlastní home používají.
 

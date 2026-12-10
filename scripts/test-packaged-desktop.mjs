@@ -1,0 +1,37 @@
+import { spawn } from "node:child_process"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { once } from "node:events"
+import { chromium } from "playwright-core"
+import assert from "node:assert/strict"
+
+const directory = await mkdtemp(join(tmpdir(), "ai-hub-packaged-desktop-"))
+const child = spawn(resolve(process.argv[2] ?? "release/linux-unpacked/ai-hub"), ["--no-sandbox", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0"], {
+  env: { ...process.env, XDG_CONFIG_HOME: join(directory, "config"), AI_HUB_DESKTOP_DATA: join(directory, "data"), XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "ai-hub-unavailable" },
+  stdio: ["ignore", "ignore", "pipe"]
+})
+let logs = "", browser
+child.stderr.on("data", data => { logs += String(data) })
+try {
+  const deadline = Date.now() + 20000
+  let endpoint
+  while (!(endpoint = /DevTools listening on (ws:\/\/127\.0\.0\.1:[^\s]+)/.exec(logs)?.[1])) {
+    if (Date.now() > deadline || child.exitCode !== null) throw new Error("Packaged desktop did not open: " + logs.slice(-1500))
+    await new Promise(done => setTimeout(done, 100))
+  }
+  browser = await chromium.connectOverCDP(endpoint, { timeout: 15000 })
+  const context = browser.contexts()[0]
+  let page
+  while (!(page = context.pages().find(candidate => candidate.url().startsWith("ai-hub://app")))) {
+    if (Date.now() > deadline) throw new Error("Packaged desktop did not open the local protocol")
+    await new Promise(done => setTimeout(done, 100))
+  }
+  await page.getByRole("heading", { name: "Vítej v AI Hubu" }).waitFor()
+  assert.equal(await page.locator('input[name="firstName"]').count(), 1)
+  console.log("Packaged desktop starts over X11 with unavailable Wayland and opens registration using the local protocol.")
+} finally {
+  await browser?.close()
+  if (child.exitCode === null) { const exited = once(child, "exit"); child.kill("SIGTERM"); const forced = setTimeout(() => child.kill("SIGKILL"), 3000); await exited; clearTimeout(forced) }
+  await rm(directory, { recursive: true, force: true })
+}

@@ -1,15 +1,16 @@
+import { fileURLToPath } from "node:url"
 import { browserRoutes } from "./browser/routes.ts"
 import { initializeDatabase, flushDatabase, closeDatabase } from "./database.ts"
 import { NodeHttpPlatform, NodeServices } from "@effect/platform-node"
 import { Layer, ManagedRuntime } from "effect"
-import { Etag, HttpRouter } from "effect/http"
+import { Etag, HttpRouter, HttpStaticServer } from "effect/http"
 import { apiRoutes } from "./http.ts"
 import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 import { Hub, WorkspaceHub } from "./workspaces/hub.ts"
 import { databaseMiddleware, PipelineService, workspaceGuard, workspaceRoutes } from "./workspaces/http.ts"
 import { Pipelines } from "./workspaces/pipelines.ts"
 
-/** All Next.js handlers share the workspace-aware services in this process. */
+/** HTTP requests share workspace services and agent lifecycles in this process. */
 export const createApplication = (dataDir: string, token: string, harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
   const runtime = ManagedRuntime.make(harnessLayer)
   const initialized = (async () => {
@@ -26,7 +27,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
       void Promise.all([hub.tickLocalWorkers(), pipelines.tick()]).catch(console.error).finally(() => { ticking = false })
     }, 1000)
     timer.unref()
-    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, browserRoutes, databaseMiddleware).pipe(
+    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, browserRoutes, databaseMiddleware, ...(process.env.NODE_ENV === "production" ? [HttpStaticServer.layer({ root: process.env.AI_HUB_WEB_ROOT ?? fileURLToPath(new URL("./public/", import.meta.url)), spa: true })] : [])).pipe(
       Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines))),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
     )
@@ -35,8 +36,12 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
   })()
   return {
     ready: async () => (await initialized).hub.chat("local"),
+    hub: async () => (await initialized).hub,
     handle: async (request: Request) => {
       const { hub, web } = await initialized
+      hub.disk.refresh()
+      const selected = new URL(request.url).searchParams.get("workspace") ?? "local"
+      if (hub.runtimes.has(selected)) await hub.runtime(selected).runPromise((await hub.chat(selected)).refreshData)
       return new URL(request.url).pathname === "/api/browser/mcp" ? hub.browserMcp.handle(request) : web.handler(request)
     },
     dispose: async () => {

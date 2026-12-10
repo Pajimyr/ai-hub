@@ -13,18 +13,16 @@ usage() {
 Usage: bash worker.sh [install|install-command|uninstall|status|start|stop|restart|logs|--help]
 After installation: ai-hub-worker status|start|stop|restart|logs|uninstall
 
-Linux with a running systemd user manager, Git, npm and Node >=22.13 required.
+Linux with a running systemd user manager, Git, npm and Node >=24.20 required.
 Run as the user whose Claude/Codex login the worker should use, without sudo.
 Install prompts on /dev/tty; environment variables also work for automation:
-  AI_HUB_WORKER_DATABASE (sqlite or mysql; default: sqlite)
-  AI_HUB_MYSQL_URL (required only for mysql)
   AI_HUB_WORKER_TOKEN (generated if omitted; paste it into AI Hub)
   AI_HUB_WORKER_HOST (default: 0.0.0.0), AI_HUB_WORKER_PORT (default: 4318)
   AI_HUB_WORKER_ROOTS (default: $HOME), AI_HUB_WORKSPACES (default: empty)
   AI_HUB_CAPACITY (default: 1), AI_HUB_WORKER_DATA (default: ~/.local/share/ai-hub-worker)
-  AI_HUB_DATABASE_NAMESPACE, AI_HUB_WORKSPACE_ROOTS (optional)
+  AI_HUB_WORKSPACE_ROOTS (optional)
   AI_HUB_WORKER_REF (default: main; Git branch, tag or commit)
-Uninstall preserves worker data, MySQL records, projects and CLI logins.
+Uninstall preserves worker data, projects and CLI logins.
 HELP
 }
 case "${1:-install}" in
@@ -94,13 +92,13 @@ if [[ "$action" == uninstall ]]; then
     rm -f -- "$control"
   fi
   rm -rf -- "$app" "$config"
-  printf '%s\n' 'Worker uninstalled. Data, MySQL records and projects were preserved.'
+  printf '%s\n' 'Worker uninstalled. Data and projects were preserved.'
   exit 0
 fi
 for tool in git node npm; do
   command -v "$tool" >/dev/null || fail "$tool is required; install it first."
 done
-node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22 || a===22 && b>=13 ? 0 : 1)' || fail 'Node >=22.13 is required.'
+node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>24 || a===24 && b>=20 ? 0 : 1)' || fail 'Node >=24.20 is required.'
 [[ ! -e "$app" && ! -e "$config" && ! -e "$unit" ]] || fail 'Worker already installed or a previous install is incomplete. Uninstall first; data will be preserved.'
 [[ ! -e "$control" && ! -L "$control" ]] || fail "Command already exists: $control"
 prompt() {
@@ -117,27 +115,6 @@ prompt() {
   [[ -n "$value" ]] || fail "$name must not be empty."
   printf -v "$name" '%s' "$value"
 }
-if [[ -z "${AI_HUB_WORKER_DATABASE:-}" ]]; then
-  [[ -r /dev/tty ]] || fail 'Set AI_HUB_WORKER_DATABASE=sqlite or mysql before running this script.'
-  printf 'Worker database [sqlite/mysql] (default: sqlite): ' >/dev/tty
-  IFS= read -r AI_HUB_WORKER_DATABASE </dev/tty
-fi
-case "${AI_HUB_WORKER_DATABASE,,}" in
-  ''|sqlite|1)
-    export AI_HUB_INSTALLATION=local
-    unset AI_HUB_MYSQL_URL
-    ;;
-  mysql|2)
-    export AI_HUB_INSTALLATION=self-hosted
-    prompt AI_HUB_MYSQL_URL 'Worker MySQL URL (mysql://user:password@host/database)' secret
-    export AI_HUB_MYSQL_URL
-    node --input-type=module -e '
-const db = new URL(process.env.AI_HUB_MYSQL_URL);
-if (db.protocol !== "mysql:" || !db.hostname || db.pathname.length < 2) throw Error("Invalid MySQL URL");
-' 2>/dev/null || fail 'Invalid MySQL URL.'
-    ;;
-  *) fail 'Worker database must be sqlite or mysql.' ;;
-esac
 AI_HUB_WORKER_TOKEN="${AI_HUB_WORKER_TOKEN:-$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')}"
 AI_HUB_WORKER_HOST="${AI_HUB_WORKER_HOST:-0.0.0.0}"
 AI_HUB_WORKER_PORT="${AI_HUB_WORKER_PORT:-4318}"
@@ -156,7 +133,7 @@ mkdir -p -- "$(dirname "$app")" "$config" "$(dirname "$unit")"
 git clone --quiet https://github.com/Pajimyr/ai-hub.git "$app"
 git -C "$app" checkout --quiet "${AI_HUB_WORKER_REF:-main}"
 (cd "$app" && npm ci --omit=dev)
-for name in AI_HUB_INSTALLATION AI_HUB_WORKER_HOST AI_HUB_WORKER_PORT AI_HUB_WORKER_TOKEN AI_HUB_MYSQL_URL AI_HUB_WORKER_DATA AI_HUB_WORKER_ROOTS AI_HUB_WORKSPACES AI_HUB_CAPACITY AI_HUB_DATABASE_NAMESPACE AI_HUB_WORKSPACE_ROOTS; do
+for name in AI_HUB_WORKER_HOST AI_HUB_WORKER_PORT AI_HUB_WORKER_TOKEN AI_HUB_WORKER_DATA AI_HUB_WORKER_ROOTS AI_HUB_WORKSPACES AI_HUB_CAPACITY AI_HUB_WORKSPACE_ROOTS; do
   if [[ -v "$name" ]]; then printf 'export %s=%q\n' "$name" "${!name}"; fi
 done >"$config/env"
 # Capture CLI/runtime locations, including Node installed through nvm/fnm.

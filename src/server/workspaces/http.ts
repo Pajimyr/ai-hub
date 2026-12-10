@@ -1,3 +1,4 @@
+import { storageRequest } from "../evolu/client.ts"
 import { flushDatabase } from "../database.ts"
 import { homedir } from "node:os"
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto"
@@ -19,6 +20,7 @@ export class Actor extends Context.Service<Actor, { workspaceId: string; account
 export class PipelineService extends Context.Service<PipelineService, Pipelines>()("ai-hub/Pipelines") {}
 const Action = Schema.Struct({
   op: Schema.String,
+  inviteCode: Schema.optionalKey(Schema.String),
   endpoint: Schema.optionalKey(Schema.String),
   token: Schema.optionalKey(Schema.String),
   providerId: Schema.optionalKey(HarnessId),
@@ -108,6 +110,17 @@ export const workspaceRoutes = Layer.mergeAll(
         who = actor.accountId
       return yield* attempt(async () => {
         switch (input.op) {
+          case "create-invitation": {
+            const workspace = hub.manage(id, who)
+            if (workspace.kind !== "server") throw new HubError(409, "Osobní workspace nelze sdílet.")
+            return { code: storageRequest({ action: "exportInvitation", directory: hub.dataDir, workspaceId: id, name: workspace.name }) }
+          }
+          case "import-invitation": {
+            const account = hub.disk.value.accounts.find(candidate => candidate.id === who)!
+            const result = storageRequest({ action: "importInvitation", directory: hub.dataDir, code: input.inviteCode, accountId: who, name: account.name })
+            hub.disk.refresh()
+            return result
+          }
           case "account": {
             // Provision a specific account; return its login token once to the owner.
             hub.manage(id, who, true)
