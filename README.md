@@ -30,7 +30,7 @@ Build vytváří samostatný Next.js server v `dist/web`, včetně backendu, sta
 
 ### Self-hosted instalace
 
-Lokální instalace používá SQLite. Self-hosted server a samostatný worker používají MySQL 8+:
+Lokální instalace používá SQLite. Samostatný worker standardně používá také SQLite. Self-hosted server používá MySQL 8+, kterou lze volitelně zapnout i pro worker:
 
 ```sh
 AI_HUB_INSTALLATION=self-hosted \
@@ -38,7 +38,7 @@ AI_HUB_MYSQL_URL='mysql://ai_hub:heslo@mysql:3306/ai_hub' \
 npm start
 ```
 
-Stejné proměnné nastav i při `npm run worker`. Server a worker mají oddělené namespace. Chybějící nebo nedostupná MySQL zastaví spuštění, nepoužije se SQLite. Existující SQLite se při přechodu automaticky importuje. Připojení, namespace a migrace popisuje [dokumentace workspaces](docs/workspaces.md#výpadky-a-data).
+Pro worker s MySQL nastav stejné proměnné při `npm run worker`. Server a worker mají oddělené namespace. Chybějící nebo nedostupná MySQL zastaví spuštění, nepoužije se SQLite. Existující SQLite se při přechodu automaticky importuje. Připojení, namespace a migrace popisuje [dokumentace workspaces](docs/workspaces.md#výpadky-a-data).
 
 ### Instalace samostatného workeru
 
@@ -48,7 +48,7 @@ Na Linuxu se systemd spusť pod účtem, jehož přihlášení Claude/Codex má 
 curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- install
 ```
 
-Potřebuje Git, npm, Node 22.13+ a běžící uživatelský systemd. Skript stáhne zdrojový kód a nainstaluje npm závislosti. Zeptá se pouze na URL připravené MySQL 8+ databáze, při zadávání ji nezobrazuje. Token vytvoří automaticky a vypíše ho po instalaci. V AI Hubu otevři **Nastavení → Workery → Připojit zařízení** a zadej síťovou adresu workeru a tento token. AI Hub navazuje spojení na worker; worker adresu AI Hubu nepotřebuje. CLI nainstaluj a přihlas samostatně, potom worker přiřaď k workspace.
+Potřebuje Git, npm, Node 22.13+ a běžící uživatelský systemd. Skript stáhne zdrojový kód a nainstaluje npm závislosti. Nabídne výběr `sqlite/mysql`. Enter zvolí SQLite bez další konfigurace, data se ukládají do `~/.local/share/ai-hub-worker/ai-hub.sqlite`. Při volbě MySQL se zeptá na URL připravené MySQL 8+ databáze, při zadávání ji nezobrazuje. Pro automatizaci nastav `AI_HUB_WORKER_DATABASE=sqlite` nebo `mysql`. Token vytvoří automaticky a vypíše ho po instalaci. V AI Hubu otevři **Nastavení → Workery → Připojit zařízení** a zadej síťovou adresu workeru a tento token. AI Hub navazuje spojení na worker; worker adresu AI Hubu nepotřebuje. CLI nainstaluj a přihlas samostatně, potom worker přiřaď k workspace.
 
 Worker běží jako služba `ai-hub-worker` pod aktuálním uživatelem a naslouchá na `0.0.0.0:4318`. Adresa workeru musí být dostupná ze serveru AI Hubu. V soukromé síti může mít tvar `http://192.168.1.20:4318`; pro internet použij HTTPS reverzní proxy. Host a port lze před instalací změnit přes `AI_HUB_WORKER_HOST` a `AI_HUB_WORKER_PORT`.
 

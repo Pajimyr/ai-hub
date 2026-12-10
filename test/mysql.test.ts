@@ -22,7 +22,8 @@ afterEach(async () => {
 it("selects storage by installation and never silently falls back for self-hosted servers or workers", () => {
   expect(databaseConfig("server", {})).toEqual({ mode: "local" })
   expect(databaseConfig("worker", { AI_HUB_INSTALLATION: "local" })).toEqual({ mode: "local" })
-  expect(() => databaseConfig("worker", {})).toThrow("AI_HUB_MYSQL_URL")
+  expect(databaseConfig("worker", {})).toEqual({ mode: "local" })
+  expect(() => databaseConfig("worker", { AI_HUB_INSTALLATION: "self-hosted" })).toThrow("AI_HUB_MYSQL_URL")
   expect(() => databaseConfig("server", { AI_HUB_INSTALLATION: "self-hosted" })).toThrow("AI_HUB_MYSQL_URL")
   expect(() => databaseConfig("server", { AI_HUB_HOST: "0.0.0.0" })).toThrow("AI_HUB_MYSQL_URL")
   expect(() => databaseConfig("server", { AI_HUB_MYSQL_URL: "sqlite:///data" })).toThrow("mysql:")

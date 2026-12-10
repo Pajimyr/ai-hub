@@ -14,7 +14,8 @@ Usage: bash worker.sh [install|uninstall|--help]
 Linux with a running systemd user manager, Git, npm and Node >=22.13 required.
 Run as the user whose Claude/Codex login the worker should use, without sudo.
 Install prompts on /dev/tty; environment variables also work for automation:
-  AI_HUB_MYSQL_URL (required)
+  AI_HUB_WORKER_DATABASE (sqlite or mysql; default: sqlite)
+  AI_HUB_MYSQL_URL (required only for mysql)
   AI_HUB_WORKER_TOKEN (generated if omitted; paste it into AI Hub)
   AI_HUB_WORKER_HOST (default: 0.0.0.0), AI_HUB_WORKER_PORT (default: 4318)
   AI_HUB_WORKER_ROOTS (default: $HOME), AI_HUB_WORKSPACES (default: empty)
@@ -63,12 +64,27 @@ prompt() {
   [[ -n "$value" ]] || fail "$name must not be empty."
   printf -v "$name" '%s' "$value"
 }
-prompt AI_HUB_MYSQL_URL 'Worker MySQL URL (mysql://user:password@host/database)' secret
-export AI_HUB_MYSQL_URL
-node --input-type=module -e '
+if [[ -z "${AI_HUB_WORKER_DATABASE:-}" ]]; then
+  [[ -r /dev/tty ]] || fail 'Set AI_HUB_WORKER_DATABASE=sqlite or mysql before running this script.'
+  printf 'Worker database [sqlite/mysql] (default: sqlite): ' >/dev/tty
+  IFS= read -r AI_HUB_WORKER_DATABASE </dev/tty
+fi
+case "${AI_HUB_WORKER_DATABASE,,}" in
+  ''|sqlite|1)
+    export AI_HUB_INSTALLATION=local
+    unset AI_HUB_MYSQL_URL
+    ;;
+  mysql|2)
+    export AI_HUB_INSTALLATION=self-hosted
+    prompt AI_HUB_MYSQL_URL 'Worker MySQL URL (mysql://user:password@host/database)' secret
+    export AI_HUB_MYSQL_URL
+    node --input-type=module -e '
 const db = new URL(process.env.AI_HUB_MYSQL_URL);
 if (db.protocol !== "mysql:" || !db.hostname || db.pathname.length < 2) throw Error("Invalid MySQL URL");
 ' 2>/dev/null || fail 'Invalid MySQL URL.'
+    ;;
+  *) fail 'Worker database must be sqlite or mysql.' ;;
+esac
 AI_HUB_WORKER_TOKEN="${AI_HUB_WORKER_TOKEN:-$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')}"
 AI_HUB_WORKER_HOST="${AI_HUB_WORKER_HOST:-0.0.0.0}"
 AI_HUB_WORKER_PORT="${AI_HUB_WORKER_PORT:-4318}"
@@ -79,7 +95,6 @@ AI_HUB_CAPACITY="${AI_HUB_CAPACITY:-1}"
 if ! [[ "$AI_HUB_CAPACITY" =~ ^[1-9][0-9]?$ ]] || (( AI_HUB_CAPACITY > 64 )); then
   fail 'AI_HUB_CAPACITY must be 1 to 64.'
 fi
-export AI_HUB_INSTALLATION=self-hosted
 AI_HUB_WORKER_DATA="${AI_HUB_WORKER_DATA:-$HOME/.local/share/ai-hub-worker}"
 AI_HUB_WORKER_ROOTS="${AI_HUB_WORKER_ROOTS:-$HOME}"
 AI_HUB_WORKSPACES="${AI_HUB_WORKSPACES:-}"
