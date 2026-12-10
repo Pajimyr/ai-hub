@@ -38,6 +38,11 @@ it("exposes local worker controls through the authenticated client API and reser
     expect((await request(`/api/workspaces/action?workspace=${otherWorkspace.id}`, { op: "local-worker", enabled: true, roots: [dir], providers: ["claude"] }, member.token)).status).toBe(403)
     const stopped = await action({ op: "local-worker", enabled: false, providers: ["claude"], roots: [dir], capacity: 2 })
     expect(stopped.data.enabled).toBe(false)
+    // Only the operator deletes a worker; afterwards it disappears from every view.
+    expect((await request(`/api/workspaces/action?workspace=${otherWorkspace.id}`, { op: "delete-worker", workerId: created.data.id }, member.token)).status).toBe(403)
+    expect((await action({ op: "delete-worker", workerId: created.data.id })).status).toBe(200)
+    expect((await request("/api/workspaces")).data.workers.some((item: { id: string }) => item.id === created.data.id)).toBe(false)
+    expect((await action({ op: "delete-worker", workerId: created.data.id })).status).toBe(404)
   } finally {
     await app.dispose()
     rmSync(dir, { recursive: true, force: true })

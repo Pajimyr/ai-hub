@@ -70,6 +70,18 @@ export class Broker {
         job.status = "cancelled"
     this.disk.save()
   }
+  /** Forgets a worker. Its unfinished jobs are cancelled; it can no longer authenticate. */
+  remove(workerId: string) {
+    const worker = this.disk.value.workers.find((w) => w.id === workerId)
+    if (!worker) return
+    const cancelled = this.disk.value.jobs
+      .filter((j) => (j.workerId === workerId || j.requestedWorker === workerId) && ["running", "queued", "interrupted"].includes(j.status))
+      .map((j) => j.id)
+    for (const id of cancelled) this.cancel(id)
+    this.disk.value.workers = this.disk.value.workers.filter((w) => w !== worker)
+    this.disk.save()
+    return { worker, cancelled }
+  }
   cancel(id: string) {
     const job = this.disk.value.jobs.find((j) => j.id === id)
     if (job && ["running", "queued", "interrupted"].includes(job.status)) {

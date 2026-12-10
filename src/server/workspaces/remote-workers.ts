@@ -84,6 +84,20 @@ export class RemoteWorkers {
     await flushDatabase(this.broker.dataDir)
   }
 
+  /** Best effort: tells a deleted worker to stop its jobs and leave all workspaces. */
+  release(worker: Broker["disk"]["value"]["workers"][number], cancel: string[]) {
+    if (this.stopped || worker.local || !worker.endpoint) return
+    const command: WorkerCommand = { id: randomUUID(), jobs: [], workspaces: [], providerSettings: {}, cancel, decisions: [], acknowledgements: [] }
+    const task = fetch(`${worker.endpoint}/api/worker/command`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${worker.token}`, "content-type": "application/json" },
+      body: JSON.stringify(command),
+      redirect: "error",
+      signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(5_000)])
+    }).then(() => {}, () => {}).finally(() => this.active.delete(`release:${worker.id}`))
+    this.active.set(`release:${worker.id}`, task)
+  }
+
   async close() {
     this.stopped = true
     this.controller.abort()

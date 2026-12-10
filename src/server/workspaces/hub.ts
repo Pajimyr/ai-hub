@@ -337,6 +337,18 @@ export class WorkspaceHub {
     this.broker.disk.save()
     return { pending: true }
   }
+  /** Removes a device from AI Hub. Only its operator may do so. */
+  async deleteWorker(id: string, actorId: string, workerId: string) {
+    this.role(id, actorId)
+    const worker = this.broker.disk.value.workers.find(candidate => candidate.id === workerId)
+    if (!worker) throw new HubError(404, "Worker neexistuje")
+    if (worker.ownerId !== actorId || (worker.local && actorId !== this.disk.value.accounts[0]?.id)) throw new HubError(403, "Worker smí smazat pouze jeho provozovatel")
+    const { cancelled } = this.broker.remove(workerId)!
+    this.localWorkers.forget(workerId)
+    this.remoteWorkers.release(worker, cancelled)
+    for (const workspaceId of new Set([id, ...worker.workspaces]))
+      if (this.runtimes.has(workspaceId)) await this.runtime(workspaceId).runPromise((await this.chat(workspaceId)).refreshHarnesses)
+  }
   configureLocalWorker(id: string, actorId: string, config: LocalWorkerConfig, workerId?: string) {
     this.manage(id, actorId, true)
     if (actorId !== this.disk.value.accounts[0]?.id) throw new HubError(403, "Lokální worker smí spravovat pouze provozovatel tohoto zařízení")

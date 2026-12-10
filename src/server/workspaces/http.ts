@@ -225,6 +225,8 @@ export const workspaceRoutes = Layer.mergeAll(
             hub.remoteWorkers.tick()
             return hub.broker.view().find(item => item.id === worker.id)
           }
+          case "delete-worker":
+            return hub.deleteWorker(id, who, input.workerId ?? "")
           case "assign-worker":
             return hub.assignWorker(id, who, input.workerId ?? "", input.enabled !== false)
           case "approve-worker": {
