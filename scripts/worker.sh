@@ -5,11 +5,13 @@ umask 077
 
 app="$HOME/.local/lib/ai-hub-worker"
 config="$HOME/.config/ai-hub-worker"
+control="$HOME/.local/bin/ai-hub-worker"
 unit="$HOME/.config/systemd/user/ai-hub-worker.service"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'HELP'
-Usage: bash worker.sh [install|uninstall|--help]
+Usage: bash worker.sh [install|install-command|uninstall|status|start|stop|restart|logs|--help]
+After installation: ai-hub-worker status|start|stop|restart|logs|uninstall
 
 Linux with a running systemd user manager, Git, npm and Node >=22.13 required.
 Run as the user whose Claude/Codex login the worker should use, without sudo.
@@ -27,7 +29,13 @@ HELP
 }
 case "${1:-install}" in
   --help|-h) usage; exit 0 ;;
-  install|uninstall) action="${1:-install}" ;;
+  status|start|stop|restart)
+    [[ $# -eq 1 ]] || fail 'Too many arguments.'
+    exec systemctl --user "$1" ai-hub-worker.service ;;
+  logs)
+    [[ $# -eq 1 ]] || fail 'Too many arguments.'
+    exec journalctl --user -u ai-hub-worker.service -f ;;
+  install|install-command|uninstall) action="${1:-install}" ;;
   *) usage >&2; exit 1 ;;
 esac
 [[ $# -le 1 ]] || fail 'Too many arguments.'
@@ -35,11 +43,55 @@ esac
 [[ "$EUID" != 0 ]] || fail 'Run as a regular user, without sudo.'
 command -v systemctl >/dev/null || fail 'systemctl is required.'
 systemctl --user show-environment >/dev/null || fail 'A running systemd user manager is required.'
+install_command() {
+  [[ ! -e "$control" && ! -L "$control" ]] || fail "Command already exists: $control"
+  mkdir -p -- "$(dirname "$control")"
+  cat >"$control" <<'CONTROL'
+#!/usr/bin/env bash
+# AI Hub worker control command, installed by scripts/worker.sh.
+set -euo pipefail
+case "${1:---help}" in
+  status|start|stop|restart)
+    [[ $# -eq 1 ]] || { echo 'Too many arguments.' >&2; exit 1; }
+    exec systemctl --user "$1" ai-hub-worker.service ;;
+  logs)
+    [[ $# -eq 1 ]] || { echo 'Too many arguments.' >&2; exit 1; }
+    exec journalctl --user -u ai-hub-worker.service -f ;;
+  uninstall)
+    [[ $# -eq 1 ]] || { echo 'Too many arguments.' >&2; exit 1; }
+    exec bash "$HOME/.config/ai-hub-worker/uninstall" uninstall ;;
+  --help|-h)
+    echo 'Usage: ai-hub-worker status|start|stop|restart|logs|uninstall' ;;
+  *) echo 'Usage: ai-hub-worker status|start|stop|restart|logs|uninstall' >&2; exit 1 ;;
+esac
+CONTROL
+  {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+    printf 'bash %q uninstall\n' "$app/scripts/worker.sh"
+    printf 'rm -f -- %q\n' "$control"
+  } >"$config/uninstall"
+  chmod 700 "$config/uninstall"
+  chmod 700 "$control"
+  printf 'Control command: %s\n' "$control"
+  # shellcheck disable=SC2016
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) printf '%s\n' 'Add the command to PATH: export PATH="$HOME/.local/bin:$PATH"' ;;
+  esac
+}
+if [[ "$action" == install-command ]]; then
+  [[ -f "$unit" && -f "$app/scripts/worker.sh" ]] || fail 'Install the worker first.'
+  install_command
+  exit 0
+fi
 if [[ "$action" == uninstall ]]; then
   if [[ -f "$unit" ]]; then
     systemctl --user disable --now ai-hub-worker.service
     rm -f -- "$unit"
     systemctl --user daemon-reload
+  fi
+  if [[ -f "$control" ]] && [[ "$(sed -n '2p' "$control")" == '# AI Hub worker control command, installed by scripts/worker.sh.' ]]; then
+    rm -f -- "$control"
   fi
   rm -rf -- "$app" "$config"
   printf '%s\n' 'Worker uninstalled. Data, MySQL records and projects were preserved.'
@@ -50,6 +102,7 @@ for tool in git node npm; do
 done
 node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22 || a===22 && b>=13 ? 0 : 1)' || fail 'Node >=22.13 is required.'
 [[ ! -e "$app" && ! -e "$config" && ! -e "$unit" ]] || fail 'Worker already installed or a previous install is incomplete. Uninstall first; data will be preserved.'
+[[ ! -e "$control" && ! -L "$control" ]] || fail "Command already exists: $control"
 prompt() {
   local name="$1" label="$2" secret="${3:-}" value
   [[ -z "${!name:-}" ]] || return 0
@@ -133,6 +186,7 @@ TimeoutStopSec=30
 [Install]
 WantedBy=default.target
 UNIT
+install_command
 systemctl --user daemon-reload
 systemctl --user enable --now ai-hub-worker.service
 printf '%s\n' \
@@ -140,6 +194,6 @@ printf '%s\n' \
   "Listening: $AI_HUB_WORKER_HOST:$AI_HUB_WORKER_PORT (use this machine's reachable address in AI Hub)" \
   "Worker token: $AI_HUB_WORKER_TOKEN" \
   'In AI Hub, open Settings → Workers → Connect device and enter its address and this token.' \
-  'Status: systemctl --user status ai-hub-worker' \
-  'Logs: journalctl --user -u ai-hub-worker -f' \
+  'Status: ai-hub-worker status' \
+  'Logs: ai-hub-worker logs' \
   "To keep it running after logout and start at boot: sudo loginctl enable-linger \"\$USER\""
