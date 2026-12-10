@@ -39,6 +39,8 @@ Limit režimu v konfiguraci workspace se kontroluje při změně režimu a při 
 
 ## Spuštění workeru
 
+Pro instalaci jako uživatelskou službu systemd na Linuxu použij [instalační skript v README](../README.md#instalace-samostatného-workeru). Níže je ruční spuštění z checkoutu.
+
 1. V Nastavení → Workery → Připojit zařízení zaregistruj worker a bezpečně si přenes jeho jednorázově zobrazený token.
 2. Na zařízení workeru musí být tento checkout, Node 22.13+, `npm ci` a přihlášené požadované CLI.
 3. Nastav prostředí a spusť worker:

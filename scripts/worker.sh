@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Install/remove the standalone worker for the current Linux user.
+set -euo pipefail
+umask 077
+
+app="$HOME/.local/lib/ai-hub-worker"
+config="$HOME/.config/ai-hub-worker"
+unit="$HOME/.config/systemd/user/ai-hub-worker.service"
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+usage() {
+  cat <<'HELP'
+Usage: bash worker.sh [install|uninstall|--help]
+
+Linux with a running systemd user manager, Git, npm and Node >=22.13 required.
+Run as the user whose Claude/Codex login the worker should use, without sudo.
+Install prompts on /dev/tty; environment variables also work for automation:
+  AI_HUB_URL, AI_HUB_WORKER_TOKEN, AI_HUB_MYSQL_URL (required)
+  AI_HUB_WORKER_ROOTS (default: $HOME), AI_HUB_WORKSPACES (default: empty)
+  AI_HUB_CAPACITY (default: 1), AI_HUB_WORKER_DATA (default: ~/.local/share/ai-hub-worker)
+  AI_HUB_DATABASE_NAMESPACE, AI_HUB_WORKSPACE_ROOTS (optional)
+  AI_HUB_WORKER_REF (default: main; Git branch, tag or commit)
+Uninstall preserves worker data, MySQL records, projects and CLI logins.
+HELP
+}
+case "${1:-install}" in
+  --help|-h) usage; exit 0 ;;
+  install|uninstall) action="${1:-install}" ;;
+  *) usage >&2; exit 1 ;;
+esac
+[[ $# -le 1 ]] || fail 'Too many arguments.'
+[[ "$(uname -s)" == Linux ]] || fail 'This installer supports Linux with systemd.'
+[[ "$EUID" != 0 ]] || fail 'Run as a regular user, without sudo.'
+command -v systemctl >/dev/null || fail 'systemctl is required.'
+systemctl --user show-environment >/dev/null || fail 'A running systemd user manager is required.'
+if [[ "$action" == uninstall ]]; then
+  if [[ -f "$unit" ]]; then
+    systemctl --user disable --now ai-hub-worker.service
+    rm -f -- "$unit"
+    systemctl --user daemon-reload
+  fi
+  rm -rf -- "$app" "$config"
+  printf '%s\n' 'Worker uninstalled. Data, MySQL records and projects were preserved.'
+  exit 0
+fi
+for tool in git node npm; do
+  command -v "$tool" >/dev/null || fail "$tool is required; install it first."
+done
+node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22 || a===22 && b>=13 ? 0 : 1)' || fail 'Node >=22.13 is required.'
+[[ ! -e "$app" && ! -e "$config" && ! -e "$unit" ]] || fail 'Worker already installed or a previous install is incomplete. Uninstall first; data will be preserved.'
+prompt() {
+  local name="$1" label="$2" secret="${3:-}" value
+  [[ -z "${!name:-}" ]] || return 0
+  [[ -r /dev/tty ]] || fail "Set $name before running this script."
+  printf '%s: ' "$label" >/dev/tty
+  if [[ "$secret" == secret ]]; then
+    IFS= read -rs value </dev/tty
+    printf '\n' >/dev/tty
+  else
+    IFS= read -r value </dev/tty
+  fi
+  [[ -n "$value" ]] || fail "$name must not be empty."
+  printf -v "$name" '%s' "$value"
+}
+prompt AI_HUB_URL 'AI Hub URL (https://hub.example.com)'
+prompt AI_HUB_WORKER_TOKEN 'Worker token' secret
+prompt AI_HUB_MYSQL_URL 'Worker MySQL URL (mysql://user:password@host/database)' secret
+export AI_HUB_URL AI_HUB_MYSQL_URL
+node --input-type=module -e '
+const hub = new URL(process.env.AI_HUB_URL);
+const db = new URL(process.env.AI_HUB_MYSQL_URL);
+if (!["http:", "https:"].includes(hub.protocol) || hub.username || hub.password || hub.search || hub.hash || hub.pathname !== "/") throw Error("AI_HUB_URL must be an HTTP(S) origin");
+if (db.protocol !== "mysql:" || !db.hostname || db.pathname.length < 2) throw Error("Invalid MySQL URL");
+' 2>/dev/null || fail 'Invalid AI Hub or MySQL URL.'
+AI_HUB_URL="${AI_HUB_URL%/}"
+AI_HUB_CAPACITY="${AI_HUB_CAPACITY:-1}"
+[[ "$AI_HUB_CAPACITY" =~ ^[1-9][0-9]*$ ]] || fail 'AI_HUB_CAPACITY must be a positive integer.'
+export AI_HUB_INSTALLATION=self-hosted
+AI_HUB_WORKER_DATA="${AI_HUB_WORKER_DATA:-$HOME/.local/share/ai-hub-worker}"
+AI_HUB_WORKER_ROOTS="${AI_HUB_WORKER_ROOTS:-$HOME}"
+AI_HUB_WORKSPACES="${AI_HUB_WORKSPACES:-}"
+[[ "$AI_HUB_WORKER_DATA" == /* ]] || fail 'AI_HUB_WORKER_DATA must be absolute.'
+mkdir -p -- "$(dirname "$app")" "$config" "$(dirname "$unit")"
+git clone --quiet https://github.com/Pajimyr/ai-hub.git "$app"
+git -C "$app" checkout --quiet "${AI_HUB_WORKER_REF:-main}"
+(cd "$app" && npm ci --omit=dev)
+for name in AI_HUB_INSTALLATION AI_HUB_URL AI_HUB_WORKER_TOKEN AI_HUB_MYSQL_URL AI_HUB_WORKER_DATA AI_HUB_WORKER_ROOTS AI_HUB_WORKSPACES AI_HUB_CAPACITY AI_HUB_DATABASE_NAMESPACE AI_HUB_WORKSPACE_ROOTS; do
+  if [[ -v "$name" ]]; then printf 'export %s=%q\n' "$name" "${!name}"; fi
+done >"$config/env"
+# Capture CLI/runtime locations, including Node installed through nvm/fnm.
+printf 'export PATH=%q\n' "$PATH" >>"$config/env"
+{
+  printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+  printf 'source %q\ncd %q\n' "$config/env" "$app"
+  printf 'exec %q %q src/server/worker.ts\n' "$(command -v node)" "$app/node_modules/tsx/dist/cli.mjs"
+} >"$config/run"
+chmod 700 "$config/run"
+# Escape systemd specifiers and quoted command-line characters.
+runner="${config//\\/\\\\}/run"
+runner="${runner//\"/\\\"}"
+runner="${runner//%/%%}"
+cat >"$unit" <<UNIT
+[Unit]
+Description=AI Hub worker
+After=network-online.target
+
+[Service]
+ExecStart=/bin/bash "$runner"
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
+UNIT
+systemctl --user daemon-reload
+systemctl --user enable --now ai-hub-worker.service
+printf '%s\n' \
+  'Worker service installed. Approve its connection in AI Hub.' \
+  'Status: systemctl --user status ai-hub-worker' \
+  'Logs: journalctl --user -u ai-hub-worker -f' \
+  "To keep it running after logout and start at boot: sudo loginctl enable-linger \"\$USER\""
