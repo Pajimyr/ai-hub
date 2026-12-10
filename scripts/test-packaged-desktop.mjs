@@ -11,13 +11,14 @@ const child = spawn(resolve(process.argv[2] ?? "release/linux-unpacked/ai-hub"),
   env: { ...process.env, XDG_CONFIG_HOME: join(directory, "config"), AI_HUB_DESKTOP_DATA: join(directory, "data"), XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "ai-hub-unavailable" },
   stdio: ["ignore", "ignore", "pipe", "ipc"]
 })
-let logs = "", browser, ready = false
-child.on("message", message => { if (message?.type === "ai-hub-window-ready") ready = true })
+let logs = "", browser
+const startup = { ready: false }
+child.on("message", message => { if (message?.type === "ai-hub-window-ready") startup.ready = true })
 child.stderr.on("data", data => { logs += String(data) })
 try {
   const deadline = Date.now() + 30000
   let endpoint
-  while (!ready || !(endpoint = /DevTools listening on (ws:\/\/127\.0\.0\.1:[^\s]+)/.exec(logs)?.[1])) {
+  while (!startup.ready || !(endpoint = /DevTools listening on (ws:\/\/127\.0\.0\.1:[^\s]+)/.exec(logs)?.[1])) {
     if (Date.now() > deadline || child.exitCode !== null || child.signalCode !== null || logs.includes("AI Hub startup failed:")) throw new Error("Packaged desktop did not open: " + logs.slice(-1500))
     await new Promise(done => setTimeout(done, 100))
   }
