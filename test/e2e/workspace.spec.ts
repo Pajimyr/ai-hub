@@ -212,7 +212,7 @@ for (const theme of ["dark", "light"] as const) {
       await page.goto("/?view=thread#thread-1")
       await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
       if (scene === "settings") await page.getByRole("button", { name: "Nastavení", exact: true }).click()
-      if (scene === "model") await page.getByTitle("Model", { exact: true }).click()
+      if (scene === "model") await page.getByRole("button", { name: /^Model:/ }).click()
       // SMIL animation has a different frame on every capture; keep testing its
       // asset separately and compare the rest against the reviewed UI.
       await expect(page).toHaveScreenshot(`${scene}-${theme}.png`, { mask: [page.locator(".duch"), page.locator(".mm .col:first-child"), page.locator(".turn-label time")] })

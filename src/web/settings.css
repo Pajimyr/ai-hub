@@ -81,7 +81,7 @@ dialog.settings[open] { display: flex; }
 .stats { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 1px; }
 .stat { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-s); color: var(--muted); white-space: nowrap; }
 .stat i { width: 7px; height: 7px; border-radius: 50%; background: var(--icon-muted); display: inline-block; }
-.stat.run i { background: #2f8cff; }
+.stat.run i { background: var(--indigo); }
 .stat.wait { color: var(--amber); }
 .stat.wait i { background: var(--amber); }
 .srow .path { font: 12px var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }

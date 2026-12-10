@@ -16,6 +16,10 @@ export interface DesktopUpdates {
 }
 declare global {
   interface Window {
-    readonly aiHubDesktop?: { readonly updates: DesktopUpdates }
+    readonly aiHubDesktop?: {
+      readonly updates: DesktopUpdates
+      /** Opens a file mentioned in a thread; resolves to an error message or an empty string. */
+      readonly files?: { readonly open: (cwd: string, path: string) => Promise<string> }
+    }
   }
 }

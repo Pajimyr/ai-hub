@@ -8,6 +8,7 @@ window.addEventListener("wheel", (event) => {
 }, { passive: false, capture: true })
 
 contextBridge.exposeInMainWorld("aiHubDesktop", {
+  files: { open: (cwd, path) => ipcRenderer.invoke("files:open", cwd, path) },
   updates: {
     getState: () => ipcRenderer.invoke("updates:state"),
     check: () => ipcRenderer.invoke("updates:check"),

@@ -1,6 +1,6 @@
 import { useState } from "react"
 import type { ModelInfo, PermissionMode, HarnessId, HarnessRuntimeInfo } from "../shared/schema.ts"
-import { Icon } from "./Icon.tsx"
+import { Icon, type IconName } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 
 export const effortNames: Record<string, string> = {
@@ -25,6 +25,8 @@ export const modeHelp: Record<PermissionMode, string> = {
   "auto-edit": "Soubory upravuje sám, na zbytek se ptá.",
   full: "Dělá cokoli bez ptaní a bez sandboxu."
 }
+
+const modeIcons: Record<PermissionMode, IconName> = { plan: "eye", ask: "shield", "auto-edit": "edit", full: "warn" }
 
 export const modeOrder: ReadonlyArray<PermissionMode> = ["plan", "ask", "auto-edit", "full"]
 
@@ -142,12 +144,11 @@ export function ModelChips({ harnesses, provider, model, effort, disabled, onCha
         disabled={disabled}
         aria-expanded={menu !== undefined}
         aria-haspopup="menu"
-        title="Model"
+        aria-label={`Model: ${modelLabel(harnesses, provider, model)}`}
+        data-tip={`Model: ${modelLabel(harnesses, provider, model)} – změnit provider a model`}
         onClick={(event) => setMenu({ anchor: anchorOf(event.currentTarget) })}
       >
-        <Icon name="spark" size="s" />
-        {modelLabel(harnesses, provider, model)}
-        <Icon name="chev-d" size="x" />
+        <Icon name="spark" />
       </button>
       {current && current.efforts.length > 0 && (
         <button
@@ -156,11 +157,11 @@ export function ModelChips({ harnesses, provider, model, effort, disabled, onCha
           disabled={disabled}
           aria-expanded={effortMenu !== undefined}
           aria-haspopup="menu"
-          title="Effort"
+          aria-label={`Effort: ${effort ? (effortNames[effort] ?? effort) : "Výchozí"}`}
+          data-tip={`Effort: ${effort ? (effortNames[effort] ?? effort) : "Výchozí"} – jak důkladně model přemýšlí`}
           onClick={(event) => setEffortMenu({ anchor: anchorOf(event.currentTarget) })}
         >
-          {effort ? (effortNames[effort] ?? effort) : "Výchozí"}
-          <Icon name="chev-d" size="x" />
+          <Icon name="gauge" />
         </button>
       )}
       {menu && (
@@ -218,12 +219,11 @@ export function ModeChip({ provider, mode, disabled, onChange, onRisk }: ModePro
         disabled={disabled}
         aria-expanded={menu !== undefined}
         aria-haspopup="menu"
-        title="Oprávnění agenta"
+        aria-label={`Oprávnění: ${modeLabel(provider, mode)}`}
+        data-tip={`Oprávnění: ${modeLabel(provider, mode)} – ${modeHelp[mode]}`}
         onClick={(event) => setMenu({ anchor: anchorOf(event.currentTarget) })}
       >
-        <Icon name={mode === "full" ? "warn" : "lock"} size="s" />
-        {modeLabel(provider, mode)}
-        <Icon name="chev-d" size="x" />
+        <Icon name={modeIcons[mode]} />
       </button>
       {menu && (
         <Popover anchor={menu.anchor} up onClose={() => setMenu(undefined)} label="Oprávnění">

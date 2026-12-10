@@ -235,7 +235,7 @@ export function Composer({
         />
       </div>
       <div className="cf">
-        <button type="button" className="icon-btn" aria-label="Přiložit soubor" title="Přiložit soubor" disabled={locked !== undefined} onClick={() => picker.current?.click()}>
+        <button type="button" className="icon-btn" aria-label="Přiložit soubor" data-tip="Přiložit soubor" disabled={locked !== undefined} onClick={() => picker.current?.click()}>
           <Icon name="clip" />
         </button>
         <input
@@ -251,11 +251,11 @@ export function Composer({
         <span className="grow" />
         {chips}
         {running && (
-          <button type="button" className="send stop" aria-label="Přerušit" title="Přerušit (Esc)" onClick={onStop}>
+          <button type="button" className="send stop" aria-label="Přerušit" data-tip="Přerušit (Esc)" onClick={onStop}>
             <Icon name="stop" size="s" />
           </button>
         )}
-        <button type="submit" className="send" aria-label={running ? "Zařadit" : "Odeslat"} title={running ? "Zařadit do fronty" : "Odeslat"} disabled={!canSend}>
+        <button type="submit" className="send" aria-label={running ? "Zařadit" : "Odeslat"} data-tip={running ? "Zařadit do fronty" : "Odeslat zprávu"} disabled={!canSend}>
           <Icon name="up" />
         </button>
       </div>

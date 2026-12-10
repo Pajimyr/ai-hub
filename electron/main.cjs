@@ -7,6 +7,7 @@ const { dirname, join, resolve } = require("node:path")
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron")
 const { autoUpdater } = require("electron-updater")
 const { createUpdater, trustedUpdateSender } = require("./updater.cjs")
+const { openFile } = require("./open-file.cjs")
 
 const root = resolve(__dirname, "..")
 const port = Number(process.env.PORT ?? 4317)
@@ -153,6 +154,10 @@ const openWindow = async () => {
     if (event.sender !== window.webContents || !trustedUpdateSender(event, origin) || (direction !== 1 && direction !== -1)) return
     const factor = window.webContents.getZoomFactor() * (direction > 0 ? 1.1 : 1 / 1.1)
     window.webContents.setZoomFactor(Math.min(3, Math.max(0.5, factor)))
+  })
+  ipcMain.handle("files:open", (event, cwd, path) => {
+    if (event.sender !== window.webContents || !trustedUpdateSender(event, origin)) throw new Error("Nedůvěryhodný požadavek na otevření souboru")
+    return openFile(shell, cwd, path)
   })
   setupUpdates()
   const { DatabaseSync } = require("node:sqlite")

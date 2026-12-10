@@ -91,9 +91,11 @@
 .tl { padding:0 24px 24px; mask-image:none; }
 .lane { max-width:780px; position:relative; }
 .msg { position:relative; padding:14px 0; margin:0; min-height:60px; }
-.msg.user { align-items:flex-start; }
+.msg.user { align-items:flex-end; min-height:0; padding:28px 0 10px; }
 .msg.asst { padding:14px 0; }
-.bubble { max-width:100%; padding:10px 14px; background:var(--sidebar); border-radius:0; }
+.bubble { max-width:min(78%,620px); padding:11px 16px; font-size:13.5px; line-height:1.55; background:var(--raised); border:1px solid var(--input); border-radius:6px; }
+.msg.user .msg-meta { margin-top:6px; }
+.msg.user:focus-within .msg-meta { opacity:1; }
 .markdown { font-size:13.5px; line-height:1.6; }
 .markdown pre { background:var(--sidebar); border:0; border-radius:0; padding:12px 16px; }
 .msg-meta { font:10px var(--font-mono); }
@@ -101,7 +103,7 @@
 .gb { border-color:var(--input); }
 .cwrap { padding:8px 24px 22px; background:linear-gradient(to top,var(--bg) 70%,transparent); }
 .composer { border:0; border-radius:6px; padding:0; background:var(--sidebar); backdrop-filter:none; box-shadow:0 12px 32px #000000a0; }
-.composer::before { content:""; position:absolute; top:0; left:0; right:0; height:1px; background:linear-gradient(90deg,transparent,#9fb8ff80,transparent); }
+.composer::before { content:""; position:absolute; top:0; left:0; right:0; height:1px; background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--fg) 28%,transparent),transparent); }
 .composer .editor { padding:16px 18px 0; }
 .editor textarea, .editor-mirror { font-family:var(--font-mono); font-size:14.5px; }
 .composer .cf { min-height:36px; margin:0; padding:0 14px 6px; }
@@ -686,3 +688,57 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .settings .ws-run-actions .btn.danger { color:var(--red); background:var(--red-bg); }
 .settings .ws-list .ws-item small { font-family:var(--font-mono); font-size:11px; }
 .settings .ws-tab-panel > .empty { padding:24px 32px; margin:0; color:var(--muted); }
+
+/* Icon-only composer controls explain themselves on hover and keyboard focus. */
+.composer .cf [data-tip] { position:relative; }
+.composer .cf [data-tip]::after { content:attr(data-tip); position:absolute; bottom:calc(100% + 8px); left:50%; translate:-50% 0; width:max-content; max-width:240px; padding:5px 8px; border:1px solid var(--border); border-radius:var(--radius); background:var(--raised); color:var(--fg); font:11px/1.4 var(--font-mono); white-space:normal; text-align:center; pointer-events:none; visibility:hidden; opacity:0; z-index:20; }
+.composer .cf [data-tip]:is(:hover,:focus-visible):not([aria-expanded="true"])::after { visibility:visible; opacity:1; transition:opacity .12s .25s, visibility 0s .25s; }
+.composer .cf :is(.send, .chip)[data-tip]::after { left:auto; right:0; translate:none; }
+.composer .cf .icon-btn[data-tip]::after { left:0; translate:none; }
+.composer .cf .chip { width:28px; height:28px; padding:0; justify-content:center; }
+
+/* Code blocks, tables and quotes stand apart from prose. */
+.markdown .codeblock { margin:14px 0; border:1px solid var(--input); border-radius:6px; background:var(--card); overflow:hidden; }
+.codeblock-head { display:flex; justify-content:space-between; align-items:center; padding:5px 12px; border-bottom:1px solid var(--input); background:var(--raised); color:var(--muted); font:11px var(--font-mono); }
+.codeblock-head button:hover { color:var(--fg); }
+.markdown .codeblock pre { margin:0; padding:12px 16px; border:0; border-radius:0; background:none; font-size:12.5px; line-height:1.65; }
+/* Box-drawing characters need one font for the whole grid and tight lines to join. */
+.markdown .codeblock.plain pre { font-family:"DejaVu Sans Mono",Menlo,Consolas,monospace; line-height:1.4; }
+.markdown .tablewrap { margin:14px 0; border:1px solid var(--input); border-radius:6px; overflow-x:auto; }
+.markdown table { display:table; width:100%; margin:0; border-collapse:collapse; font-size:13px; }
+.markdown th, .markdown td { border:0; border-bottom:1px solid var(--input); border-right:1px solid var(--border); padding:8px 14px; text-align:left; vertical-align:top; }
+.markdown :is(th,td):last-child { border-right:0; }
+.markdown tr:last-child td { border-bottom:0; }
+.markdown th { background:var(--raised); font-weight:600; }
+.markdown tbody tr:nth-child(even) { background:var(--hover); }
+.markdown blockquote { margin:14px 0; padding:8px 16px; border-left:3px solid var(--muted); background:var(--hover); color:var(--soft); }
+.markdown blockquote > :last-child { margin-bottom:0; }
+.markdown .codeblock pre, .markdown .codeblock code { font-variant-ligatures:none; }
+
+/* Mentioned files stand out; in the desktop app they open on click. */
+.markdown code.file { color:var(--indigo); }
+.markdown .file-link { padding:0; text-align:left; cursor:pointer; }
+.markdown .file-link code.file { text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--indigo) 45%,transparent); text-underline-offset:3px; }
+.markdown .file-link:hover code.file { text-decoration-color:var(--indigo); }
+.markdown .file-link.failed { color:var(--red); font-size:11px; }
+.copy { display:inline-grid; place-items:center; color:var(--muted); }
+.copy:hover { color:var(--fg); }
+
+/* Each remark of the agent keeps its commands close and stands well apart from the next one. */
+.assistant-stream > :is(.group,.tool-calls) { margin:10px 0 0; }
+.assistant-stream > :is(.group,.tool-calls) + .markdown { margin-top:38px; }
+.assistant-stream > .markdown::before { content:"Worker odpověděl"; display:block; margin-bottom:8px; color:var(--muted); font:11px var(--font-mono); }
+/* Anything after the first reply to the user continues the agent's own work. */
+.assistant-stream > .markdown ~ .markdown::before, .msg.asst + .msg.asst .assistant-stream > .markdown::before { content:"Worker follow up"; }
+/* Commands are cards, so they read differently from prose. */
+.assistant-stream :is(.tool-calls,.group) { border:1px solid var(--input); border-radius:6px; background:var(--card); overflow:hidden; }
+.assistant-stream .group > .gh { min-height:34px; padding:6px 10px; gap:9px; border-radius:0; }
+.assistant-stream .gb { margin:0; padding:0; border:0; border-top:1px solid var(--input); }
+.assistant-stream .tool-call { border-radius:0; }
+.assistant-stream .gb .tool-call + .tool-call { border-top:1px solid var(--border); }
+.assistant-stream :is(.tool-calls,.group):has(.tool-error,.tool-denied) { border-color:color-mix(in srgb,var(--red) 55%,transparent); background:color-mix(in srgb,var(--red) 7%,var(--card)); }
+.tool-call:is(.tool-error,.tool-denied) > .time { color:var(--red); font-weight:600; }
+/* Inline code in prose. */
+.markdown :not(pre) > code { font-size:.9em; font-weight:500; color:var(--fg); padding:2px 6px; border-radius:4px; background:color-mix(in srgb,var(--fg) 12%,transparent); border:1px solid color-mix(in srgb,var(--fg) 22%,transparent); }
+.markdown :not(pre) > code.file { color:var(--indigo); background:color-mix(in srgb,var(--indigo) 14%,transparent); border-color:color-mix(in srgb,var(--indigo) 35%,transparent); }
+.msg.asst > .msg-meta { margin-top:12px; }
