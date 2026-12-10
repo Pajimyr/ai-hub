@@ -508,7 +508,6 @@ export function Sidebar({
               {head("active", "Aktivní", sections.active.length)}
               <div className="rows">
                 {rows(sections.active, "active")}
-                {sections.active.length === 0 && !searching && <p className="empty">Nic nečeká. Klid.</p>}
               </div>
             </section>
             {searching && nothing && <p className="empty">Nic nenalezeno pro „{query}“.</p>}
