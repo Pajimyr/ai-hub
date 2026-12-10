@@ -102,6 +102,12 @@ jobs:
       - name: Verify X11 startup without a Wayland compositor
         run: XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=ai-hub-unavailable xvfb-run -a npm run test:display -- --no-sandbox
 
+      - name: Package Linux application before publishing a tag
+        run: npx electron-builder --linux --dir --publish never
+
+      - name: Verify packaged registration outside the source runtime
+        run: xvfb-run -a node scripts/test-packaged-desktop.mjs
+
       # Výsledný build se uloží ke commitu a dá se stáhnout z karty Actions.
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
