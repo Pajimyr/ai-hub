@@ -39,6 +39,7 @@ it("keeps preview independent of checkbox selection and retries only unfinished 
     workspace,
     now: 0,
     createRequested: false,
+    navigate: () => {},
     owner: true,
     manager: true,
     busy: false,

@@ -586,3 +586,103 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .sidebar .dock { padding:2px 0; }
 .sidebar .shelf .sec-h { height:30px; }
 .sidebar .shelf { margin-top:0; }
+
+/* Settings navigation: workspace pages grouped as Správa, Agenti and Provoz. */
+.s-nav-sub { display:flex; flex-direction:column; }
+.s-nav-sublabel { padding:10px 14px 3px 26px; font:9.5px var(--font-mono); letter-spacing:.06em; text-transform:uppercase; color:var(--icon-muted); }
+.s-nav-workspace .item { padding-left:26px; }
+.s-workspace-switch { padding-top:18px; padding-bottom:2px; }
+
+/* Oprávnění: modes above the workspace ceiling stay visible but locked. */
+.perm:disabled { opacity:.45; cursor:not-allowed; }
+.perm-capped { display:inline-flex; align-items:center; gap:4px; padding:2px 6px; background:var(--raised); color:var(--muted); font:10px var(--font-mono); flex:none; }
+.seg button:disabled { cursor:not-allowed; }
+.seg button.risk:not([aria-pressed="true"]) { color:var(--red); }
+
+/* Automatizace: Pipelines and Běhy tabs above the split view. */
+.ws-tabbed { display:flex; flex-direction:column; flex:1; min-height:0; }
+.ws-tabs { display:flex; gap:20px; padding:0 28px; border-bottom:1px solid var(--border); flex:none; }
+.ws-tabs button { display:inline-flex; align-items:center; gap:6px; padding:8px 0 9px; border:0; border-bottom:1.5px solid transparent; background:none; border-radius:0; color:var(--muted); font-size:12.5px; }
+.ws-tabs button[aria-selected="true"] { color:var(--fg); font-weight:500; border-bottom-color:var(--fg); }
+.ws-tab-badge { padding:1px 5px; background:var(--raised); color:var(--amber); font:10px var(--font-mono); font-weight:400; }
+.ws-tab-panel { display:flex; flex-direction:column; flex:1; min-height:0; }
+.ws-tab-panel > .ws-split { flex:1; min-height:0; }
+
+/* Přiřazení workerů */
+.settings .ws-assign-list { background:var(--sidebar); display:flex; flex-direction:column; margin-bottom:18px; }
+.settings .ws-assignments .wk-callout { margin-bottom:12px; }
+.settings .ws-assign-hint { display:flex; align-items:center; gap:8px; padding:10px 14px; border:1px solid var(--border); color:var(--muted); font-size:12px; }
+.settings .ws-assign-hint span { flex:1; }
+.settings .ws-assign-hint .lnk { color:var(--soft); font-size:12px; font-weight:500; }
+.settings .ws-assignments .wk-hint { margin:0 0 12px; }
+
+/* Workery: where the device is assigned */
+.wk-assigned { display:flex; flex-direction:column; gap:8px; }
+.wk-assigned h3 { margin:0; font-size:11.5px; font-weight:500; color:var(--muted); }
+.wk-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.wk-ws-chip { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; background:var(--raised); color:var(--soft); font-size:12px; }
+.wk-ws-chip i { width:6px; height:6px; background:var(--green); }
+.wk-assigned .wk-hint { margin:0; font-size:11.5px; color:var(--icon-muted); }
+.ws-surface > .s-in { margin:0; }
+/* The ceiling picker marks its choice like the design: raised, not inverted. */
+.seg.cap { background:var(--card); }
+.seg.cap button { padding:0 11px; color:var(--muted); }
+.seg.cap button[aria-pressed="true"] { background:var(--raised); color:var(--fg); font-weight:500; }
+.seg.cap button.risk { color:var(--red); }
+.wk-assigned .wk-empty-line { padding:0; margin:0; font-size:12px; color:var(--muted); }
+.settings .ws-assignments .btn.pri { background:var(--raised); color:var(--fg); border-color:transparent; font-weight:500; }
+.settings .ws-assignments .btn:not(.pri) { background:var(--card); color:var(--soft); border-color:transparent; }
+
+/* Projekty, as in the design: count on the right, one card, danger box below. */
+.p-list .li { justify-content:space-between; min-height:40px; }
+.p-list .li .nm { font-weight:400; font-size:13px; }
+.p-list .li .sub { font:10.5px var(--font-mono); flex:none; }
+.p-list .add { padding:0; }
+.p-list .add button { height:42px; padding:0 18px; color:var(--fg); }
+.p-hero { display:block; margin-bottom:18px; }
+.p-name { position:relative; display:flex; align-items:center; width:176px; }
+.p-name .tx { width:100%; padding-right:44px; }
+.p-name small { position:absolute; right:10px; color:var(--icon-muted); font:10px var(--font-mono); }
+.p-danger { display:flex; align-items:center; gap:12px; padding:12px 14px; background:var(--red-bg); }
+.p-danger .txt { flex:1; }
+.p-danger .t { color:var(--red); font-size:13px; }
+.p-danger .d { color:var(--muted); font-size:12px; margin-top:2px; }
+.p-danger .btn.danger { border:0; }
+
+/* List actions pinned to the bottom of a settings list. */
+.settings .ws-list-actions { margin-top:auto; display:flex; flex-direction:column; }
+.settings .ws-list-actions .ws-list-add { margin-top:0; }
+.settings .ws-list-add { gap:8px; color:var(--fg); }
+.settings .ws-list-add[aria-current="true"] { background:var(--selection-gradient); }
+
+/* Skills collections: raised pill for the active one. */
+.settings .ws-collection { display:flex; gap:8px; padding:16px 28px 6px; border:0; }
+.settings .ws-collection button { display:inline-flex; align-items:center; gap:8px; height:28px; padding:0 10px; border:0; border-radius:0; background:none; color:var(--muted); font-size:12.5px; }
+.settings .ws-collection button[aria-pressed="true"] { background:var(--raised); color:var(--fg); font-weight:500; box-shadow:none; }
+.settings .ws-collection small { font:10px var(--font-mono); color:var(--icon-muted); }
+.p-name .tx { border:0; background:var(--raised); height:34px; }
+.p-danger .btn.danger { background:color-mix(in srgb, var(--red) 16%, transparent); height:30px; padding:0 12px; }
+.p-split .s-sec { margin-bottom:20px; }
+.settings .ws-facts.ws-facts-card { display:grid; grid-template-columns:144px minmax(0,1fr); gap:0; padding:4px 16px; margin-bottom:16px; background:var(--sidebar); font:13px var(--font-sans); }
+.settings .ws-facts.ws-facts-card dt { padding:10px 0; font-size:12.5px; text-transform:none; color:var(--muted); }
+.settings .ws-facts.ws-facts-card dd { padding:10px 0; margin:0; min-width:0; overflow-wrap:anywhere; }
+.settings .ws-facts.ws-facts-card code { font:12.5px var(--font-mono); }
+.settings .ws-member-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.settings .ws-member-actions + .ws-danger-row { margin-top:20px; }
+.settings .ws-mcp { display:block; }
+.settings .ws-mcp .ws-fields { flex:none; overflow:visible; }
+.settings .ws-mcp .mono { font-family:var(--font-mono); font-size:12.5px; }
+.settings .ws-mcp .ws-fields { padding-bottom:16px; }
+.settings .ws-mcp .ws-footer { position:static; justify-content:flex-start; gap:8px; padding:0 32px; border:0; background:none; }
+.settings .ws-mcp .btn.pri { background:var(--raised); color:var(--fg); border:0; }
+.settings .ws-mcp .btn.danger { background:var(--red-bg); border:0; }
+.settings .ws-facts-card + a.btn { text-decoration:none; color:var(--fg); }
+.settings .ws-run { display:flex; flex-direction:column; flex:1; min-height:0; overflow-y:auto; }
+.settings .ws-run .ws-fields { padding-bottom:16px; }
+.settings .ws-run .ws-fields h3 { margin:0 0 8px; font-size:12px; color:var(--muted); font-weight:500; }
+.settings .ws-run .ws-fields pre { margin:0 0 16px; padding:12px 16px; background:var(--sidebar); font:12px var(--font-mono); white-space:pre-wrap; }
+.settings .ws-run-actions { position:static; justify-content:flex-start; padding:0 32px 24px; border:0; background:none; }
+.settings .ws-run-actions .btn { text-decoration:none; color:var(--fg); background:var(--raised); border:0; }
+.settings .ws-run-actions .btn.danger { color:var(--red); background:var(--red-bg); }
+.settings .ws-list .ws-item small { font-family:var(--font-mono); font-size:11px; }
+.settings .ws-tab-panel > .empty { padding:24px 32px; margin:0; color:var(--muted); }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import type { ResourceConfig } from "../../shared/workspaces.ts"
 import { workspaceAction } from "../workspace-api.ts"
-import { Empty, errorText, Heading, Item, Split, useWorkspaceControls } from "./shared.tsx"
+import { Empty, errorText, Heading, Item, ListAdd, Split, useWorkspaceControls } from "./shared.tsx"
 
 type Skill = ResourceConfig["skills"][number]
 function SkillContent({ skill }: { skill: Skill }) {
@@ -38,7 +38,7 @@ function SkillContent({ skill }: { skill: Skill }) {
 function SkillFacts({ skill }: { skill: Skill }) {
   const { workspace } = useWorkspaceControls()
   return (
-    <dl className="ws-facts">
+    <dl className="ws-facts ws-facts-card">
       <dt>Workspace</dt>
       <dd>{workspace.name}</dd>
       <dt>Zdroj</dt>
@@ -313,14 +313,13 @@ function Catalog({ source, back }: { source: string; back: () => void }) {
   )
 }
 export function WorkspaceSkills() {
-  const { workspace, view, resources, run, confirm, action } = useWorkspaceControls()
+  const { workspace, resources, run, confirm } = useWorkspaceControls()
   const [tab, setTab] = useState<"installed" | "catalogs">("installed")
-  const [selected, setSelected] = useState<string>()
+  const [chosen, setSelected] = useState<string>()
+  const selected = chosen ?? workspace.resources.skills[0]?.name
   const [source, setSource] = useState<string>()
   const [adding, setAdding] = useState(false)
   const [url, setUrl] = useState("")
-  const [copy, setCopy] = useState("")
-  const [copying, setCopying] = useState(false)
   const skill = workspace.resources.skills.find((item) => item.name === selected)
   return (
     <div className="ws-skills">
@@ -334,11 +333,8 @@ export function WorkspaceSkills() {
       </nav>
       {tab === "installed" ? (
         <Split
-          detail={!!selected || copying}
-          onBack={() => {
-            setSelected(undefined)
-            setCopying(false)
-          }}
+          detail={chosen !== undefined}
+          onBack={() => setSelected(undefined)}
           list={
             <>
               <div className="ws-list-head">Kopie v {workspace.name}</div>
@@ -348,67 +344,15 @@ export function WorkspaceSkills() {
                   title={item.name}
                   subtitle={item.revision.slice(0, 8)}
                   selected={selected === item.name}
-                  onClick={() => {
-                    setSelected(item.name)
-                    setCopying(false)
-                  }}
+                  onClick={() => setSelected(item.name)}
                 />
               ))}
-              <button className="btn ws-list-add" onClick={() => setTab("catalogs")}>
-                + Vybrat z katalogu
-              </button>
-              <button
-                className="btn"
-                onClick={() => {
-                  setSelected(undefined)
-                  setCopying(true)
-                }}
-              >
-                Kopírovat z workspace
-              </button>
+              <ListAdd onClick={() => setTab("catalogs")}>Vybrat z katalogu</ListAdd>
             </>
           }
         >
           {skill ? (
             <InstalledSkill key={skill.name} skill={skill} />
-          ) : copying ? (
-            <>
-              <Heading title="Kopírovat z workspace" hint={`Samostatná kopie do ${workspace.name}`} />
-              <div className="ws-fields">
-                <label>
-                  Zdrojový skill
-                  <select value={copy} onChange={(event) => setCopy(event.target.value)}>
-                    <option value="">Vyber skill</option>
-                    {view.workspaces
-                      .filter((item) => item.id !== workspace.id)
-                      .map((item) => (
-                        <optgroup key={item.id} label={item.name}>
-                          {item.resources.skills.map((entry) => (
-                            <option key={entry.name} value={JSON.stringify([item.id, entry.name])}>
-                              {entry.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                  </select>
-                </label>
-                <button
-                  className="btn pri"
-                  disabled={!copy}
-                  onClick={() => {
-                    const [fromWorkspaceId, skillName] = JSON.parse(copy) as [string, string]
-                    confirm(
-                      "Kopírovat skill?",
-                      `${workspace.name} získá samostatnou kopii ${skillName}.${workspace.resources.skills.some((item) => item.name === skillName) ? " Existující kopie bude nahrazena." : ""}`,
-                      "Kopírovat",
-                      () => action("copy-skill", { fromWorkspaceId, skillName })
-                    )
-                  }}
-                >
-                  Kopírovat do {workspace.name}
-                </button>
-              </div>
-            </>
           ) : (
             <Empty>Vyber nainstalovaný skill nebo otevři katalogy.</Empty>
           )}
@@ -446,9 +390,7 @@ export function WorkspaceSkills() {
                   </button>
                 </div>
               ))}
-              <button className="btn ws-list-add" onClick={() => setAdding(true)}>
-                + Přidat katalog
-              </button>
+              <ListAdd current={adding} onClick={() => setAdding(true)}>Přidat katalog</ListAdd>
             </>
           }
         >

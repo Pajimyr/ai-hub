@@ -25,7 +25,7 @@ it("creates a local worker from workspace settings with its selected providers",
   const root = createRoot(host)
   try {
     await act(async () => root.render(<WorkspaceContext value={{ view, workspace: view.workspaces[0], now: Date.now(), refresh: async () => {}, createRequested: false }}><WorkspaceSettings page="workers" onClose={() => {}} onDirtyChange={() => {}} /></WorkspaceContext>))
-    await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "+ Lokální worker")!.click())
+    await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "Lokální worker")!.click())
     expect(host.textContent).toContain("Provideři workeru")
     await act(async () => host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[2]!.click())
     await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })))
@@ -48,11 +48,11 @@ const localWorker = (extra: Partial<WorkspacesView["workers"][number]> = {}): Wo
   id: "worker", name: "Local", ownerId: "owner", local: true, enabled: true, providerIds: ["codex"], capacity: 2, workspaces: ["team"], approved: ["team"], roots: ["/home/user"],
   providers: [{ id: "codex", name: "Codex", available: true, models: [{ id: "gpt", label: "GPT", efforts: ["low", "high"] }, { id: "mini", label: "Mini", efforts: [] }] }], lastSeen: Date.now(), ...extra
 })
-const mount = async (view: WorkspacesView, onDirtyChange: (dirty: boolean) => void = () => {}) => {
+const mount = async (view: WorkspacesView, onDirtyChange: (dirty: boolean) => void = () => {}, page: "workers" | "assignments" = "workers") => {
   const host = document.createElement("div")
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(<WorkspaceContext value={{ view, workspace: view.workspaces[0], now: Date.now(), refresh: async () => {}, createRequested: false }}><WorkspaceSettings page="workers" onClose={() => {}} onDirtyChange={onDirtyChange} /></WorkspaceContext>))
+  await act(async () => root.render(<WorkspaceContext value={{ view, workspace: view.workspaces[0], now: Date.now(), refresh: async () => {}, createRequested: false }}><WorkspaceSettings page={page} onClose={() => {}} onDirtyChange={onDirtyChange} /></WorkspaceContext>))
   const button = (text: string | RegExp) => {
     const found = Array.from(host.querySelectorAll("button")).find(item => typeof text === "string" ? item.textContent?.trim() === text : text.test(item.textContent ?? ""))
     if (!found) throw new Error(`Missing button: ${String(text)}`)
@@ -173,8 +173,9 @@ it("lets only the operator of a remote worker choose providers and open profiles
   const mine = await mount(baseView([remote]))
   try {
     await mine.click(/^Laptop/)
-    expect(mine.host.textContent).toContain("Čeká na schválení")
+    // The device page shows the device itself; it is not assigned until the workspace owner approves it.
     expect(mine.host.textContent).toContain("Souhlas provozovatele")
+    expect(mine.host.textContent).toContain("Zatím v žádném workspace.")
     expect(mine.button("Uložit providery").disabled).toBe(true)
     await act(async () => mine.host.querySelector<HTMLInputElement>('[aria-label="Codex"]')!.click())
     await mine.click("Uložit providery")
@@ -187,9 +188,21 @@ it("lets only the operator of a remote worker choose providers and open profiles
     expect(other.host.textContent).toContain("Agenti na zařízení")
     expect(() => other.button("Profil")).toThrow()
     expect(() => other.button("Uložit providery")).toThrow()
-    // Approval stays with the workspace owner, independent of who operates the device.
-    expect(() => other.button("Schválit připojení")).not.toThrow()
+    expect(() => other.button("Schválit připojení")).toThrow()
   } finally { await other.close() }
+  // Approval stays with the workspace owner, independent of who operates the device.
+  // Closing a mount unstubs globals, so the request recorder is installed again.
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body)))
+    return new Response(JSON.stringify({ ok: true }))
+  }))
+  const assignment = await mount({ ...baseView([{ ...remote, ownerId: "somebody" }]), account: { id: "owner", name: "Owner" } }, () => {}, "assignments")
+  try {
+    expect(assignment.host.textContent).toContain("Nepřiřazený")
+    await assignment.click("Přiřadit")
+    expect(requests.at(-1)).toEqual({ op: "assign-worker", workerId: "remote" })
+  } finally { await assignment.close() }
 })
 
 
@@ -215,11 +228,10 @@ it("assigns an existing worker from another workspace instead of creating a dupl
     requests.push(JSON.parse(String(init?.body)))
     return new Response(JSON.stringify({ ok: true }))
   }))
-  const { host, click, close } = await mount(baseView([localWorker({ workspaces: ["another"], approved: ["another"] })]))
+  const { host, click, close } = await mount(baseView([localWorker({ workspaces: ["another"], approved: ["another"] })]), () => {}, "assignments")
   try {
-    await click("+ Přiřadit existující worker")
     expect(host.textContent).toContain("Workspace nemá přiřazený worker")
-    await click("Přiřadit k workspace")
+    await click("Přiřadit")
     expect(requests).toEqual([{ op: "assign-worker", workerId: "worker" }])
   } finally { await close() }
 })
