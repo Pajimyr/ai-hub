@@ -14,7 +14,9 @@ Usage: bash worker.sh [install|uninstall|--help]
 Linux with a running systemd user manager, Git, npm and Node >=22.13 required.
 Run as the user whose Claude/Codex login the worker should use, without sudo.
 Install prompts on /dev/tty; environment variables also work for automation:
-  AI_HUB_URL, AI_HUB_WORKER_TOKEN, AI_HUB_MYSQL_URL (required)
+  AI_HUB_MYSQL_URL (required)
+  AI_HUB_WORKER_TOKEN (generated if omitted; paste it into AI Hub)
+  AI_HUB_WORKER_HOST (default: 0.0.0.0), AI_HUB_WORKER_PORT (default: 4318)
   AI_HUB_WORKER_ROOTS (default: $HOME), AI_HUB_WORKSPACES (default: empty)
   AI_HUB_CAPACITY (default: 1), AI_HUB_WORKER_DATA (default: ~/.local/share/ai-hub-worker)
   AI_HUB_DATABASE_NAMESPACE, AI_HUB_WORKSPACE_ROOTS (optional)
@@ -61,19 +63,22 @@ prompt() {
   [[ -n "$value" ]] || fail "$name must not be empty."
   printf -v "$name" '%s' "$value"
 }
-prompt AI_HUB_URL 'AI Hub URL (https://hub.example.com)'
-prompt AI_HUB_WORKER_TOKEN 'Worker token' secret
 prompt AI_HUB_MYSQL_URL 'Worker MySQL URL (mysql://user:password@host/database)' secret
-export AI_HUB_URL AI_HUB_MYSQL_URL
+export AI_HUB_MYSQL_URL
 node --input-type=module -e '
-const hub = new URL(process.env.AI_HUB_URL);
 const db = new URL(process.env.AI_HUB_MYSQL_URL);
-if (!["http:", "https:"].includes(hub.protocol) || hub.username || hub.password || hub.search || hub.hash || hub.pathname !== "/") throw Error("AI_HUB_URL must be an HTTP(S) origin");
 if (db.protocol !== "mysql:" || !db.hostname || db.pathname.length < 2) throw Error("Invalid MySQL URL");
-' 2>/dev/null || fail 'Invalid AI Hub or MySQL URL.'
-AI_HUB_URL="${AI_HUB_URL%/}"
+' 2>/dev/null || fail 'Invalid MySQL URL.'
+AI_HUB_WORKER_TOKEN="${AI_HUB_WORKER_TOKEN:-$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')}"
+AI_HUB_WORKER_HOST="${AI_HUB_WORKER_HOST:-0.0.0.0}"
+AI_HUB_WORKER_PORT="${AI_HUB_WORKER_PORT:-4318}"
+if ! [[ "$AI_HUB_WORKER_PORT" =~ ^[0-9]{1,5}$ ]] || (( 10#$AI_HUB_WORKER_PORT < 1 || 10#$AI_HUB_WORKER_PORT > 65535 )); then
+  fail 'AI_HUB_WORKER_PORT must be 1 to 65535.'
+fi
 AI_HUB_CAPACITY="${AI_HUB_CAPACITY:-1}"
-[[ "$AI_HUB_CAPACITY" =~ ^[1-9][0-9]*$ ]] || fail 'AI_HUB_CAPACITY must be a positive integer.'
+if ! [[ "$AI_HUB_CAPACITY" =~ ^[1-9][0-9]?$ ]] || (( AI_HUB_CAPACITY > 64 )); then
+  fail 'AI_HUB_CAPACITY must be 1 to 64.'
+fi
 export AI_HUB_INSTALLATION=self-hosted
 AI_HUB_WORKER_DATA="${AI_HUB_WORKER_DATA:-$HOME/.local/share/ai-hub-worker}"
 AI_HUB_WORKER_ROOTS="${AI_HUB_WORKER_ROOTS:-$HOME}"
@@ -83,7 +88,7 @@ mkdir -p -- "$(dirname "$app")" "$config" "$(dirname "$unit")"
 git clone --quiet https://github.com/Pajimyr/ai-hub.git "$app"
 git -C "$app" checkout --quiet "${AI_HUB_WORKER_REF:-main}"
 (cd "$app" && npm ci --omit=dev)
-for name in AI_HUB_INSTALLATION AI_HUB_URL AI_HUB_WORKER_TOKEN AI_HUB_MYSQL_URL AI_HUB_WORKER_DATA AI_HUB_WORKER_ROOTS AI_HUB_WORKSPACES AI_HUB_CAPACITY AI_HUB_DATABASE_NAMESPACE AI_HUB_WORKSPACE_ROOTS; do
+for name in AI_HUB_INSTALLATION AI_HUB_WORKER_HOST AI_HUB_WORKER_PORT AI_HUB_WORKER_TOKEN AI_HUB_MYSQL_URL AI_HUB_WORKER_DATA AI_HUB_WORKER_ROOTS AI_HUB_WORKSPACES AI_HUB_CAPACITY AI_HUB_DATABASE_NAMESPACE AI_HUB_WORKSPACE_ROOTS; do
   if [[ -v "$name" ]]; then printf 'export %s=%q\n' "$name" "${!name}"; fi
 done >"$config/env"
 # Capture CLI/runtime locations, including Node installed through nvm/fnm.
@@ -116,7 +121,10 @@ UNIT
 systemctl --user daemon-reload
 systemctl --user enable --now ai-hub-worker.service
 printf '%s\n' \
-  'Worker service installed. Approve its connection in AI Hub.' \
+  'Worker service installed. AI Hub connects to this device.' \
+  "Listening: $AI_HUB_WORKER_HOST:$AI_HUB_WORKER_PORT (use this machine's reachable address in AI Hub)" \
+  "Worker token: $AI_HUB_WORKER_TOKEN" \
+  'In AI Hub, open Settings → Workers → Connect device and enter its address and this token.' \
   'Status: systemctl --user status ai-hub-worker' \
   'Logs: journalctl --user -u ai-hub-worker -f' \
   "To keep it running after logout and start at boot: sudo loginctl enable-linger \"\$USER\""

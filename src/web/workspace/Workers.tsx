@@ -4,7 +4,6 @@ import { ConfirmDialog } from "../ConfirmDialog.tsx"
 import type { HarnessId } from "../../shared/schema.ts"
 import type { WorkerInfo } from "../../shared/workspaces.ts"
 import { ProviderProfileEditor, ProviderRoster, type Tab } from "./ProviderSettings.tsx"
-import { workerCommand } from "./model.ts"
 import { Callout, Dot, Field, ListAdd, Panel, Split, Switch, useReportDirty, useWorkspaceControls, type Tone } from "./shared.tsx"
 
 /* ---------- Shared helpers ---------- */
@@ -32,33 +31,6 @@ function Hero({ icon, title, subtitle, actions }: { icon: IconName; title: strin
 
 /* ---------- Worker state: facts, connection steps, directories ---------- */
 
-function Stat({ label, children, tone }: { label: string; children: ReactNode; tone?: Tone }) {
-  return (
-    <div className="wk-stat">
-      <span>{label}</span>
-      <strong>
-        {tone && <Dot tone={tone} />}
-        {children}
-      </strong>
-    </div>
-  )
-}
-
-function WorkerStats({ worker }: { worker: WorkerInfo }) {
-  const { view, now } = useWorkspaceControls()
-  const online = isOnline(worker, now)
-  return (
-    <div className="wk-stats">
-      <Stat label="Stav" tone={rowTone(worker, now)}>{online ? (worker.local ? "Zapnutý" : "Online") : worker.local ? "Vypnutý" : "Offline"}</Stat>
-      <Stat label="Kapacita">
-        {worker.capacity} <small>souběžných běhů</small>
-      </Stat>
-      <Stat label="Systém">{worker.os ?? "Zatím neznámý"}</Stat>
-      <Stat label="Provozovatel">{view.accounts.find((account) => account.id === worker.ownerId)?.name ?? worker.ownerId}</Stat>
-    </div>
-  )
-}
-
 function Step({ state, title, summary, children }: { state: "ok" | "wait" | "bad"; title: string; summary: string; children?: ReactNode }) {
   return (
     <li className={`wk-step ${state}`}>
@@ -77,13 +49,13 @@ function ConnectionPanel({ worker }: { worker: WorkerInfo }) {
   const { now } = useWorkspaceControls()
   const online = isOnline(worker, now)
   // A local worker belongs to this device; a remote one is offered by its operator.
-  const consent = !!worker.local || worker.workspaces.length > 0
+  const consent = !!worker.local || !!worker.endpoint
   return (
     <Panel title="Připojení">
       <ol className="wk-steps">
         <Step state={online ? "ok" : "wait"} title="Zařízení" summary={online ? "online" : worker.local ? "vypnuté" : "offline"} />
         <Step state={consent ? "ok" : "wait"} title="Souhlas provozovatele" summary={consent ? "udělen" : "neudělen"}>
-          {!consent && <p>Provozovatel musí na zařízení zpřístupnit aspoň jeden workspace.</p>}
+          {!consent && <p>Provozovatel musí zadat adresu workeru. AI Hub se připojuje k tomuto zařízení.</p>}
         </Step>
       </ol>
     </Panel>
@@ -310,19 +282,23 @@ function RemoteProviders({ worker, onProfile, onDirty }: { worker: WorkerInfo; o
   const { view, action, run } = useWorkspaceControls()
   const initial = worker.providerIds ?? worker.providers.map((provider) => provider.id)
   const [selected, setSelected] = useState<readonly HarnessId[]>(initial)
-  const dirty = !sameSet(selected, initial)
+  const [endpoint, setEndpoint] = useState(worker.endpoint ?? "")
+  const dirty = !sameSet(selected, initial) || endpoint !== (worker.endpoint ?? "")
   useReportDirty(onDirty, dirty)
   return (
     <Panel
       title="Provideři workeru"
       hint="Worker nabídne jen povolené providery, jejichž CLI má dostupné na svém zařízení."
       actions={
-        <button className="btn pri" type="button" disabled={!dirty} onClick={() => void run(() => action("worker-providers", { workerId: worker.id, providers: selected }))}>
+        <button className="btn pri" type="button" disabled={!dirty} onClick={() => void run(() => action("worker-providers", { workerId: worker.id, providers: selected, endpoint }))}>
           Uložit providery
         </button>
       }
       flush
     >
+      <Field label="Adresa workeru dostupná z AI Hubu">
+        {props => <input {...props} type="url" className="mono" value={endpoint} onChange={event => setEndpoint(event.target.value)} placeholder="https://worker.example.com" />}
+      </Field>
       <ProviderRoster
         providers={view.localProviders ?? worker.providers}
         worker={worker}
@@ -412,157 +388,54 @@ function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerI
 /* ---------- Onboarding of an external device ---------- */
 
 function WorkerWizard({ done, onCredential }: { done: () => void; onCredential: (visible: boolean) => void }) {
-  const { workspace, view, action, run } = useWorkspaceControls()
-  const [step, setStep] = useState(0)
+  const { action, run } = useWorkspaceControls()
   const [name, setName] = useState("")
-  const [registration, setRegistration] = useState<{ id: string; token: string }>()
-  const [origin, setOrigin] = useState(location.origin)
-  const [roots, setRoots] = useState("")
-  const [capacity, setCapacity] = useState(1)
+  const [endpoint, setEndpoint] = useState("")
+  const [token, setToken] = useState("")
   const [copied, setCopied] = useState(false)
-  const worker = view.workers.find((item) => item.id === registration?.id)
-  const originValid = /^https?:\/\/[^\s]+$/.test(origin)
-  const rootsValid = roots.split(":").every((root) => root.trim().startsWith("/"))
-  const capacityValid = Number.isInteger(capacity) && capacity >= 1 && capacity <= 64
-  const valid = rootsValid && originValid && capacityValid
-  const command =
-    valid && registration
-      ? workerCommand({ origin: origin.replace(/\/$/, ""), token: registration.token, workspaceId: workspace.id, roots, capacity })
-      : "Vyplň adresu serveru, absolutní adresáře a kapacitu 1 až 64."
+  const command = "curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- install"
   useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => setCopied(false), 2000)
     return () => clearTimeout(timer)
   }, [copied])
-  const copy = () => {
-    void navigator.clipboard?.writeText(command).then(() => setCopied(true), () => {})
-  }
-  const labels = ["Registrace", "Spuštění na zařízení", "Přiřazení"]
   return (
     <div className="wk ws-editor">
-      <Hero icon="panel" title="Vzdálené zařízení" subtitle="Připojí worker běžící na jiném počítači nebo serveru" />
-      <ol className="ws-wizard-steps" aria-label="Postup připojení">
-        {labels.map((label, index) => (
-          <li key={label} aria-current={index === step ? "step" : undefined} data-done={index < step ? "" : undefined}>
-            <span className="wk-step-num" aria-hidden="true">{index < step ? <Icon name="check" size="x" /> : index + 1}</span>
-            <span className="wk-sr">{index + 1}. </span>
-            {label}
-          </li>
-        ))}
-      </ol>
+      <Hero icon="panel" title="Vzdálené zařízení" subtitle="AI Hub se připojí k workeru na jeho síťové adrese" />
       <div className="ws-fields ws-scroll wk-scroll">
-        {step === 0 && (
-          <form
-            id="worker-register"
-            className="wk-stack"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void run(async () => {
-                const result = await action<{ id: string; token: string }>("worker", { name })
-                setRegistration(result)
-                setStep(1)
-                onCredential(true)
-              }, "Worker registrován. Přístupový údaj si ulož.")
-            }}
-          >
-            <Panel title="Pojmenuj zařízení" hint="Podle názvu worker poznáš v seznamu zařízení a v historii běhů.">
+        <Panel title="1. Nainstaluj worker na zařízení" hint="Spusť pod účtem s přihlášenými CLI agentů. Instalátor vypíše port a přístupový token.">
+          <textarea aria-label="Příkaz pro zařízení" className="ws-command" readOnly value={command} onFocus={event => event.target.select()} rows={3} />
+          <button type="button" className="btn" onClick={() => { void navigator.clipboard?.writeText(command).then(() => setCopied(true), () => {}) }}>
+            <Icon name={copied ? "check" : "copy"} size="s" />{copied ? "Zkopírováno" : "Kopírovat příkaz"}
+          </button>
+        </Panel>
+        <form id="worker-register" className="wk-stack" onSubmit={event => {
+          event.preventDefault()
+          void run(async () => {
+            await action("worker", { name, endpoint, token })
+            setToken("")
+            onCredential(false)
+            done()
+          }, "Worker přidán. Po spojení ho přiřaď k workspace.")
+        }}>
+          <Panel title="2. Připoj AI Hub k workeru">
+            <div className="wk-grid">
               <Field label="Název zařízení">
-                {(props) => <input {...props} value={name} onChange={(event) => setName(event.target.value)} placeholder="Např. pracovní počítač" required />}
+                {props => <input {...props} value={name} onChange={event => setName(event.target.value)} placeholder="Např. pracovní počítač" required />}
               </Field>
-            </Panel>
-            <ol className="wk-howto">
-              <li><b>1</b><div><strong>Registrace</strong><p>Získáš přístupový údaj, který se ukáže jen jednou.</p></div></li>
-              <li><b>2</b><div><strong>Spuštění</strong><p>Na cílovém zařízení spustíš připravený příkaz.</p></div></li>
-              <li><b>3</b><div><strong>Přiřazení</strong><p>Vlastník workspace worker přiřadí v Přiřazení workerů.</p></div></li>
-            </ol>
-            <p className="wk-hint">Registrací získáš přístupový údaj. Samotné zařízení připojíš v dalším kroku.</p>
-          </form>
-        )}
-        {step === 1 && (
-          <div className="wk-stack">
-            <Callout>
-              V checkoutu ai-hub na cílovém zařízení nainstaluj závislosti a přihlas CLI agentů. Potom spusť tento příkaz v POSIX shellu. Přístupový údaj se zobrazí jen v tomto průvodci.
-            </Callout>
-            <Panel title="Nastavení zařízení">
-              <div className="wk-grid">
-                <Field label="Adresa serveru dostupná ze zařízení" error={origin && !originValid ? "Zadej adresu ve tvaru https://server:port." : undefined}>
-                  {(props) => <input {...props} type="url" className="mono" value={origin} onChange={(event) => setOrigin(event.target.value)} />}
-                </Field>
-                {/localhost|127\.0\.0\.1|\[::1\]/.test(origin) && (
-                  <Callout tone="warn">Lokální adresa funguje jen na tomto počítači. Pro jiné zařízení použij síťovou adresu serveru.</Callout>
-                )}
-                <Field label="Povolené absolutní adresáře, oddělené dvojtečkou" error={roots && !rootsValid ? "Každý adresář musí začínat lomítkem." : undefined}>
-                  {(props) => <input {...props} className="mono" value={roots} onChange={(event) => setRoots(event.target.value)} placeholder="/home/user/projects" />}
-                </Field>
-                <Field label="Souběžné běhy" error={!capacityValid ? "Kapacita musí být celé číslo 1 až 64." : undefined}>
-                  {(props) => <input {...props} type="number" min="1" max="64" value={Number.isNaN(capacity) ? "" : capacity} onChange={(event) => setCapacity(event.target.value === "" ? Number.NaN : Number(event.target.value))} />}
-                </Field>
-              </div>
-            </Panel>
-            <Panel
-              title="Příkaz pro zařízení"
-              hint="Obsahuje tajný přístupový údaj. Nesdílej ho a nevkládej do repozitáře."
-              actions={
-                <button type="button" className="btn" disabled={!valid} onClick={copy}>
-                  <Icon name={copied ? "check" : "copy"} size="s" />
-                  {copied ? "Zkopírováno" : "Kopírovat příkaz"}
-                </button>
-              }
-            >
-              <textarea aria-label="Příkaz pro zařízení" className="ws-command" readOnly value={command} onFocus={(event) => event.target.select()} rows={8} />
-            </Panel>
-            <p className="wk-hint">Provozovatel tím zpřístupní tento workspace a uvedené adresáře. Schválení vlastníkem následuje samostatně.</p>
-          </div>
-        )}
-        {step === 2 && (
-          <div className="wk-stack">
-            <p className="wk-waiting">
-              <span className="wk-pulse" aria-hidden="true" />
-              Čekáme na ohlášení workeru. Stav se obnovuje automaticky. Do workspace ho pak přiřadíš v Přiřazení workerů.
-            </p>
-            {worker ? (
-              <>
-                <WorkerStats worker={worker} />
-                <ConnectionPanel worker={worker} />
-                <Directories worker={worker} />
-              </>
-            ) : (
-              <p className="wk-empty-line">Worker se zatím neohlásil.</p>
-            )}
-            {worker?.approved.includes(workspace.id) && <p role="status" className="wk-ok-line"><Icon name="check" size="s" />Připojení je schválené. Worker může přijímat práci, když je online.</p>}
-          </div>
-        )}
+              <Field label="Adresa workeru dostupná z AI Hubu">
+                {props => <input {...props} type="url" className="mono" value={endpoint} onChange={event => setEndpoint(event.target.value)} placeholder="https://worker.example.com" required />}
+              </Field>
+              <Field label="Přístupový token z instalátoru">
+                {props => <input {...props} type="password" autoComplete="off" value={token} onChange={event => { setToken(event.target.value); onCredential(!!event.target.value) }} required />}
+              </Field>
+            </div>
+          </Panel>
+          <Callout>Worker musí být síťově dostupný ze serveru AI Hubu. Pro přístup přes internet použij HTTPS proxy. Po připojení ho přiřaď do workspace v Přiřazení workerů.</Callout>
+        </form>
       </div>
       <footer className="ws-footer">
-        {step === 0 ? (
-          <button className="btn pri" type="submit" form="worker-register">
-            Registrovat worker
-          </button>
-        ) : (
-          <>
-            {step === 1 && (
-              <button className="btn pri" disabled={!valid} onClick={() => setStep(2)}>
-                Příkaz mám uložený a spuštěný
-              </button>
-            )}
-            {step === 2 && (
-              <>
-                <button className="btn" onClick={() => setStep(1)}>
-                  Zpět k příkazu
-                </button>
-                <button
-                  className="btn pri"
-                  onClick={() => {
-                    onCredential(false)
-                    done()
-                  }}
-                >
-                  Zavřít průvodce
-                </button>
-              </>
-            )}
-          </>
-        )}
+        <button className="btn pri" type="submit" form="worker-register" disabled={!name.trim() || !endpoint || !token.trim()}>Připojit worker</button>
       </footer>
     </div>
   )

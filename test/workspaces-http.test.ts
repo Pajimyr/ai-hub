@@ -102,21 +102,33 @@ const exerciseRemote = async (mysql: boolean) => {
     expect((await request(`/api/settings?workspace=${workspace.id}`, "PUT", {}, account.token)).status).toBe(
       403
     )
-    const registered = (await action("worker", { name: "Test worker" })).data as { token: string; id: string }
+    const workerToken = randomUUID()
+    let workerBase = ""
     worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/worker.ts"], {
       env: {
         ...process.env,
         ...backend,
         ...(mysql ? { AI_HUB_DATABASE_NAMESPACE: `${namespace}-worker` } : {}),
-        AI_HUB_URL: base,
-        AI_HUB_WORKER_TOKEN: registered.token,
+        AI_HUB_WORKER_HOST: "127.0.0.1",
+        AI_HUB_WORKER_PORT: "0",
+        AI_HUB_WORKER_TOKEN: workerToken,
         AI_HUB_WORKER_DATA: join(dir, "worker"),
         AI_HUB_WORKER_ROOTS: dir,
         AI_HUB_WORKSPACES: workspace.id
       },
-      stdio: ["ignore", "ignore", "pipe"]
+      stdio: ["ignore", "pipe", "pipe"]
     })
     worker.stderr?.on("data", (data) => logs.push(String(data)))
+    worker.stdout?.on("data", data => {
+      const workerPort = /listening on 127\.0\.0\.1:(\d+)/.exec(String(data))?.[1]
+      if (workerPort) workerBase = `http://127.0.0.1:${workerPort}`
+    })
+    await wait(async () => !!workerBase && (await fetch(`${workerBase}/api/worker/state`, { headers: { authorization: `Bearer ${workerToken}` } })).status === 200, "worker listener")
+    expect((await fetch(`${workerBase}/api/worker/state`)).status).toBe(401)
+    expect((await fetch(`${workerBase}/api/worker/state`, { headers: { authorization: `Bearer ${workerToken}`, origin: base } })).status).toBe(403)
+    const registered = (await action("worker", { name: "Test worker", endpoint: workerBase, token: workerToken })).data as { id: string }
+    expect((await request("/api/workspaces")).data.workers.find((item: { id: string }) => item.id === registered.id)).not.toHaveProperty("token")
+
     await wait(
       async () =>
         ((await request("/api/workspaces")).data as WorkspacesView).workers.some(

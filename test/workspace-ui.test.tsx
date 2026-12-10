@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import { interpolate, mapValues, type WorkspacesView } from "../src/shared/workspaces.ts"
@@ -9,8 +8,7 @@ import {
   insertVariable,
   newStep,
   serializeHttp,
-  validateVariablePath,
-  workerCommand
+  validateVariablePath
 } from "../src/web/workspace/model.ts"
 
 const view: WorkspacesView = {
@@ -110,31 +108,5 @@ describe("pipeline editor", () => {
     expect(() =>
       serializeHttp(serialized, { url: "x", method: "POST", headers: "{}", body: "unquoted text" })
     ).toThrow()
-  })
-})
-
-describe("worker setup command", () => {
-  it("passes operator configuration literally through a POSIX shell", () => {
-    const input = {
-      origin: "https://hub.example.test",
-      token: "token'with$(printf injection)`echo bad`",
-      workspaceId: "team-one",
-      roots: "/home/operator/my projects:/home/operator/it's-here",
-      capacity: 2
-    }
-    const command = workerCommand(input).replace(
-      "npm run worker",
-      "node -e 'process.stdout.write(JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith(\"AI_HUB_\")))))'"
-    )
-    const environment = JSON.parse(
-      execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env: { PATH: process.env.PATH, NODE_ENV: "test" } })
-    )
-    expect(environment).toEqual({
-      AI_HUB_URL: input.origin,
-      AI_HUB_WORKER_TOKEN: input.token,
-      AI_HUB_WORKSPACES: input.workspaceId,
-      AI_HUB_WORKER_ROOTS: input.roots,
-      AI_HUB_CAPACITY: "2"
-    })
   })
 })

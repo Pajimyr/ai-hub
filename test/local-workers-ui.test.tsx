@@ -179,7 +179,7 @@ it("lets only the operator of a remote worker choose providers and open profiles
     expect(mine.button("Uložit providery").disabled).toBe(true)
     await act(async () => mine.host.querySelector<HTMLInputElement>('[aria-label="Codex"]')!.click())
     await mine.click("Uložit providery")
-    expect(requests).toEqual([{ op: "worker-providers", workerId: "remote", providers: [] }])
+    expect(requests).toEqual([{ op: "worker-providers", workerId: "remote", providers: [], endpoint: "" }])
     expect(() => mine.button("Profil")).not.toThrow()
   } finally { await mine.close() }
   const other = await mount({ ...baseView([{ ...remote, ownerId: "somebody" }]), account: { id: "owner", name: "Owner" } })
