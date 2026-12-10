@@ -1,27 +1,85 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import type { Activity, Attachment, Message, Part, ToolPart } from "../shared/schema.ts"
 import { AttachmentList } from "./AttachmentList.tsx"
+import { CopyButton } from "./CopyButton.tsx"
+import { FileLink, FileRoot } from "./FileLink.tsx"
+import { isFileReference } from "./files.ts"
 import { DuchIcon } from "./DuchIcon.tsx"
 import { formatDuration, formatTokens } from "./format.ts"
+import { highlight } from "./highlight.ts"
 import { Icon } from "./Icon.tsx"
 import { ToolInspector } from "./ToolInspector.tsx"
 import { splitMentions } from "./triggers.ts"
 
+const shortNames: Record<string, string> = {
+  typescript: "ts", javascript: "js", python: "py", bash: "sh", shell: "sh", shellscript: "sh", zsh: "sh", markdown: "md",
+  yaml: "yml", rust: "rs", ruby: "rb", kotlin: "kt", csharp: "cs", "c#": "cs", "c++": "cpp", dockerfile: "docker", plaintext: "txt", text: "txt"
+}
+
+/** A fenced block with its language and a copy button above it. */
+function CodeBlock({ children }: { readonly children?: ReactNode }) {
+  const pre = useRef<HTMLPreElement>(null)
+  const props = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : undefined
+  const language = props?.className?.match(/language-([\w+#-]+)/)?.[1]
+  const code = String(props?.children ?? "").replace(/\n$/, "")
+  const lines = useMemo(() => (language ? highlight(code, language.toLowerCase()) : undefined), [code, language])
+  return (
+    <div className={`codeblock${language ? "" : " plain"}`}>
+      <div className="codeblock-head">
+        <span>{language ? (shortNames[language.toLowerCase()] ?? language.toLowerCase()) : "txt"}</span>
+        <CopyButton text={() => pre.current?.textContent ?? ""} />
+      </div>
+      <pre ref={pre}>
+        {lines ? (
+          <code>
+            {lines.map((tokens, line) => (
+              // oxlint-disable-next-line react/no-array-index-key
+              <span key={line}>
+                {tokens.map((token) => (
+                  <span key={token.offset} style={{ color: `light-dark(${token.light}, ${token.dark})` }}>
+                    {token.content}
+                  </span>
+                ))}
+                {line < lines.length - 1 && "\n"}
+              </span>
+            ))}
+          </code>
+        ) : (
+          children
+        )}
+      </pre>
+    </div>
+  )
+}
+
 const components: Components = {
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  table: ({ children }) => (
+    <div className="tablewrap">
+      <table>{children}</table>
+    </div>
+  ),
   code: ({ className, children }) => {
+    // Block code ends with a newline, so only an inline mention can match.
+    if (!className && typeof children === "string" && isFileReference(children)) return <FileLink path={children}>{children}</FileLink>
     if (className !== "language-diff") return <code className={className}>{children}</code>
     return <code className={className}>{String(children).replace(/\n$/, "").split("\n").map((line, index) => (
       // oxlint-disable-next-line react/no-array-index-key
       <span key={index} className={line.startsWith("+") ? "diff-add" : line.startsWith("-") ? "diff-remove" : "diff-line"}>{line}{"\n"}</span>
     ))}</code>
   },
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    const path = href && !/^[a-z][a-z+.-]*:/i.test(href) ? href.replace(/%20/g, " ") : undefined
+    return path && isFileReference(path) ? (
+      <FileLink path={path}>{children}</FileLink>
+    ) : (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    )
+  },
   // An auto-loaded image URL written by a model could leak data, so show a link instead.
   img: ({ src, alt }) => (
     <a href={typeof src === "string" ? src : undefined} target="_blank" rel="noreferrer">
@@ -153,6 +211,12 @@ const MessageView = memo(function MessageView({
             )}
           </div>
         )}
+        <div className="msg-meta">
+          <span>{clock.format(message.createdAt)}</span>
+          {message.text && (
+            <CopyButton text={() => message.text} />
+          )}
+        </div>
       </article>
     )
   }
@@ -182,9 +246,7 @@ const MessageView = memo(function MessageView({
       {!streaming && (
         <div className={`msg-meta${message.status === "interrupted" ? " keep" : ""}`}>
           {message.status === "interrupted" && <span>přerušeno</span>}
-          <button type="button" onClick={() => void navigator.clipboard?.writeText(message.text)}>
-            Zkopírovat
-          </button>
+          <CopyButton text={() => message.text} />
           <span>{clock.format(message.createdAt)}</span>
           {message.durationMs !== undefined && <span>{formatDuration(message.durationMs)}</span>}
           <span>
@@ -221,6 +283,8 @@ function WorkingRow({ message, activity }: { readonly message: Message; readonly
 
 interface Props {
   readonly threadId: string
+  /** Working directory of the thread, for opening mentioned files. */
+  readonly cwd?: string
   readonly queuedFiles: ReadonlyArray<Attachment> | undefined
   readonly messages: ReadonlyArray<Message>
   readonly activity: Activity | undefined
@@ -234,7 +298,7 @@ interface Props {
   readonly tail?: ReactNode
 }
 
-export function Messages({ threadId, queuedFiles, messages, activity, blocked, queued, onCancelQueued, bottom, tail }: Props) {
+export function Messages({ threadId, cwd, queuedFiles, messages, activity, blocked, queued, onCancelQueued, bottom, tail }: Props) {
   const [selection, setSelection] = useState<{ messageId: string; toolId: string }>()
   const trigger = useRef<HTMLButtonElement | null>(null)
   const onSelect = useCallback<ToolSelect>((messageId, toolId, button) => { trigger.current = button; setSelection({ messageId, toolId }) }, [])
@@ -258,6 +322,7 @@ export function Messages({ threadId, queuedFiles, messages, activity, blocked, q
   })
 
   return (
+    <FileRoot value={cwd}>
     <div
       className="tl"
       ref={box}
@@ -286,5 +351,6 @@ export function Messages({ threadId, queuedFiles, messages, activity, blocked, q
         )}
       </div>
     </div>
+    </FileRoot>
   )
 }

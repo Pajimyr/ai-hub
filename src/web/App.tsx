@@ -488,6 +488,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           <Messages
             key={`messages:${thread.id}`}
             threadId={thread.id}
+            cwd={thread.cwd}
             messages={thread.messages}
             activity={state.activity[thread.id]}
             blocked={permissionRequests.length > 0 || questionApproval !== undefined}
