@@ -312,14 +312,23 @@ function RemoteProviders({ worker, onProfile, onDirty }: { worker: WorkerInfo; o
 
 /* ---------- Detail of one worker ---------- */
 
-function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerInfo; onFormDirty: (dirty: boolean) => void; onProfileDirty: (dirty: boolean) => void }) {
+function WorkerDetail({ worker, onFormDirty, onProfileDirty, onDeleted }: { worker: WorkerInfo; onFormDirty: (dirty: boolean) => void; onProfileDirty: (dirty: boolean) => void; onDeleted: () => void }) {
   const { view, owner, action, run, busy } = useWorkspaceControls()
   const [profile, setProfile] = useState<HarnessId>()
   const [tab, setTab] = useState<Tab>("general")
   const [stopping, setStopping] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const mine = worker.ownerId === view.account.id
   const editableLocal = !!worker.local && owner && !!view.canManageLocalWorkers && mine
   const ownsRemote = !worker.local && mine
+  const canDelete = editableLocal || ownsRemote
+  const remove = () =>
+    run(async () => {
+      await action("delete-worker", { workerId: worker.id })
+      onFormDirty(false)
+      onProfileDirty(false)
+      onDeleted()
+    }, "Worker smazán")
   const providerIds = worker.providerIds ?? worker.providers.map((provider) => provider.id)
   const apply = (enabled: boolean) =>
     run(() => action("local-worker", { workerId: worker.id, enabled, providers: providerIds, roots: worker.roots, capacity: worker.capacity }), enabled ? "Lokální worker spuštěn" : "Lokální worker zastaven")
@@ -338,18 +347,26 @@ function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerI
           title={worker.name}
           subtitle={worker.local ? "Lokální worker · běží na zařízení s AI Hubem" : "Vzdálený worker · běží na jiném zařízení"}
           actions={
-            editableLocal &&
-            (worker.enabled ? (
-              <button type="button" className="btn danger" disabled={busy} onClick={() => setStopping(true)}>
-                <Icon name="stop" size="s" />
-                Zastavit
-              </button>
-            ) : (
-              <button type="button" className="btn pri" disabled={busy || !providerIds.length} title={providerIds.length ? undefined : "Nejdřív povol aspoň jednoho providera."} onClick={() => void apply(true)}>
-                <Icon name="play" size="s" />
-                Spustit
-              </button>
-            ))
+            canDelete && (
+              <>
+                {editableLocal &&
+                  (worker.enabled ? (
+                    <button type="button" className="btn danger" disabled={busy} onClick={() => setStopping(true)}>
+                      <Icon name="stop" size="s" />
+                      Zastavit
+                    </button>
+                  ) : (
+                    <button type="button" className="btn pri" disabled={busy || !providerIds.length} title={providerIds.length ? undefined : "Nejdřív povol aspoň jednoho providera."} onClick={() => void apply(true)}>
+                      <Icon name="play" size="s" />
+                      Spustit
+                    </button>
+                  ))}
+                <button type="button" className="btn" disabled={busy} onClick={() => setDeleting(true)}>
+                  <Icon name="trash" size="s" />
+                  Smazat
+                </button>
+              </>
+            )
           }
         />
         {editableLocal ? (
@@ -379,6 +396,20 @@ function WorkerDetail({ worker, onFormDirty, onProfileDirty }: { worker: WorkerI
           danger
           onConfirm={() => void apply(false)}
           onClose={() => setStopping(false)}
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title={`Smazat worker ${worker.name}?`}
+          message={
+            worker.local
+              ? "Worker zmizí ze všech workspace a jeho běžící práce se zruší. Lokální worker můžeš později vytvořit znovu."
+              : "AI Hub se k zařízení přestane připojovat, worker zmizí ze všech workspace a jeho běžící práce se zruší. Služba na zařízení zůstane nainstalovaná; odinstaluješ ji na zařízení příkazem ai-hub-worker uninstall."
+          }
+          confirm="Smazat worker"
+          danger
+          onConfirm={() => void remove()}
+          onClose={() => setDeleting(false)}
         />
       )}
     </>
@@ -528,7 +559,7 @@ export function WorkspaceWorkers() {
         ) : selected === "new" ? (
           <WorkerWizard onCredential={reportCredential} done={() => setSelected(undefined)} />
         ) : worker ? (
-          <WorkerDetail key={worker.id} worker={worker} onFormDirty={reportForm} onProfileDirty={reportProfile} />
+          <WorkerDetail key={worker.id} worker={worker} onFormDirty={reportForm} onProfileDirty={reportProfile} onDeleted={() => setSelected(undefined)} />
         ) : (
           <ConnectWorker canLocal={canLocal} onLocal={() => leave("local")} onConnect={() => leave("new")} />
         )}

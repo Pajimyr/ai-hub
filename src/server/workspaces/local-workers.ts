@@ -123,6 +123,11 @@ export class LocalWorkers {
     for (const [id, run] of this.active) if (run.workspaceId === workspaceId && run.workerId === workerId) { this.broker.cancel(id); run.controller.abort() }
   }
 
+  /** Stops every run of a worker that is being deleted. */
+  forget(workerId: string) {
+    for (const run of this.active.values()) if (run.workerId === workerId) run.controller.abort()
+  }
+
   async close() {
     this.stopped = true
     for (const run of this.active.values()) run.controller.abort()

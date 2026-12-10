@@ -163,6 +163,21 @@ describe("worker scheduling and durable recovery", () => {
     worker.providerIds = ["claude"]
     expect(broker.poll(worker, pollInput(["a"])).jobs).toHaveLength(1)
   })
+  it("forgets a removed worker and cancels its unfinished jobs", () => {
+    const path = dir(),
+      broker = new Broker(path),
+      worker = broker.register("owner", "W"),
+      other = broker.register("owner", "Other")
+    worker.approved = ["a"]
+    broker.disk.value.jobs.push(job("running", "a", 1), { ...job("pinned", "a", 2), requestedWorker: worker.id }, job("free", "a", 3))
+    broker.poll(worker, { ...pollInput(["a"]), capacity: 1 })
+    expect(broker.remove(worker.id)?.cancelled).toEqual(["running", "pinned"])
+    expect(broker.disk.value.jobs.map(j => j.status)).toEqual(["cancelled", "cancelled", "queued"])
+    const restored = new Broker(path)
+    expect(restored.authenticate(worker.token)).toBeUndefined()
+    expect(restored.view().map(w => w.id)).toEqual([other.id])
+    expect(broker.remove("missing")).toBeUndefined()
+  })
   it("never reassigns running work after coordinator restart or missing worker", () => {
     const path = dir(),
       broker = new Broker(path),

@@ -162,6 +162,30 @@ it("stops and starts a local worker from its header and reports unsaved edits", 
   } finally { Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); await close() }
 })
 
+it("deletes a worker owned by the operator after confirmation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true } })
+  const requests: Record<string, unknown>[] = []
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    requests.push(JSON.parse(String(init?.body)))
+    return new Response(JSON.stringify({ ok: true }))
+  }))
+  const remote = localWorker({ id: "remote", name: "Laptop", local: false, enabled: undefined, endpoint: "https://worker.example.com" })
+  const mine = await mount(baseView([remote]))
+  try {
+    await mine.click(/^Laptop/)
+    await mine.click("Smazat")
+    expect(mine.host.textContent).toContain("ai-hub-worker uninstall")
+    await mine.click("Smazat worker")
+    expect(requests).toEqual([{ op: "delete-worker", workerId: "remote" }])
+  } finally { Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal"); await mine.close() }
+  const other = await mount(baseView([{ ...remote, ownerId: "somebody" }]))
+  try {
+    await other.click(/^Laptop/)
+    expect(() => other.button("Smazat")).toThrow()
+  } finally { await other.close() }
+})
+
 it("lets only the operator of a remote worker choose providers and open profiles", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   const requests: Record<string, unknown>[] = []
