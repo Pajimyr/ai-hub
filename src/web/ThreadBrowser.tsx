@@ -60,7 +60,8 @@ export function ThreadBrowser({ threadId, state, error, action }: {
 }) {
   const [address, setAddress] = useState({ source: state.url, value: state.url === "about:blank" ? "" : state.url })
   const url = address.source === state.url ? address.value : state.url === "about:blank" ? "" : state.url
-  const [image, setImage] = useState<string>()
+  const [hasFrame, setHasFrame] = useState(false)
+  const canvas = useRef<HTMLCanvasElement>(null)
   const [frameError, setFrameError] = useState("")
   const [busy, setBusy] = useState(false)
   const [hidden, setHidden] = useState(false)
@@ -74,6 +75,9 @@ export function ThreadBrowser({ threadId, state, error, action }: {
   useEffect(() => {
     if (hidden) return
     let stream: EventSource | undefined
+    let generation = 0
+    let painted = 0
+    let disposed = false
     const connect = () => {
       stream?.close()
       if (document.visibilityState !== "visible") return
@@ -81,15 +85,28 @@ export function ThreadBrowser({ threadId, state, error, action }: {
       stream.addEventListener("message", event => {
         const result = JSON.parse(event.data) as BrowserResponse
         if (!result.image) return
-        dimensions.current = { width: result.state.width, height: result.state.height }
-        setImage(`data:image/png;base64,${result.image}`)
-        setFrameError("")
+        const current = ++generation
+        const frame = new Image()
+        frame.src = `data:image/png;base64,${result.image}`
+        void frame.decode().then(() => {
+          if (disposed || current <= painted) return
+          const target = canvas.current
+          const context = target?.getContext("2d")
+          if (!target || !context) return
+          if (target.width !== frame.naturalWidth) target.width = frame.naturalWidth
+          if (target.height !== frame.naturalHeight) target.height = frame.naturalHeight
+          context.drawImage(frame, 0, 0)
+          painted = current
+          dimensions.current = { width: result.state.width, height: result.state.height }
+          setHasFrame(true)
+          setFrameError("")
+        }).catch(() => {})
       })
       stream.addEventListener("error", () => setFrameError("Obnovuji spojení s browserem…"))
     }
     connect()
     document.addEventListener("visibilitychange", connect)
-    return () => { stream?.close(); document.removeEventListener("visibilitychange", connect) }
+    return () => { disposed = true; generation++; stream?.close(); document.removeEventListener("visibilitychange", connect) }
   }, [threadId, hidden])
   const run = async (input: BrowserAction) => { setBusy(true); try { await action(input) } finally { setBusy(false) } }
   useEffect(() => {
@@ -107,7 +124,7 @@ export function ThreadBrowser({ threadId, state, error, action }: {
   }, [action, hidden])
   const move = useRef<BrowserAction | undefined>(undefined)
   const moving = useRef(false)
-  const pointer = (event: React.PointerEvent<HTMLImageElement>, phase: "move" | "down" | "up") => {
+  const pointer = (event: React.PointerEvent<HTMLCanvasElement>, phase: "move" | "down" | "up") => {
     const rect = event.currentTarget.getBoundingClientRect()
     const input: BrowserAction = { action: "pointer", phase,
       x: (event.clientX - rect.left) * dimensions.current.width / rect.width,
@@ -175,7 +192,7 @@ export function ThreadBrowser({ threadId, state, error, action }: {
             const key = [event.ctrlKey ? "Control" : "", event.metaKey ? "Meta" : "", event.altKey ? "Alt" : "", event.shiftKey ? "Shift" : "", event.key].filter(Boolean).join("+")
             void action({ action: "press", key })
           }} />
-          {image ? <img src={image} alt="Živý náhled webové stránky" draggable={false} tabIndex={0} onContextMenu={event => event.preventDefault()} onPointerDown={event => {
+          <canvas ref={canvas} aria-label="Živý náhled webové stránky" role="img" style={{ visibility: hasFrame ? "visible" : "hidden" }} tabIndex={0} onContextMenu={event => event.preventDefault()} onPointerDown={event => {
             event.preventDefault()
             event.currentTarget.setPointerCapture(event.pointerId)
             keyboard.current?.focus({ preventScroll: true })
@@ -196,7 +213,8 @@ export function ThreadBrowser({ threadId, state, error, action }: {
             }
             const key = [event.ctrlKey ? "Control" : "", event.metaKey ? "Meta" : "", event.altKey ? "Alt" : "", event.shiftKey && event.key.length > 1 ? "Shift" : "", event.key === " " ? "Space" : event.key].filter(Boolean).join("+")
             void action({ action: "press", key })
-          }} /> : <div className="browser-empty"><Icon name="browser" /><p>{state.loading ? "Připravuji Chromium. Při prvním otevření se stáhne automaticky." : "Zadej adresu nebo požádej agenta, aby otevřel stránku."}</p></div>}
+          }} />
+          {!hasFrame && <div className="browser-empty"><Icon name="browser" /><p>{state.loading ? "Připravuji Chromium. Při prvním otevření se stáhne automaticky." : "Zadej adresu nebo požádej agenta, aby otevřel stránku."}</p></div>}
         </div>
         <footer className="browser-foot">Sdílený s agentem · samostatná session tohoto threadu</footer>
       </>}

@@ -48,10 +48,10 @@ const readSidebar = (): { collapsed: boolean; width: number } => {
     const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "{}") as { collapsed?: boolean; width?: number }
     return {
       collapsed: narrow || saved.collapsed === true,
-      width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, saved.width ?? 248))
+      width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, saved.width ?? 320))
     }
   } catch {
-    return { collapsed: narrow, width: 248 }
+    return { collapsed: narrow, width: 320 }
   }
 }
 
