@@ -104,6 +104,7 @@ const openWindow = async () => {
   })
   setupUpdates()
   await window.loadURL(`${origin}/`)
+  if (process.connected && typeof process.send === "function") process.send({ type: "ai-hub-window-ready" }, () => {})
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
