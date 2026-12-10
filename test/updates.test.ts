@@ -119,3 +119,12 @@ describe("desktop updater", () => {
     )
   })
 })
+
+it("trusts only the desktop main frame on the local application scheme", () => {
+  const frame = { url: "ai-hub://app/?workspace=local" }
+  expect(trustedUpdateSender({ senderFrame: frame, sender: { mainFrame: frame } }, "ai-hub://app")).toBe(true)
+  frame.url = "ai-hub://other/"
+  expect(trustedUpdateSender({ senderFrame: frame, sender: { mainFrame: frame } }, "ai-hub://app")).toBe(false)
+  frame.url = "file:///tmp/index.html"
+  expect(trustedUpdateSender({ senderFrame: frame, sender: { mainFrame: frame } }, "ai-hub://app")).toBe(false)
+})

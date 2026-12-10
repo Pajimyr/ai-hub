@@ -24,20 +24,12 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "incremental": true,
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
     "allowJs": true
   },
   "include": [
-    "next-env.d.ts",
     "src",
     "test",
-    ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts",
-    "next.config.mjs",
+    "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts"
   ],

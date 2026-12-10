@@ -335,7 +335,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   }
 
   if (!state.loaded || !settings) {
-    return <p className="loading">Připojuji se k serveru…</p>
+    return <p className="loading">Načítám data…</p>
   }
 
   const locked = project?.missing ? "Adresář projektu nenalezen" : undefined
@@ -464,7 +464,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onOrganize={organize}
           onDelete={setDeleting}
         />
-        {!state.connected && <p className="banner-top">Spojení se serverem vypadlo, zkouším znovu…</p>}
+        {!state.connected && <p className="banner-top">Obnovuji spojení…</p>}
         {error && (
           <p className="banner-top" role="alert">
             {error}{" "}

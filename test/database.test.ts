@@ -4,13 +4,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, it } from "vitest"
 import { attachmentFiles } from "../src/server/attachments.ts"
-import { databaseLocation, readDocument } from "../src/server/database.ts"
+import { databaseLocation, readDocument, writeDocument, closeDatabase } from "../src/server/database.ts"
 import { readToken } from "../src/server/token.ts"
 import { Disk } from "../src/server/workspaces/disk.ts"
 
 const dirs: string[] = []
 const directory = () => { const dir = mkdtempSync(join(tmpdir(), "hub-db-test-")); dirs.push(dir); return dir }
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(async () => { for (const dir of dirs.splice(0)) { await closeDatabase(dir); rmSync(dir, { recursive: true, force: true }) } })
 
 it("imports legacy state and token, persists restarts and shares one database across isolated workspaces", () => {
   const dir = directory(), other = join(dir, "workspaces", "second")
@@ -55,4 +55,68 @@ it("migrates binary attachments, survives reopening and deletes the database con
   await files.removeThread(thread)
   expect(await files.find(thread, id)).toBeUndefined()
   expect(await files.find(thread, saved.id)).toBeUndefined()
+})
+
+it("reopens committed Evolu data with the same identity and retains a read-only legacy database backup", async () => {
+  const dir = directory()
+  const { DatabaseSync } = await import("node:sqlite")
+  const sqlite = new DatabaseSync(join(dir, "ai-hub.sqlite"))
+  sqlite.exec("CREATE TABLE documents(scope TEXT,name TEXT,value TEXT)")
+  sqlite.prepare("INSERT INTO documents VALUES ('local','workers.json',?)").run(JSON.stringify({ workers: [], jobs: [{ id: "job-1", status: "queued", threadId: "thread-1", workspaceId: "local" }] }))
+  sqlite.close()
+  const imported = readDocument(dir, "workers.json")
+  expect(JSON.parse(imported!)).toEqual({ workers: [], jobs: [{ id: "job-1", status: "queued", threadId: "thread-1", workspaceId: "local" }] })
+  expect(existsSync(join(dir, "ai-hub.sqlite"))).toBe(false)
+  expect(existsSync(join(dir, "ai-hub.sqlite.pre-evolu"))).toBe(true)
+  const identity = readFileSync(databaseLocation(dir).file)
+  await closeDatabase(dir)
+  expect(readDocument(dir, "workers.json")).toBe(imported)
+  expect(readFileSync(databaseLocation(dir).file)).toEqual(identity)
+})
+
+it("keeps execution worker queues in their own SQLite without creating an Evolu identity", async () => {
+  const dir = directory()
+  const { WorkerDisk } = await import("../src/server/worker-storage.ts")
+  const file = join(dir, "spool.json")
+  const first = new WorkerDisk(file, () => ({ jobs: [{ id: "pending", status: "queued" }] }))
+  first.value.jobs[0]!.status = "running"
+  first.save()
+  await first.close()
+  const second = new WorkerDisk(file, () => ({ jobs: [] }))
+  expect(second.value).toEqual({ jobs: [{ id: "pending", status: "running" }] })
+  expect(existsSync(join(dir, "ai-hub.sqlite"))).toBe(true)
+  expect(existsSync(join(dir, "evolu"))).toBe(false)
+  await second.close()
+})
+
+it("stores domain rows under the personal, settings shard and workspace owners", async () => {
+  const dir = directory()
+  writeDocument(dir, "workspaces.json", JSON.stringify({ accounts: [{ id: "owner", name: "Tester", token: "test-login" }], workspaces: [{ id: "local", name: "Workspace", kind: "local", members: { owner: "owner" }, invitations: [], resources: { mcps: [], skills: [], sources: [], maxMode: "ask" }, pipelines: [{ id: "pipeline-1", name: "Hook", enabled: true, secret: "private-hook-secret", steps: [] }] }], actors: {} }))
+  writeDocument(dir, "workers.json", JSON.stringify({ workers: [{ id: "worker-1", ownerId: "owner", name: "Device", workspaces: ["local"], roots: ["/projects"] }], jobs: [] }))
+  writeDocument(dir, "data.json", JSON.stringify({ version: 2, projects: [], threads: [{ id: "thread-1", title: "Chat", messages: [{ id: "message-1", role: "user", text: "Hello" }] }], settings: { theme: "light", sendKey: "enter", systemPrompt: "" } }))
+  await closeDatabase(dir)
+  const E = await import("@evolu/common")
+  const { storageSchema } = await import("../src/shared/evolu/storageSchema.ts")
+  const { createNodeEvoluRuntime } = await import("../src/server/evolu/runtime.ts")
+  const runtime = createNodeEvoluRuntime(join(dir, "evolu"))
+  const owner = E.createAppOwner(E.OwnerSecret.orThrow(readFileSync(join(dir, "evolu", "identity"))))
+  const db = await runtime.run.ok(E.createEvolu(storageSchema, { appName: E.AppName.orThrow("ai-hub-storage"), appOwner: owner, transports: [] }))
+  const query = E.createQueryBuilder(storageSchema)
+  try {
+    const users = await db.loadQuery(query(q => q.selectFrom("user").selectAll()))
+    const workers = await db.loadQuery(query(q => q.selectFrom("worker").selectAll()))
+    const workspaces = await db.loadQuery(query(q => q.selectFrom("workspace").selectAll()))
+    const links = await db.loadQuery(query(q => q.selectFrom("workspaceWorker").selectAll()))
+    const messages = await db.loadQuery(query(q => q.selectFrom("message").selectAll()))
+    const settings = await db.loadQuery(query(q => q.selectFrom("settings").selectAll()))
+    const pipelines = await db.loadQuery(query(q => q.selectFrom("workspacePipeline").selectAll()))
+    expect(users[0]?.ownerId).toBe(owner.id)
+    expect(workers[0]?.userId).toBe(users[0]?.id)
+    expect(workspaces[0]?.ownerId).not.toBe(owner.id)
+    expect(links[0]).toMatchObject({ workerId: workers[0]?.id, workspaceId: workspaces[0]?.id, ownerId: workspaces[0]?.ownerId })
+    expect(messages[0]).toMatchObject({ text: "Hello", ownerId: workspaces[0]?.ownerId })
+    expect(settings[0]?.ownerId).toBe(E.deriveShardOwner(owner, ["settings", "local"]).id)
+    expect(JSON.stringify(pipelines)).not.toContain("private-hook-secret")
+  } finally { await db[Symbol.asyncDispose](); await runtime.dispose() }
+  expect(JSON.parse(readDocument(dir, "workspaces.json")!).workspaces[0].pipelines[0].secret).toBe("private-hook-secret")
 })

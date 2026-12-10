@@ -1,72 +1,21 @@
-// Desktop shell for Next.js and the restored backend, running in the same process.
-const { spawn } = require("node:child_process")
+// Desktop shell for the web UI and backend, running in the same process.
 const { access } = require("node:fs/promises")
 const { constants } = require("node:fs")
-const { homedir } = require("node:os")
 const { dirname, join, resolve } = require("node:path")
 const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron")
 const { autoUpdater } = require("electron-updater")
 const { createUpdater, trustedUpdateSender } = require("./updater.cjs")
 const { openFile } = require("./open-file.cjs")
+const { registerLocalScheme, openLocalApp, isLocalApp } = require("./local-app.cjs")
+registerLocalScheme()
 
 const root = resolve(__dirname, "..")
-const port = Number(process.env.PORT ?? 4317)
-const dataDir = process.env.AI_HUB_DATA ?? join(homedir(), ".local", "share", "ai-hub")
-const origin = `http://127.0.0.1:${port}`
-let server
+const origin = "ai-hub://app"
+let localApp
 let window
 let updates
 let quitting = false
-
-const reachable = () =>
-  fetch(`${origin}/api/ping`).then(
-    (response) => response.status === 200 || response.status === 401,
-    () => false
-  )
-
-/**
- * Reuses a frontend that is already running, otherwise starts standalone Next.js.
- * The Electron binary runs it as plain Node (ELECTRON_RUN_AS_NODE), so no system Node or tsx is needed.
- */
-const ensureServer = async () => {
-  if (await reachable()) {
-    if (app.isPackaged && !server) throw new Error("Port ai-hub používá jiný server. Před spuštěním desktopové aplikace jej ukonči.")
-    return
-  }
-  const webRoot = join(root, "dist", "web")
-  server = spawn(process.execPath, [join(webRoot, "server.js")], {
-    cwd: webRoot,
-    stdio: "inherit",
-    env: { ...process.env, AI_HUB_INSTALLATION: "local", ELECTRON_RUN_AS_NODE: "1", NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port) }
-  })
-  let startError
-  server.on("error", (error) => { startError = error })
-  for (let attempt = 0; attempt < 150; attempt++) {
-    if (startError || server.exitCode !== null || server.signalCode !== null) break
-    if (await reachable()) {
-    if (app.isPackaged && !server) throw new Error("Port ai-hub používá jiný server. Před spuštěním desktopové aplikace jej ukonči.")
-    return
-  }
-    await new Promise((done) => setTimeout(done, 200))
-  }
-  throw startError ?? new Error("Server ai-hub se nespustil.")
-}
-const stopServer = async () => {
-  const child = server
-  if (!child || !child.pid || child.exitCode !== null || child.signalCode !== null) {
-    server = undefined
-    return
-  }
-  await new Promise((done) => {
-    const timer = setTimeout(() => child.kill("SIGKILL"), 5000)
-    child.once("exit", () => {
-      clearTimeout(timer)
-      done()
-    })
-    child.kill("SIGINT")
-  })
-  server = undefined
-}
+const stopLocalApp = async () => { await localApp?.dispose(); localApp = undefined }
 const setupUpdates = () => {
   const supported = app.isPackaged && process.platform === "linux" && !!process.env.APPIMAGE
   updates = createUpdater({
@@ -91,13 +40,13 @@ const setupUpdates = () => {
       return result.response === 0
     },
     beforeInstall: async () => {
-      // Fail before stopping the server if the AppImage cannot be replaced.
+      // Fail before stopping local services if the AppImage cannot be replaced.
       await access(process.env.APPIMAGE, constants.W_OK)
       await access(dirname(process.env.APPIMAGE), constants.W_OK)
-      await stopServer()
+      await stopLocalApp()
     },
     recover: async () => {
-      await ensureServer()
+      localApp = await openLocalApp(root, process.env.AI_HUB_DESKTOP_DATA ?? join(app.getPath("userData"), "local-data"))
     }
   })
   for (const [channel, method] of [
@@ -136,13 +85,7 @@ const openWindow = async () => {
       sandbox: true
     }
   })
-  const local = (url) => {
-    try {
-      return new URL(url).origin === origin
-    } catch {
-      return false
-    }
-  }
+  const local = isLocalApp
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url) && !local(url)) void shell.openExternal(url)
     return { action: "deny" }
@@ -160,12 +103,7 @@ const openWindow = async () => {
     return openFile(shell, cwd, path)
   })
   setupUpdates()
-  const { DatabaseSync } = require("node:sqlite")
-  const database = new DatabaseSync(join(dataDir, "ai-hub.sqlite"), { readOnly: true })
-  let token
-  try { token = database.prepare("SELECT value FROM documents WHERE scope=? AND name=?").get("local", "token")?.value }
-  finally { database.close() }
-  await window.loadURL(token ? `${origin}/api/login?token=${encodeURIComponent(token)}` : origin)
+  await window.loadURL(`${origin}/`)
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
@@ -177,18 +115,21 @@ else {
   })
   app
     .whenReady()
-    .then(ensureServer)
+    .then(async () => {
+      localApp = await openLocalApp(root, process.env.AI_HUB_DESKTOP_DATA ?? join(app.getPath("userData"), "local-data"))
+    })
     .then(openWindow)
     .catch(async (error) => {
+      console.error("AI Hub startup failed:", error?.stack ?? String(error))
       dialog.showErrorBox("ai-hub", String(error?.message ?? error))
-      await stopServer()
+      await stopLocalApp()
       app.quit()
     })
 }
 app.on("window-all-closed", () => app.quit())
 app.on("before-quit", (event) => {
-  if (!server || quitting) return
+  if (!localApp || quitting) return
   event.preventDefault()
   quitting = true
-  void stopServer().finally(() => app.quit())
+  void stopLocalApp().finally(() => app.quit())
 })

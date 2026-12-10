@@ -1,4 +1,4 @@
-import { flushDatabase, migrateDocument, writeDocument } from "./database.ts"
+import { flushDatabase, migrateDocument, readDocument, writeDocument } from "./database.ts"
 import { Context, Effect, Layer, Option, Schema, Semaphore } from "effect"
 import { AppData, DATA_VERSION, type Project, Settings, type Thread } from "../shared/schema.ts"
 
@@ -83,6 +83,7 @@ export class Store extends Context.Service<Store, {
   readonly projects: () => ReadonlyArray<Project>
   readonly putProjects: (projects: ReadonlyArray<Project>) => void
   readonly putSettings: (settings: Settings) => void
+  readonly refresh: () => boolean
   readonly save: Effect.Effect<void>
 }>()("ai-hub/Store") {}
 
@@ -106,12 +107,24 @@ export const StoreLive = (dataDir: string, preserveRunning = false) =>
       )
       let settings = initial.settings
       let projects: ReadonlyArray<Project> = initial.projects
+      let dirty = false
+      let savedContent = content
+      const refresh = () => {
+        if (dirty) return false
+        const next = readDocument(dataDir, "data.json")
+        if (next === undefined || next === savedContent) return false
+        const data = Schema.decodeUnknownSync(Schema.fromJsonString(AppData))(next)
+        threads.clear()
+        for (const thread of data.threads) threads.set(thread.id, thread)
+        projects = data.projects; settings = data.settings; savedContent = next
+        return true
+      }
       const lock = Semaphore.makeUnsafe(1)
 
       const save = lock.withPermit(
         Effect.suspend(() => {
           const data: AppData = { version: DATA_VERSION, threads: [...threads.values()], settings, projects }
-          return Effect.promise(async () => { writeDocument(dataDir, "data.json", JSON.stringify(data)); await flushDatabase(dataDir) })
+          return Effect.promise(async () => { const value = JSON.stringify(data); writeDocument(dataDir, "data.json", value); savedContent = value; dirty = false; await flushDatabase(dataDir) })
         })
       ).pipe(
         Effect.orDie
@@ -119,16 +132,19 @@ export const StoreLive = (dataDir: string, preserveRunning = false) =>
 
       return {
         dataDir,
+        refresh,
         threads: () => [...threads.values()],
         thread: (id) => threads.get(id),
-        putThread: (thread) => void threads.set(thread.id, thread),
-        deleteThread: (id) => void threads.delete(id),
+        putThread: (thread) => { dirty = true; threads.set(thread.id, thread) },
+        deleteThread: (id) => { dirty = true; threads.delete(id) },
         settings: () => settings,
         projects: () => projects,
         putProjects: (next) => {
+          dirty = true
           projects = next
         },
         putSettings: (next) => {
+          dirty = true
           settings = next
         },
         save

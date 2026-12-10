@@ -1,4 +1,3 @@
-import { initializeDatabase, flushDatabase, closeDatabase } from "./database.ts"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import { sameToken } from "./guard.ts"
@@ -14,7 +13,7 @@ import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 import type { Job } from "./workspaces/broker.ts"
 import { materializeSkills } from "./workspaces/resources.ts"
 import { workerDirectory } from "./workspaces/files.ts"
-import { Disk } from "./workspaces/disk.ts"
+import { WorkerDisk } from "./worker-storage.ts"
 
 export const runWorker = async (harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
 const token = process.env.AI_HUB_WORKER_TOKEN
@@ -23,7 +22,6 @@ const host = process.env.AI_HUB_WORKER_HOST ?? "127.0.0.1"
 const port = Number(process.env.AI_HUB_WORKER_PORT ?? 4318)
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Neplatný port workeru")
 const dir = process.env.AI_HUB_WORKER_DATA ?? join(homedir(), ".local", "share", "ai-hub-worker")
-await initializeDatabase(dir, "worker")
 const roots = (process.env.AI_HUB_WORKER_ROOTS ?? homedir()).split(":").map((p) => resolve(p))
 const advertisedWorkspaces = (process.env.AI_HUB_WORKSPACES ?? "").split(",").filter(Boolean)
 let workspaces = advertisedWorkspaces
@@ -36,7 +34,7 @@ const capacity = Number(process.env.AI_HUB_CAPACITY ?? 1)
 if (!Number.isInteger(capacity) || capacity < 1 || capacity > 64) throw new Error("Kapacita musí být 1 až 64")
 const runtime = ManagedRuntime.make(harnessLayer)
 const providers = await runtime.runPromise(HarnessRuntime)
-const spool = new Disk<{ jobs: Job[]; lastCommand?: string }>(join(dir, "spool.json"), () => ({ jobs: [] }))
+const spool = new WorkerDisk<{ jobs: Job[]; lastCommand?: string }>(join(dir, "spool.json"), () => ({ jobs: [] }))
 let healthAt = 0
 let providerHealth: Record<string, Awaited<ReturnType<typeof checkProvider>>> = {}
 let providerSettings: Record<string, import("../shared/provider-settings.ts").ProviderSettings> = {}
@@ -52,7 +50,7 @@ const start = (job: Job) => {
   const emit = (event: Job["events"][number]) => {
     job.events.push(event)
     spool.save()
-    void flushDatabase(dir).catch(error => {
+    void spool.flush().catch(error => {
       console.error("Uložení průběhu selhalo, worker se zastavuje:", String(error))
       stop()
     })
@@ -114,7 +112,7 @@ for (const job of spool.value.jobs) if (job.status === "running") job.status = "
 spool.save()
 let stopping = false
 const status = async (): Promise<WorkerState> => {
-  await flushDatabase(dir)
+  await spool.flush()
   return {
     poll: {
       capacity, os: process.platform, workspaces: advertisedWorkspaces, roots, workspaceRoots, providerHealth,
@@ -157,7 +155,7 @@ const apply = async (command: WorkerCommand) => {
   spool.value.jobs.push(...accepted)
   spool.value.lastCommand = command.id
   spool.save()
-  await flushDatabase(dir)
+  await spool.flush()
   for (const id of command.cancel) active.get(id)?.controller.abort()
   for (const decision of command.decisions) {
     const state = active.get(decision.jobId)
@@ -197,7 +195,7 @@ const server = createServer((request, response) => {
     } catch (error) {
       console.error(String(error))
       response.writeHead(400).end(JSON.stringify({ error: "Požadavek workeru selhal" }))
-      try { await flushDatabase(dir) } catch { stop() }
+      try { await spool.flush() } catch { stop() }
     }
   }
   handling = handling.then(handle).catch(error => { console.error(String(error)); stop() })
@@ -217,7 +215,7 @@ await once(server, "listening")
 const address = server.address()
 console.log(`AI Hub worker listening on ${host}:${typeof address === "object" && address ? address.port : port}`)
 // A storage outage must stop agents even while the Hub is disconnected.
-const timer = setInterval(() => { void flushDatabase(dir).catch(error => { console.error(String(error)); stop() }) }, 1000)
+const timer = setInterval(() => { void spool.flush().catch(error => { console.error(String(error)); stop() }) }, 1000)
 try {
   await stopped
   await handling
@@ -227,7 +225,7 @@ try {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stop)
   await runtime.runPromise(Effect.void)
   await runtime.dispose()
-  await closeDatabase(dir)
+  await spool.close()
 }
 
 }

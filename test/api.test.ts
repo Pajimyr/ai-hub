@@ -5,31 +5,16 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Layer } from "effect"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { createNextApi } from "../src/server/next-api.ts"
+import { createApplication } from "../src/server/application.ts"
 import { getApplication } from "../src/server/runtime.ts"
-import { readdir } from "node:fs/promises"
-import { resolve, relative } from "node:path"
 import { HarnessRuntime } from "../src/server/harness/index.ts"
 import { fixtureRuntime } from "./fixtures/harness.ts"
 import type { ServerEvent, Thread } from "../src/shared/schema.ts"
 
 let directory: string
-let app: ReturnType<typeof createNextApi> & { handler: (request: Request) => Promise<Response> }
+let app: ReturnType<typeof createApplication> & { handler: (request: Request) => Promise<Response> }
 const shared = globalThis as typeof globalThis & { aiHubApplication?: ReturnType<typeof getApplication> }
 const previous = shared.aiHubApplication
-const routes: Array<{ pattern: RegExp; names: string[]; handlers: Record<string, (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>> }> = []
-const loadRoutes = async (routeDirectory: string) => {
-  for (const entry of await readdir(routeDirectory, { withFileTypes: true })) {
-    const path = resolve(routeDirectory, entry.name)
-    if (entry.isDirectory()) await loadRoutes(path)
-    else if (entry.name === "route.ts") {
-      const names: string[] = []
-      const route = relative(resolve("src/app"), routeDirectory).replaceAll("\\", "/")
-      const pattern = new RegExp(`^/${route.replace(/\[([^\]]+)\]/g, (_, name: string) => { names.push(name); return "([^/]+)" })}$`)
-      routes.push({ pattern, names, handlers: await import(path) })
-    }
-  }
-}
 const origin = "http://127.0.0.1:4317"
 const runtime = Layer.succeed(HarnessRuntime, fixtureRuntime)
 
@@ -41,20 +26,9 @@ const request = (path: string, method = "GET", body?: unknown, authenticated = t
 
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "ai-hub-api-"))
-  const api = createNextApi(directory, "test", runtime)
+  const api = createApplication(directory, "test", runtime)
   shared.aiHubApplication = Promise.resolve(api)
-  await loadRoutes(resolve("src/app/api"))
-  app = { ...api, async handler(incoming) {
-    for (const route of routes) {
-      const match = route.pattern.exec(new URL(incoming.url).pathname)
-      if (!match) continue
-      const handler = route.handlers[incoming.method]
-      if (!handler) return new Response(null, { status: 405 })
-      const params = Object.fromEntries(route.names.map((name, index) => [name, decodeURIComponent(match[index + 1]!)]))
-      return handler(incoming, { params: Promise.resolve(params) })
-    }
-    return new Response(null, { status: 404 })
-  } }
+  app = { ...api, handler: api.handle }
   await app.ready()
 })
 afterAll(async () => {
@@ -88,7 +62,7 @@ const events = async () => {
   return { next, close: () => reader.cancel() }
 }
 
-describe("native Next.js API route handlers", () => {
+describe("application HTTP handlers", () => {
   it("keeps authentication, token login and the original origin guard", async () => {
     expect((await request("/api/ping", "GET", undefined, false)).status).toBe(401)
     const login = await request("/api/login?token=test", "GET", undefined, false)

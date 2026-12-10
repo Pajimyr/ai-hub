@@ -24,7 +24,7 @@ await writeFile(join(directory, "data.json"), JSON.stringify({
 }), { mode: 0o600 })
 const server = spawn(process.execPath, ["--import", "tsx", "--import", "./test/e2e/fixtures/runtime.ts", "dist/web/server.js"], {
   stdio: "inherit",
-  env: { ...process.env, AI_HUB_DATA: directory, PORT: "5180", HOSTNAME: "127.0.0.1", NODE_ENV: "production" }
+  env: { ...process.env, AI_HUB_DEFAULT_RELAYS: "[]", AI_HUB_DATA: directory, PORT: "5180", HOSTNAME: "127.0.0.1", NODE_ENV: "production", AI_HUB_WEB_ROOT: join(process.cwd(), "dist/web/public") }
 })
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.kill(signal))
 server.on("exit", async (code) => {

@@ -1,7 +1,8 @@
+import { JoinWorkspace } from "./workspace/Invitation.tsx"
 import { useContext, useEffect, useRef, useState } from "react"
 import { canManage, type Workspace } from "../shared/workspaces.ts"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
-import { WorkspaceContext, type WorkspaceUi } from "./workspace-context.ts"
+import { WorkspaceContext } from "./workspace-context.ts"
 import { switchWorkspace, workspaceRequest, workspaceAction } from "./workspace-api.ts"
 import { WorkspaceControlsContext, errorText, type WorkspaceControls, type WorkspacePage } from "./workspace/shared.tsx"
 import { WorkspaceGeneral, WorkspaceMembers, WorkspaceMcps, WorkspaceHistory } from "./workspace/Sections.tsx"
@@ -63,7 +64,7 @@ export function WorkspaceSettings({
     return result
   }
   const workspace = ui.workspace
-  if (!workspace) return <WorkspaceStart ui={ui} />
+  if (!workspace) return <WorkspaceStart />
   const manager = canManage(workspace.members[ui.view.account.id])
   const controls: WorkspaceControls = {
     ...ui,
@@ -144,7 +145,7 @@ function AutomationPage({ pipelines }: { pipelines: boolean }) {
   )
 }
 
-function WorkspaceStart({ ui }: { ui: WorkspaceUi }) {
+function WorkspaceStart() {
   const [name, setName] = useState("")
   const [kind, setKind] = useState<Workspace["kind"]>("local")
   const [error, setError] = useState("")
@@ -165,23 +166,7 @@ function WorkspaceStart({ ui }: { ui: WorkspaceUi }) {
       <h2>Vyber nebo vytvoř workspace</h2>
       {error && <p role="alert">{error}</p>}
       <fieldset className="ws-surface ws-fields" disabled={busy}>
-        {ui.view.invitations.map((item) => (
-          <div className="ws-line" key={item.id}>
-            <span>Pozvánka do {item.name}</span>
-            <button
-              className="btn"
-              onClick={() =>
-                void perform(async () => {
-                  await workspaceAction("accept", { id: item.id })
-                  await ui.refresh()
-                  switchWorkspace(item.id)
-                })
-              }
-            >
-              Přijmout
-            </button>
-          </div>
-        ))}
+        <JoinWorkspace />
         <form
           onSubmit={(event) => {
             event.preventDefault()
@@ -199,7 +184,7 @@ function WorkspaceStart({ ui }: { ui: WorkspaceUi }) {
             Prostředí
             <select value={kind} onChange={(event) => setKind(event.target.value as Workspace["kind"])}>
               <option value="local">Lokální</option>
-              <option value="server">Serverové</option>
+              <option value="server">Sdílené</option>
             </select>
           </label>
           <button className="btn pri">Vytvořit workspace</button>

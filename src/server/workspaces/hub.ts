@@ -111,7 +111,7 @@ export class WorkspaceHub {
     }
   }
   account(token: string) {
-    return this.disk.value.accounts.find((a) => sameToken(a.token, token))
+    return this.disk.value.accounts.find((a) => typeof a.token === "string" && sameToken(a.token, token))
   }
   workspace(id: string) {
     const w = this.disk.value.workspaces.find((candidate) => candidate.id === id)

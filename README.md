@@ -1,17 +1,17 @@
 # ai-hub
 
-Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. Frontend používá **Next.js 16 (App Router), React a TypeScript**, backendové rozhraní zůstává stejné. Oxlint pro lintování.
+Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. Frontend používá **Vite, React a TypeScript**, backend používá Node HTTP server a Effect router. Oxlint pro lintování.
 
 ## Spuštění
 
-Potřebuje Node 22.13+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
+Potřebuje Node 24.20+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
 
 ```sh
 npm install
 npm run dev
 ```
 
-Web i původní Effect API běží v jednom Next.js procesu na `http://127.0.0.1:4317`. Server vypíše přihlašovací odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). Otevři ho jednou, prohlížeč si token zapamatuje. Žádné samostatné API ani proxy se nenastavuje.
+Web i Effect API běží v jednom Node procesu na `http://127.0.0.1:4317`. Server vypíše přihlašovací odkaz s tokenem (`http://127.0.0.1:4317/api/login?token=…`). Otevři ho jednou, prohlížeč si token zapamatuje. Žádné samostatné API ani proxy se nenastavuje.
 
 Jinou datovou složku a port nastavíš při spuštění:
 
@@ -26,19 +26,17 @@ npm run build
 npm start
 ```
 
-Build vytváří samostatný Next.js server v `dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
+Build vytváří samostatný Node server v `dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
 
 ### Self-hosted instalace
 
-Lokální instalace používá SQLite. Samostatný worker standardně používá také SQLite. Self-hosted server používá MySQL 8+, kterou lze volitelně zapnout i pro worker:
+Server ukládá aplikační data přes Evolu do `AI_HUB_DATA/evolu`. Electron má vlastní lokální úložiště pod svým userData adresářem. Workspaces mají vlastní SharedOwner, nastavení je v odvozeném shardu. Registrace workerů a jejich vazby na uživatele a workspace jsou v Evolu. Samostatná aplikace workeru má vlastní SQLite frontu v `AI_HUB_WORKER_DATA/ai-hub.sqlite` a není Evolu klientem.
 
 ```sh
-AI_HUB_INSTALLATION=self-hosted \
-AI_HUB_MYSQL_URL='mysql://ai_hub:heslo@mysql:3306/ai_hub' \
-npm start
+AI_HUB_INSTALLATION=self-hosted npm start
 ```
 
-Pro worker s MySQL nastav stejné proměnné při `npm run worker`. Server a worker mají oddělené namespace. Chybějící nebo nedostupná MySQL zastaví spuštění, nepoužije se SQLite. Existující SQLite se při přechodu automaticky importuje. Připojení, namespace a migrace popisuje [dokumentace workspaces](docs/workspaces.md#výpadky-a-data).
+Původní serverová SQLite se při prvním spuštění importuje a zachová jako `ai-hub.sqlite.pre-evolu`. Před migrací zastav původní server. Pro původní MySQL použij v checkoutu s vývojovými závislostmi `npm run migrate:mysql` s původním `AI_HUB_MYSQL_URL` a případně `AI_HUB_DATABASE_NAMESPACE`. Potom odeber tyto proměnné z prostředí serveru. MySQL je pouze zdroj pro jednorázový import, produkční aplikace její klientskou knihovnu neobsahuje. Podrobnosti jsou v [dokumentaci workspaces](docs/workspaces.md#výpadky-a-data).
 
 ### Instalace samostatného workeru
 
@@ -48,7 +46,7 @@ Na Linuxu se systemd spusť pod účtem, jehož přihlášení Claude/Codex má 
 curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- install
 ```
 
-Potřebuje Git, npm, Node 22.13+ a běžící uživatelský systemd. Skript stáhne zdrojový kód a nainstaluje npm závislosti. Nabídne výběr `sqlite/mysql`. Enter zvolí SQLite bez další konfigurace, data se ukládají do `~/.local/share/ai-hub-worker/ai-hub.sqlite`. Při volbě MySQL se zeptá na URL připravené MySQL 8+ databáze, při zadávání ji nezobrazuje. Pro automatizaci nastav `AI_HUB_WORKER_DATABASE=sqlite` nebo `mysql`. Token vytvoří automaticky a vypíše ho po instalaci. V AI Hubu otevři **Nastavení → Workery → Připojit zařízení** a zadej síťovou adresu workeru a tento token. AI Hub navazuje spojení na worker; worker adresu AI Hubu nepotřebuje. CLI nainstaluj a přihlas samostatně, potom worker přiřaď k workspace.
+Potřebuje Git, npm, Node 24.20+ a běžící uživatelský systemd. Skript stáhne zdrojový kód a nainstaluje npm závislosti. Worker používá vlastní SQLite v `~/.local/share/ai-hub-worker/ai-hub.sqlite`. Token vytvoří automaticky a vypíše ho po instalaci. V AI Hubu otevři **Nastavení → Workery → Připojit zařízení** a zadej síťovou adresu workeru a tento token. AI Hub navazuje spojení na worker; worker adresu AI Hubu nepotřebuje. CLI nainstaluj a přihlas samostatně, potom worker přiřaď k workspace.
 
 Worker běží jako služba `ai-hub-worker` pod aktuálním uživatelem a naslouchá na `0.0.0.0:4318`. Adresa workeru musí být dostupná ze serveru AI Hubu. V soukromé síti může mít tvar `http://192.168.1.20:4318`; pro internet použij HTTPS reverzní proxy. Host a port lze před instalací změnit přes `AI_HUB_WORKER_HOST` a `AI_HUB_WORKER_PORT`.
 
@@ -72,13 +70,13 @@ U již nainstalovaného workeru doplníš příkaz bez přeinstalace:
 curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- install-command
 ```
 
-Odinstalace zastaví službu a odstraní kód, konfiguraci i ovládací příkaz. Pracovní data v `~/.local/share/ai-hub-worker`, MySQL záznamy, projekty a přihlášení CLI ponechá. Registraci workeru odeber zvlášť v AI Hubu.
+Odinstalace zastaví službu a odstraní kód, konfiguraci i ovládací příkaz. Pracovní data v `~/.local/share/ai-hub-worker`, projekty a přihlášení CLI ponechá. Registraci workeru odeber zvlášť v AI Hubu.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Pajimyr/ai-hub/main/scripts/worker.sh | bash -s -- uninstall
 ```
 
-Před opětovnou instalací nebo změnou verze si bezpečně ulož původní `AI_HUB_WORKER_TOKEN` z konfigurace. Worker odinstaluj a token použij při nové instalaci, aby zůstala zachovaná identita a MySQL namespace. Při změně tokenu worker připoj v AI Hubu jako nové zařízení. Instalace používá větev `main`; jinou větev, tag nebo commit lze zvolit přes `export AI_HUB_WORKER_REF=…`. Skript nespouštěj přes `sudo`.
+Před opětovnou instalací nebo změnou verze si bezpečně ulož původní `AI_HUB_WORKER_TOKEN` z konfigurace. Worker odinstaluj a token použij při nové instalaci, aby zůstala zachovaná identita workeru. Při změně tokenu worker připoj v AI Hubu jako nové zařízení. Instalace používá větev `main`; jinou větev, tag nebo commit lze zvolit přes `export AI_HUB_WORKER_REF=…`. Skript nespouštěj přes `sudo`.
 
 ### Electron
 
@@ -86,7 +84,10 @@ Před opětovnou instalací nebo změnou verze si bezpečně ulož původní `AI
 npm run electron
 ```
 
-Okno nad stejným Next.js serverem a skutečným backendem (běžící použije, jinak spustí `dist/web/server.js` přes Electron jako Node). Token v lokální SQLite databázi se vytvoří při startu backendu a okno ho použije pro přihlášení. Linuxový AppImage vytvoří `npm run dist:linux`.
+Electron otevírá přibalené rozhraní přes lokální protokol `ai-hub://app`. Nepřipojuje se na localhost, nespouští HTTP server a nepřebírá data staré webové instalace. Aplikační služby a ukládání Evolu běží uvnitř Electron procesu. Data účtu jsou v `local-data/accounts/<ownerId>/evolu` pod Electron userData adresářem; lze je změnit přes `AI_HUB_DESKTOP_DATA`. Při prvním spuštění aplikace nabídne registraci nebo obnovení účtu pomocí mnemonic. Při registraci vyplníš jméno, příjmení a nickname a potvrdíš zálohu obnovovací fráze. Uložený účet se otevírá automaticky. V Nastavení → Profil uvidíš jméno, příjmení a nickname a můžeš se odhlásit. Odhlášení zůstane platné i po restartu a zachová data; znovu účet otevřeš pomocí mnemonic. Až po přihlášení vznikne lokální workspace, bez přednastavených workerů. Samostatné workery připojíš výslovně přes jejich nastavení. Linuxový AppImage vytvoří `npm run dist:linux`.
+
+`npm run electron` i zabalená Linux AppImage s dostupným `DISPLAY` používají X11/XWayland, aby odpojení nativního Wayland socketu neukončilo okno. Backend vybírá `scripts/electron.mjs` před spuštěním Electronu. Explicitní volba má přednost, například `npm run electron -- --ozone-platform=wayland`. Čistě Wayland relace bez `DISPLAY` se nemění. Kontrolu spuštění s nedostupným Waylandem lze provést přes `XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=ai-hub-unavailable xvfb-run -a npm run test:display`; test používá izolovaný profil a zachovává sandbox.
+
 
 Ubuntu navíc chce jednou nastavit sandbox:
 
@@ -97,15 +98,15 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 
 ### Struktura a ověření
 
-- `src/app`: kořenový layout, stránka a samostatné Next.js Route Handlers pro všech 19 původních API endpointů. Interaktivní workspace se načítá v browseru, aby URL hash, uložený sidebar a portály fungovaly stejně jako před migrací.
+- `src/web/main.tsx`: vstup React aplikace, HTML dokument je v `index.html`.
 - `src/web`: původní komponenty, hooky a nezměněné CSS.
-- `src/server`: původní backend obnovený z historie před `1815fa1`, včetně Claude Agent SDK, Codex app-serveru, úložiště, schvalování a příloh. `next-api.ts` zajišťuje autentizaci, validaci, streamování a sdílený Effect runtime; `runtime.ts` udržuje jednu instanci služeb i při vývojovém reloadu. `http.ts` a `application.ts` zůstávají pro volitelné samostatné API. Next.js ji připraví při startu přes `src/instrumentation.ts`. `main.ts` zůstává volitelným samostatným vstupem pouze pro API.
+- `src/server`: Node HTTP server v `main.ts`, sdílený Effect router a služby v `application.ts`, inicializace v `runtime.ts`. Zajišťuje autentizaci, SSE, workery, agenty a přílohy.
 - `src/shared`: původní schémata a pomocné funkce společné webu i backendu. `src/core` obsahuje původní Harness rozhraní a Codex SDK implementaci.
 - `scripts/prepare-web-assets.mjs`: z původního SVG vytváří obě rychlosti animace a kopíruje lokální PDF worker. Spouští se automaticky před vývojem i buildem.
 - `npm test`: původní parsery, stav, řazení threadů a slash příkazy plus integrace skutečného API (přihlášení, ochrana Origin, streamované Demo odpovědi, zápis dat, soubory a schvalování).
 - `npm run test:e2e`: produkční build a prohlížečové testy se skutečným backendem v dočasné datové složce. Ověřují thready, zprávy, schvalování, přílohy, PDF worker, nastavení, zkratky a úzké rozložení. Osm screenshotových kontrol porovnává desktop, úzké okno, nastavení a nabídku modelů s původním Vite webem v obou motivech. Potřebují Chrome; vlastní cestu lze zadat přes `CHROME_PATH`. Pouze externí GitHub issue návrhy mají v testu pevnou odpověď.
 
-Vite slouží pouze jako závislost Vitestu; web sestavuje a spouští Next.js. Původní backendové testy byly obnoveny spolu s backendem.
+Vite obsluhuje frontend při vývoji a sestavuje produkční statické soubory. Node server obsluhuje API i produkční frontend na stejném portu.
 
 ## Browser u threadu
 
@@ -168,7 +169,7 @@ Chování odpovídá samotným CLI. Co máš povolené ve svém nastavení Claud
 
 Claude běží přes Claude Agent SDK nad nainstalovaným `claude`, Codex přes oficiální `@openai/codex-sdk` a `runStreamed()`. Na každý tah se spustí proces ve vlastní skupině, aby ho šlo celý ukončit. Události jdou do prohlížeče přes SSE.
 
-Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `PORT`). Electron používá stejnou složku pro token. Formát má číslo verze: starý `data.json` se přejmenuje na `.bak` a převezmou se jen nastavení. Slovník pojmů je v [GLOSSARY.md](GLOSSARY.md).
+Data jsou v `~/.local/share/ai-hub/` (jinam přes `AI_HUB_DATA`, port přes `PORT`). Electron používá vlastní `local-data` pod svým userData adresářem. Formát má číslo verze: starý `data.json` se přejmenuje na `.bak` a převezmou se jen nastavení. Slovník pojmů je v [GLOSSARY.md](GLOSSARY.md).
 
 ## Bezpečnost
 
@@ -232,3 +233,76 @@ Implementovaných je 20 commandů: základních 14 jako u Codexu, dále `approve
 Přihlášení Claude Code, MCP a skills se dědí ze stávající konfigurace. Configure přijímá SDK `Options`, včetně modelu, effort, permission mode, systémových instrukcí, MCP serverů, pluginů a structured output. `listSkills` vrací SDK `supportedCommands()`, tedy skills i vestavěné slash příkazy. Discovery modelů, commandů a MCP používá SDK control metody bez modelového promptu. Compact odesílá nativní `/compact`; fork a historie používají přímo SDK funkce. Review a steering tento adaptér v capabilities nehlásí jako dostupné.
 
 Příklad pro Claude má stejný postup jako Codex: vytvořit `new ClaudeHarness()`, vzít `state`, nakonfigurovat a otevřít session commandem, přihlásit listener a spustit prompt. `runTurn` vrací finální SDK result, `sessionInfo` místní stav session. Kontrakty jsou v `commands.ts`; SDK typy jsou jen v konkrétní implementaci.
+
+## Evolu základ
+
+Frontend obaluje `src/web/evolu/Provider.tsx` s `EvoluAppProvider`.
+`src/web/evolu/app.ts` vytváří jednu aplikaci přes `createEvoluApp` a exportuje
+`useEvolu`, `useQuery`, `useEvoluApp` a `useAppOwners`. Schéma je v
+`src/web/evolu/schema.ts`, obsahuje tabulku `user` s poli `firstName`, `lastName`, `nickname` a tabulku
+`settings` s poli `theme`, `sendKey`, `systemPrompt`. Profil vlastní AppOwner,
+nastavení vlastní ShardOwner odvozený cestou `["settings", 1]`. Lokální zápisy shard
+vytvoří předáním `owner` do mutací; `useOwner` slouží až pro zapnutí synchronizace
+s nakonfigurovaným relayem. Zápisy a dotazy jsou v `services/userService.ts`
+a `services/settingsService.ts`. Žádné současné nastavení ani chat se do ní automaticky nepřevádí.
+
+Režim `InstantStart` vytvoří lokální identitu bez odemykání. Klíč device databáze
+je v tomto režimu veřejný. Tato identita nenahrazuje přihlášení k serveru AI Hubu.
+Výchozí relay je `wss://free.evoluhq.com/`. Již uložený vlastní seznam včetně
+prázdného seznamu má přednost. Pro izolované instalace a testy lze výchozí
+seznam nastavit JSON proměnnou `AI_HUB_DEFAULT_RELAYS`, například `[]`. V Nastavení → Evolu relays můžeš přidávat
+a odebírat `ws://` nebo `wss://` adresy. Duplicitní nebo neplatné adresy se odmítnou.
+V Electronu se seznam ukládá pro přihlášený účet do Evolu a ihned mění transporty
+AppOwner, existujících SharedOwner workspace a nastavení v shardech. Po restartu
+se obnoví. Odstranění posledního relay přepne účet do offline režimu a zachová
+lokální data. Renderer v Electronu nesynchronizuje svou pomocnou kopii profilu;
+synchronizuje se databáze aplikačních dat. Ve webovém klientovi se adresy ukládají
+pro jednotlivé identity na zařízení a synchronizují frontendovou databázi.
+Smazání dat webu smaže i lokální identitu. Evolu potřebuje localhost nebo HTTPS
+a COOP/COEP hlavičky, které Node server posílá v dev i produkci.
+
+### Evolu workspace a SharedOwner
+
+`src/web/evolu/workspaceSchema.ts` doplňuje workspace a jeho vazby.
+`services/workspaceService.ts` vytváří pro každý workspace náhodného `SharedOwner`;
+workspace, členové, pozvánky, pipelines a vazby workerů používají stejného vlastníka.
+MCP konfigurace, skills, zdroje, maximální oprávnění a požadavek na převod jsou
+sloupce workspace. Kolekce zdrojů jsou JSON sloupce; současné změny celé kolekce
+se slučují na úrovni tohoto sloupce, nikoli jednotlivých prvků.
+
+`workspaceAccess` ukládá secret vlastníka pod osobním AppOwner. `getWorkspaceOwner`
+z něj obnoví přístup po restartu; `acceptWorkspaceAccess` uloží klíč přijatý mimo
+aplikaci. V Electronu vytvoříš přenosný kód přes Nastavení → Členové → Pozvat uživatele.
+Příjemce vloží kód v přepínači workspace → Přijmout pozvánku. Každá instalace
+má vlastní databázi, přístup ke SharedOwner se uloží pod osobní AppOwner
+příjemce a data se synchronizují přes relays uvedené v pozvánce. Osobní mnemonic
+se nepředává. Původní hledání účtů na stejném PC a čtení jejich databází je odstraněné.
+Příchozí data aktualizují otevřené workspace a thready.
+Role členů ani pozvánka
+nepředstavují kryptografické udělení nebo omezení přístupu. Držitel SharedOwner má
+zápis do všech jeho dat. Odebrání člena vyžaduje pro skutečné odvolání přístupu nový
+SharedOwner a přesun dat; původní klíč přestane stačit až pro nová data.
+
+Webhooková tajemství, přihlašovací údaje workerů a živý stav běhů se nekopírují do
+sdílené konfigurace. Projekty, thready, zprávy, přílohy a provádění automatizací
+v Electronu ukládají lokální aplikační služby do Evolu. Tyto služby také
+ověřují role členů a po odebrání člena odmítnou jeho další požadavky.
+
+### Evolu worker vlastněný uživatelem
+
+`workerSchema.ts` definuje worker s `userId`, názvem, vazbou `backendId`, adresou,
+lokálním/vzdáleným režimem, zapnutím, kapacitou, adresáři, providery a OS.
+Záznam vlastní osobní AppOwner. `services/workerService.ts` ověřuje, že profil
+při registraci workeru patří aktuální identitě.
+
+`assignWorkspaceWorker` přiřadí vlastní zapnutý worker do workspace. Ověří
+SharedOwner workspace a dovolí vybrat jen adresáře z konfigurace workeru.
+`workspaceWorker` ukládá typovaný `workerId`, `userId`, identitu vlastníka, jméno
+pro zobrazení a vybrané adresáře. Osobní endpoint ani celá konfigurace zařízení
+se do společné tabulky nekopírují. Opakované přiřazení aktualizuje nalezenou vazbu;
+nejde o distribuovaný unikátní constraint při souběžných offline zápisech.
+`removeWorkspaceWorker` odebere vazbu, samotný osobní worker zůstane uložený.
+
+Jde o datový model a služby Evolu. Současné UI pro workery, serverová registrace,
+kontroly přístupu k zařízení a skutečné spouštění úloh stále používají backend.
+Přiřazení v Evolu samo o sobě neuděluje backendový přístup k zařízení.

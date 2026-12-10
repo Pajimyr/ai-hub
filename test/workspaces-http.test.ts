@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from "node:crypto"
-import { createConnection } from "mysql2/promise"
+import { randomUUID } from "node:crypto"
 import { readToken } from "../src/server/token.ts"
 import { spawn, type ChildProcess } from "node:child_process"
 import { createServer } from "node:http"
@@ -18,11 +17,8 @@ const stop = async (child: ChildProcess | undefined) => {
   await exited
 }
 
-const mysqlUrl = process.env.AI_HUB_TEST_MYSQL_URL
-const exerciseRemote = async (mysql: boolean) => {
-  const namespace = `test-remote-${randomUUID()}`
-  const backend = mysql ? { AI_HUB_INSTALLATION: "self-hosted", AI_HUB_MYSQL_URL: mysqlUrl!, AI_HUB_DATABASE_NAMESPACE: namespace } : { AI_HUB_INSTALLATION: "local" }
-  const connection = mysql ? await createConnection(mysqlUrl!) : undefined
+const exerciseRemote = async (selfHosted: boolean) => {
+  const backend = { AI_HUB_INSTALLATION: selfHosted ? "self-hosted" : "local" }
   const dir = await mkdtemp(join(tmpdir(), "ai-hub-http-"))
   const probe = createServer()
   probe.listen(0, "127.0.0.1")
@@ -79,10 +75,7 @@ const exerciseRemote = async (mysql: boolean) => {
   try {
     server = launch()
     await wait(async () => {
-      if (connection) {
-        const [rows] = await connection.execute("SELECT value FROM ai_hub_documents WHERE namespace=? AND scope='local' AND name='token'", [namespace])
-        ownerToken = (rows as { value: string }[])[0]?.value ?? ""
-      } else ownerToken = readToken(dir)
+      ownerToken = readToken(dir)
       return (await request("/api/workspaces")).status === 200
     }, "server startup")
     const login = await fetch(`${base}/api/login?token=${ownerToken}`, { redirect: "manual" })
@@ -108,7 +101,6 @@ const exerciseRemote = async (mysql: boolean) => {
       env: {
         ...process.env,
         ...backend,
-        ...(mysql ? { AI_HUB_DATABASE_NAMESPACE: `${namespace}-worker` } : {}),
         AI_HUB_WORKER_HOST: "127.0.0.1",
         AI_HUB_WORKER_PORT: "0",
         AI_HUB_WORKER_TOKEN: workerToken,
@@ -269,28 +261,12 @@ const exerciseRemote = async (mysql: boolean) => {
     expect(
       (await request(`/api/events?workspace=${workspace.id}`, "GET", undefined, account.token)).status
     ).toBe(403)
-    if (connection && worker) {
-      const lock = `ai-hub:${createHash("sha256").update(`${new URL(mysqlUrl!).pathname}:${namespace}-worker`).digest("hex").slice(0, 48)}`
-      const [rows] = await connection.query("SELECT IS_USED_LOCK(?) AS id", [lock])
-      const id = Number((rows as { id: number }[])[0]!.id)
-      expect(id).toBeGreaterThan(0)
-      const exited = once(worker, "exit")
-      await connection.query(`KILL CONNECTION ${id}`)
-      await exited
-      expect(worker.exitCode).not.toBeNull()
-    }
 
   } finally {
     await stop(worker)
     await stop(server)
-    if (connection) {
-      try {
-        await connection.execute("DELETE FROM ai_hub_documents WHERE namespace IN (?,?)", [namespace, `${namespace}-worker`])
-        await connection.execute("DELETE FROM ai_hub_attachments WHERE namespace IN (?,?)", [namespace, `${namespace}-worker`])
-      } finally { await connection.end() }
-    }
     await rm(dir, { recursive: true, force: true })
   }
 }
 it("runs a remote agent, preserves approvals through server restart, and enforces HTTP membership", () => exerciseRemote(false), 90_000)
-it.runIf(mysqlUrl)("runs a self-hosted MySQL server and MySQL worker through approvals, attachments, server restart and membership changes", () => exerciseRemote(true), 90_000)
+it("runs a self-hosted Evolu server and independent SQLite worker through approvals, attachments, server restart and membership changes", () => exerciseRemote(true), 90_000)

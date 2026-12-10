@@ -47,7 +47,7 @@ describe("workspace settings", () => {
       expect(markup).toContain("workspace-settings")
     }
   })
-  it("lets an invited account reach onboarding without any existing workspace", () => {
+  it("offers portable invitation entry on onboarding and does not render the former local invitation list", () => {
     const markup = renderToStaticMarkup(
       <WorkspaceContext
         value={{
@@ -61,8 +61,9 @@ describe("workspace settings", () => {
         <WorkspaceSettings page="workspace" onClose={() => {}} onDirtyChange={() => {}} />
       </WorkspaceContext>
     )
-    expect(markup).toContain("Pozvánka do Team")
-    expect(markup).toContain("Přijmout")
+    expect(markup).not.toContain("Pozvánka do Team")
+    expect(markup).toContain('name="inviteCode"')
+    expect(markup).toContain("Přijmout pozvánku")
     expect(markup).toContain("Vytvořit workspace")
   })
 })

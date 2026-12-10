@@ -1,5 +1,5 @@
 import type { Approval, ProjectInfo, HarnessRuntimeInfo, Settings, Thread } from "../shared/schema.ts"
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { api } from "./api.ts"
 import { DesktopUpdateSettings } from "./DesktopUpdates.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
@@ -11,11 +11,17 @@ import { canManage } from "../shared/workspaces.ts"
 import type { WorkspacePage } from "./workspace/shared.tsx"
 import { anchorOf } from "./Popover.tsx"
 
-type Page = "general" | "appearance" | "projects" | WorkspacePage
+import { ProfileSettings } from "./evolu/ProfileSettings.tsx"
+
+const RelaySettings = lazy(() => import("./evolu/RelaySettings.tsx").then(module => ({ default: module.RelaySettings })))
+
+type Page = "relays" | "profile" | "general" | "appearance" | "projects" | WorkspacePage
 type Entry = { id: Page; title: string; words: string }
 
 /** Settings of this device, whatever workspace is open. */
 const pages: ReadonlyArray<Entry> = [
+  { id: "relays", title: "Evolu relays", words: "relay synchronizace websocket server offline" },
+  { id: "profile", title: "Profil", words: "jméno příjmení nickname účet odhlásit mnemonic" },
   { id: "general", title: "Obecné", words: "odeslání instrukce prompt enter psaní" },
   { id: "appearance", title: "Vzhled", words: "motiv tmavý světlý systém paleta" },
   { id: "workers", title: "Workery", words: "zařízení připojení adresáře kapacita provideři lokální vzdálený" }
@@ -401,7 +407,7 @@ export function SettingsModal({ settings, projects, threads, initial, onSave, on
       {appPages.includes(p) && <kbd aria-hidden="true">{appPages.indexOf(p) + 1}</kbd>}
     </button>
   )
-  const plain = page === "general" || page === "appearance" || page === "permissions"
+  const plain = page === "relays" || page === "profile" || page === "general" || page === "appearance" || page === "permissions"
 
   return (
     <dialog
@@ -493,7 +499,11 @@ export function SettingsModal({ settings, projects, threads, initial, onSave, on
           </button>
         </div>
         <div className={`s-page${plain ? "" : " split"}`}>
-          {page === "projects" ? (
+          {page === "relays" ? (
+            <Suspense fallback={<p>Načítám relays…</p>}><RelaySettings /></Suspense>
+          ) : page === "profile" ? (
+            <ProfileSettings />
+          ) : page === "projects" ? (
             <Projects projects={projects} threads={threads} onError={onError} />
           ) : page === "general" ? (
             <div className="s-in"><General settings={settings} onSave={onSave} /></div>

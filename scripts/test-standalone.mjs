@@ -20,9 +20,11 @@ await new Promise((done) => probe.close(done))
 const child = spawn(process.argv[3] ? resolve(process.argv[3]) : process.execPath, [join(web, "server.js")], {
   cwd: web,
   env: { ...process.env, NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(port), HOME: home,
-    PATH: "/usr/bin:/bin", AI_HUB_DATA: join(directory, "data"), ELECTRON_RUN_AS_NODE: "1" },
-  stdio: ["ignore", "pipe", "pipe"]
+    PATH: "/usr/bin:/bin", AI_HUB_DEFAULT_RELAYS: "[]", AI_HUB_DATA: join(directory, "data"), ELECTRON_RUN_AS_NODE: "1" },
+  stdio: ["ignore", "pipe", "pipe", "ipc"]
 })
+let desktopToken
+child.on("message", message => { if (message?.type === "ai-hub-ready") desktopToken = message.token })
 let logs = ""
 child.stdout.on("data", (chunk) => { logs += chunk })
 child.stderr.on("data", (chunk) => { logs += chunk })
@@ -44,18 +46,21 @@ try {
     }
   }
   assert.equal(response.status, 401, "Relocated standalone must boot and enforce authentication")
-  const sqlite = join(directory, "data", "ai-hub.sqlite")
-  const mysql = process.env.AI_HUB_INSTALLATION === "self-hosted" || (process.env.AI_HUB_INSTALLATION !== "local" && !!process.env.AI_HUB_MYSQL_URL)
-  if (mysql) {
-    await assert.rejects(access(sqlite), "Self-hosted standalone must not create SQLite")
-    const { createConnection } = await import("mysql2/promise")
-    const connection = await createConnection(process.env.AI_HUB_MYSQL_URL)
-    try {
-      const [rows] = await connection.execute("SELECT value FROM ai_hub_documents WHERE namespace=? AND scope='local' AND name='token'", [process.env.AI_HUB_DATABASE_NAMESPACE ?? "server"])
-      assert.equal(rows.length, 1, "Standalone must persist its login in MySQL")
-    } finally { await connection.end() }
-  } else await access(sqlite)
-  console.log(`Relocated standalone startup, authentication and ${mysql ? "MySQL" : "SQLite"} storage passed.`)
+  assert.ok(desktopToken, "Backend must pass its Evolu login to its desktop parent over IPC")
+  const login = await fetch(`${origin}/api/login?token=${encodeURIComponent(desktopToken)}`, { redirect: "manual" })
+  assert.equal(login.status, 303, "Desktop IPC token must authenticate")
+  const page = await fetch(origin)
+  assert.equal(page.status, 200, "Standalone must serve the frontend")
+  const html = await page.text()
+  assert.match(html, /<div id="root"><\/div>/)
+  const asset = html.match(/src="([^"]+\.js)"/)
+  assert.ok(asset, "Frontend must reference its production JavaScript")
+  const javascript = await fetch(new URL(asset[1], origin))
+  assert.equal(javascript.status, 200, "Standalone must serve bundled JavaScript")
+  assert.match(javascript.headers.get("content-type"), /javascript/)
+  await access(join(directory, "data", "evolu", "identity"))
+  await assert.rejects(access(join(directory, "data", "ai-hub.sqlite")), "Hub must use Evolu instead of legacy SQLite")
+  console.log("Relocated standalone startup, authentication and Evolu storage passed.")
 } catch (error) {
   console.error(logs.replace(/token=[^\s]+/g, "token=<REDACTED>"))
   throw error

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { JoinWorkspace } from "./workspace/Invitation.tsx"
 import type { WorkspacesView } from "../shared/workspaces.ts"
 import { DesktopUpdateNotice } from "./DesktopUpdates.tsx"
 import { App } from "./App.tsx"
@@ -7,7 +8,7 @@ import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, type Anchor } from "./Popover.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx"
-import { switchWorkspace, workspaceId, workspaceRequest, workspaceAction } from "./workspace-api.ts"
+import { switchWorkspace, workspaceId, workspaceRequest } from "./workspace-api.ts"
 
 export function Workspaces() {
   const [view, setView] = useState<WorkspacesView>()
@@ -65,7 +66,7 @@ export function Workspaces() {
         <DuchIcon size={22} fast={false} />
         <span className="workspace-copy">
           <span className="workspace-trigger-name">{workspace?.name ?? "AI Hub"}</span>
-          <span className="ws-type">{workspace?.kind === "server" ? "Serverový" : "Lokální"} · {workers.length} {workers.length === 1 ? "worker" : "workerů"}</span>
+          <span className="ws-type">{workspace?.kind === "server" ? "Sdílený" : "Lokální"} · {workers.length} {workers.length === 1 ? "worker" : "workerů"}</span>
         </span>
         <Icon name={menu ? "chev-r" : "chev-d"} size="x" className={menu ? "workspace-chevron-open" : undefined} />
       </button>
@@ -75,7 +76,8 @@ export function Workspaces() {
     <WorkspaceContext.Provider value={view ? { view, workspace, now, refresh, createRequested, onSwitchWorkspace: setMenu } : undefined}>
       <div className="workspace-shell">
         <DesktopUpdateNotice />
-        {workspace && (
+        {workspace?.pendingSync && <main className="workspace-onboarding">{workspaceFooter}<p role="status">Načítám workspace z relay…</p><p>Při nedostupném relay se aplikace připojí znovu automaticky.</p></main>}
+        {workspace && !workspace.pendingSync && (
           <App
             workspaceFooter={workspaceFooter}
             key={workspace.id}
@@ -128,12 +130,7 @@ export function Workspaces() {
               <Icon name="plus" size="s" />
               Nový workspace
             </button>
-            {view?.invitations.map(invitation => (
-              <button key={invitation.id} type="button" role="menuitem" className="mi workspace-invitation" onClick={() => {
-                closeMenu()
-                void workspaceAction("accept", { id: invitation.id }).then(() => switchWorkspace(invitation.id), (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
-              }}>Pozvánka do {invitation.name}</button>
-            ))}
+            <JoinWorkspace />
           </Popover>
         )}
       </div>
