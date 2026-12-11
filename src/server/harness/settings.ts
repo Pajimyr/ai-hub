@@ -10,10 +10,10 @@ export const providerEnvironment = (settings?: ProviderSettings) => {
   return Object.fromEntries(Object.entries({ ...process.env, ...overrides }).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
 }
 export const codexProviderOptions = (settings?: ProviderSettings): CodexOptions => settings ? {
-  ...(settings.binaryPath ? { codexPathOverride: providerPath(settings.binaryPath) } : {}),
+  codexPathOverride: providerPath(settings.binaryPath || "codex"),
   env: { ...providerEnvironment(settings), ...(settings.homePath ? { CODEX_HOME: providerPath(settings.homePath) } : {}) },
   configOverrides: [...settings.configOverrides]
-} : {}
+} : { codexPathOverride: "codex" }
 export const claudeProviderOptions = (settings?: ProviderSettings): Options => settings ? {
   ...(settings.binaryPath ? { pathToClaudeCodeExecutable: providerPath(settings.binaryPath) } : {}),
   env: { ...providerEnvironment(settings), ...(settings.homePath ? { CLAUDE_CONFIG_DIR: providerPath(settings.homePath) } : {}) },

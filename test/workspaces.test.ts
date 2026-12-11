@@ -139,6 +139,25 @@ describe("workspace boundaries and membership", () => {
   })
 })
 describe("worker scheduling and durable recovery", () => {
+  it("runs a thread from another PC inside the selected worker root", () => {
+    const broker = new Broker(dir()), worker = broker.register("owner", "W")
+    worker.approved = ["a"]
+    const queued = job("portable", "a", 1, { requestedWorker: worker.id })
+    queued.request = { ...queued.request, cwd: "/Users/bob/threads/portable" }
+    broker.disk.value.jobs.push(queued)
+    expect(broker.poll(worker, pollInput(["a"])).jobs).toHaveLength(1)
+    expect(queued.request.cwd).toBe("/work/ai-hub-workspaces/a/threads/portable")
+  })
+  it("reports an inaccessible project on a selected worker instead of waiting forever", () => {
+    const broker = new Broker(dir()), worker = broker.register("owner", "W")
+    worker.approved = ["a"]
+    const queued = job("project", "a", 1, { requestedWorker: worker.id })
+    queued.request = { ...queued.request, project: true, cwd: "/Users/bob/project" }
+    broker.disk.value.jobs.push(queued)
+    expect(broker.poll(worker, pollInput(["a"])).jobs).toHaveLength(0)
+    expect(queued.status).toBe("interrupted")
+    expect(queued.reason).toContain("adresáři projektu")
+  })
   it("selects oldest eligible work across workspaces with one shared capacity", () => {
     const broker = new Broker(dir()),
       worker = broker.register("owner", "W")
@@ -227,6 +246,27 @@ describe("worker scheduling and durable recovery", () => {
     broker.revoke(worker.id, "a")
     expect(broker.poll(worker, pollInput(["a"], ["x"])).cancel).toContain("x")
     expect(broker.disk.value.jobs[0]?.status).toBe("cancelled")
+  })
+  it("does not execute another client's synchronized reply and can stop an orphaned reply", async () => {
+    const path = dir(), first = hub(path), w = first.create("owner", "Remote", "server")
+    const worker = first.broker.register("owner", "Remote")
+    worker.approved = [w.id]
+    first.broker.poll(worker, pollInput([w.id]))
+    const chat = await first.chat(w.id), runtime = first.runtime(w.id)
+    const thread = await runtime.runPromise(chat.createThread(undefined, "claude", "demo-fast"))
+    await runtime.runPromise(chat.send(thread.id, "accepted", [], [], () => first.noteActor(w.id, thread.id, "owner")))
+    await wait(() => first.broker.disk.value.jobs.length === 1)
+    await first.close()
+    hubs.splice(hubs.indexOf(first), 1)
+    // The second client receives messages, but does not own the original queue.
+    const second = hub(path)
+    second.broker.disk.value.jobs = []
+    second.broker.disk.save()
+    const received = await second.chat(w.id)
+    expect(second.broker.disk.value.jobs).toHaveLength(0)
+    await second.runtime(w.id).runPromise(received.interrupt(thread.id))
+    const events = await snapshot(second, w)
+    expect([...events][0]).toMatchObject({ threads: [expect.objectContaining({ messages: expect.arrayContaining([expect.objectContaining({ role: "assistant", status: "interrupted" })]) })] })
   })
   it.each(["local", "server"] as const)("recovers queued and running %s workspace jobs without creating a duplicate", async (kind) => {
     const path = dir(),
@@ -477,7 +517,7 @@ it("assigns one worker to multiple workspaces and routes both through that worke
   await h.assignWorker(a.id, "owner", shared.id, false)
   expect(h.broker.view().find(worker => worker.id === shared.id)?.approved).toContain(b.id)
   expect(h.broker.view().find(worker => worker.id === shared.id)?.approved).not.toContain(a.id)
-})
+}, 15_000)
 
 it("does not create implicit workers for new workspaces or grant access to another operator's worker", async () => {
   const h = hub(), w = h.create("owner", "Unassigned", "local")

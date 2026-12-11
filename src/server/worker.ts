@@ -34,10 +34,12 @@ const capacity = Number(process.env.AI_HUB_CAPACITY ?? 1)
 if (!Number.isInteger(capacity) || capacity < 1 || capacity > 64) throw new Error("Kapacita musí být 1 až 64")
 const runtime = ManagedRuntime.make(harnessLayer)
 const providers = await runtime.runPromise(HarnessRuntime)
-const spool = new WorkerDisk<{ jobs: Job[]; lastCommand?: string }>(join(dir, "spool.json"), () => ({ jobs: [] }))
+const spool = new WorkerDisk<{ jobs: Job[]; lastCommand?: string; workspaces?: string[]; providerSettings?: Record<string, import("../shared/provider-settings.ts").ProviderSettings> }>(join(dir, "spool.json"), () => ({ jobs: [] }))
+workspaces = [...new Set([...advertisedWorkspaces, ...(spool.value.workspaces ?? [])])]
 let healthAt = 0
 let providerHealth: Record<string, Awaited<ReturnType<typeof checkProvider>>> = {}
-let providerSettings: Record<string, import("../shared/provider-settings.ts").ProviderSettings> = {}
+let providerSettings = spool.value.providerSettings ?? {}
+if (Object.keys(providerSettings).length) providerHealth = Object.fromEntries(await Promise.all(Object.entries(providerSettings).map(async ([id, settings]) => [id, await checkProvider(Schema.decodeUnknownSync(HarnessId)(id), settings)])))
 const active = new Map<
   string,
   { controller: AbortController; approval?: (decision: Decision) => void; approvalId?: string }
@@ -129,13 +131,15 @@ const apply = async (command: WorkerCommand) => {
     !Array.isArray(command.cancel) || !Array.isArray(command.decisions) || !Array.isArray(command.acknowledgements) ||
     !command.providerSettings || typeof command.providerSettings !== "object") throw new Error("Neplatný příkaz")
   if (command.id === spool.value.lastCommand) return
-  workspaces = [...new Set([...advertisedWorkspaces, ...command.workspaces])]
   if (command.configureProviders !== false) {
+    workspaces = [...new Set([...advertisedWorkspaces, ...command.workspaces])]
+    spool.value.workspaces = workspaces
     if (JSON.stringify(command.providerSettings) !== JSON.stringify(providerSettings) || Date.now() - healthAt > 60_000) {
       providerHealth = Object.fromEntries(await Promise.all(Object.entries(command.providerSettings).map(async ([id, settings]) => [id, await checkProvider(Schema.decodeUnknownSync(HarnessId)(id), settings)])))
       healthAt = Date.now()
     }
-    providerSettings = command.providerSettings
+    providerSettings = structuredClone(command.providerSettings)
+    spool.value.providerSettings = providerSettings
   }
   const accepted: Job[] = []
   for (const job of command.jobs) {

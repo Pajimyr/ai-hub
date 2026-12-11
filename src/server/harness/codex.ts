@@ -9,7 +9,7 @@ import { isRecord, str, truncate, withFiles, type JsonRecord } from "./util.ts"
 
 export const codexModes: Record<PermissionMode, Pick<ThreadOptions, "approvalPolicy" | "sandboxMode">> = {
   plan: { approvalPolicy: "never", sandboxMode: "read-only" },
-  ask: { approvalPolicy: "untrusted", sandboxMode: "workspace-write" },
+  ask: { approvalPolicy: "on-request", sandboxMode: "read-only" },
   "auto-edit": { approvalPolicy: "on-request", sandboxMode: "workspace-write" },
   full: { approvalPolicy: "never", sandboxMode: "danger-full-access" }
 }

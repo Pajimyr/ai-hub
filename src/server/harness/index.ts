@@ -16,6 +16,7 @@ export class HarnessRuntime extends Context.Service<HarnessRuntime, {
   readonly queued?: boolean
   readonly remote?: boolean
   readonly interrupt?: (threadId: string) => void
+  readonly canRecover?: (threadId: string, replyId: string) => boolean
   readonly canResume?: (threadId: string) => boolean
   readonly infos: ReadonlyArray<HarnessRuntimeInfo>
   readonly execute: (id: HarnessId, request: TurnRequest) => Promise<void>
