@@ -58,8 +58,13 @@ export class Broker {
     this.disk.save()
     return worker
   }
+  private sharedRefreshedAt = 0
   /** Refresh only borrowed connections; preserve this process's pending commands and queues. */
   refreshShared() {
+    // UI polling and nested worker views share one refresh within the relay polling interval.
+    const now = Date.now()
+    if (now - this.sharedRefreshedAt < 500) return
+    this.sharedRefreshedAt = now
     const saved = readDocument(this.dataDir, "workers.json")
     if (!saved) return
     const received = (JSON.parse(saved) as BrokerData).workers.filter(worker => worker.shared)
