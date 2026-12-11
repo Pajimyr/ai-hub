@@ -26,5 +26,5 @@ const server = createServer(async (incoming, outgoing) => {
   else outgoing.end()
 })
 await app.ready()
-server.listen(Number(process.env.PORT), "127.0.0.1")
+server.listen(Number(process.env.PORT), "127.0.0.1", () => console.log("Workspace fixture ready"))
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => { server.closeAllConnections(); server.close(); void app.dispose().then(() => process.exit()) })
