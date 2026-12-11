@@ -6,7 +6,10 @@ import { expect, it } from "vitest"
 import { createDesktopApplication } from "../src/server/desktop-application.ts"
 import { decodeInvitation } from "../src/server/workspaces/invitation.ts"
 import type { Workspace, WorkspacesView } from "../src/shared/workspaces.ts"
-import { writeDocument } from "../src/server/database.ts"
+import { readDocument, writeDocument } from "../src/server/database.ts"
+import { createServer } from "node:http"
+import { fixtureRuntime } from "./fixtures/harness.ts"
+import type { WorkerCommand, WorkerState } from "../src/server/workspaces/protocol.ts"
 import { testRelay } from "./fixtures/relay.ts"
 
 const wait = async (check: () => Promise<boolean>) => {
@@ -142,3 +145,87 @@ it.each([false, true])("restores a profile and workspace from a relay using the 
     rmSync(directory, { recursive: true, force: true })
   }
 }, 60_000)
+
+
+it("syncs assigned worker connections between users without copying private devices or overwriting another operator", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "ai-hub-shared-workers-"))
+  const relay = await testRelay(directory)
+  const commands: WorkerCommand[] = []
+  let outputs: WorkerState["outputs"] = [{ id: "another-client-job", offset: 0, events: [], done: true }]
+  const workerServer = createServer(async (request, response) => {
+    if (request.headers.authorization !== "Bearer fixture-worker-token" && request.headers.authorization !== "Bearer fixture-bob-token") {
+      response.writeHead(401).end(); return
+    }
+    if (request.method === "POST") {
+      let body = ""
+      for await (const chunk of request) body += chunk
+      const command = JSON.parse(body) as WorkerCommand
+      commands.push(command)
+      outputs = outputs.filter(output => !command.acknowledgements.some(ack => ack.id === output.id))
+      for (const job of command.jobs) outputs.push({ id: job.id, offset: 0, events: [{ type: "delta", block: "text", text: "Shared worker reply" }, { type: "completed" }], done: true })
+    }
+    response.setHeader("content-type", "application/json")
+    response.end(JSON.stringify({ poll: { capacity: 2, workspaces: [], roots: [directory], providers: fixtureRuntime.infos, active: [] }, outputs }))
+  })
+  await new Promise<void>(resolve => workerServer.listen(0, resolve))
+  const address = workerServer.address()
+  if (!address || typeof address === "string") throw new Error("Missing worker port")
+  const endpoint = `http://127.0.0.1:${address.port}`
+  const updatedEndpoint = `http://localhost:${address.port}`
+  const a = identity(), b = identity()
+  const first = await createDesktopApplication(join(directory, "pc-a"))
+  let second = await createDesktopApplication(join(directory, "pc-b"))
+  const alice = client(() => first), bob = client(() => second)
+  try {
+    await alice.login(a, "alice")
+    await alice.request("/api/relays", "PUT", { urls: [relay.url] })
+    const workspace = await (await alice.request("/api/workspaces", "POST", { name: "Team", kind: "server" })).json() as Workspace
+    await alice.action(workspace.id, "worker", { name: "Private device", endpoint, token: "fixture-worker-token" })
+    const worker = await (await alice.action(workspace.id, "worker", { name: "Shared device", endpoint, token: "fixture-worker-token" })).json() as { id: string }
+    expect((await alice.action(workspace.id, "assign-worker", { workerId: worker.id })).status).toBe(200)
+    const privateWorkspace = await (await alice.request("/api/workspaces", "POST", { name: "Private team", kind: "server" })).json() as Workspace
+    expect((await alice.action(privateWorkspace.id, "assign-worker", { workerId: worker.id })).status).toBe(200)
+    const projectResponse = await alice.request(`/api/projects?workspace=${workspace.id}`, "POST", { path: directory })
+    expect(projectResponse.status).toBe(200)
+    const project = await projectResponse.json() as { id: string }
+    const { code } = await (await alice.action(workspace.id, "create-invitation")).json() as { code: string }
+    await bob.login(b, "bob")
+    await bob.action("local", "import-invitation", { inviteCode: code })
+    await wait(async () => (await bob.view()).workers.some(w => w.id === worker.id))
+    const received = (await bob.view()).workers.find(w => w.id === worker.id)!
+    expect(received).toMatchObject({ name: "Shared device", endpoint, ownerId: a.id, workspaces: [workspace.id], approved: [workspace.id] })
+    expect(JSON.stringify(received)).not.toContain("fixture-worker-token")
+    await wait(async () => commands.some(command => command.configureProviders === false))
+    await wait(async () => (await bob.snapshot(workspace.id)).projects.some(item => item.id === project.id))
+    const threadResponse = await bob.request(`/api/threads?workspace=${workspace.id}`, "POST", { projectId: project.id, provider: "claude", model: "demo-fast" })
+    expect(threadResponse.status).toBe(200)
+    const thread = await threadResponse.json() as { id: string }
+    expect((await bob.request(`/api/threads/${thread.id}/messages?workspace=${workspace.id}`, "POST", { text: "Use the shared worker", workerId: worker.id })).status).toBe(200)
+    await wait(async () => (await bob.view()).runs.some(run => run.threadId === thread.id && run.workerId === worker.id && run.status === "done"))
+    expect(commands.some(command => command.configureProviders === false && command.jobs.some(job => job.actorId === b.id))).toBe(true)
+    expect((await bob.view()).workers.some(w => w.ownerId === a.id && w.id !== worker.id)).toBe(false)
+    // An unrelated save on the recipient must not delete the operator's shared assignment.
+    expect((await bob.action("local", "worker", { name: "Bob device", endpoint, token: "fixture-bob-token" })).status).toBe(200)
+    expect((await alice.action(workspace.id, "worker-providers", { workerId: worker.id, providers: ["claude"], endpoint: updatedEndpoint })).status).toBe(200)
+    await wait(async () => (await bob.view()).workers.some(w => w.id === worker.id && w.endpoint === updatedEndpoint))
+    const bobDirectory = join(directory, "pc-b", "accounts", b.id)
+    expect(JSON.parse(readDocument(bobDirectory, "workers.json")!).workers.find((w: { id: string }) => w.id === worker.id).token).toBe("fixture-worker-token")
+    await second.dispose()
+    second = await createDesktopApplication(join(directory, "pc-b"))
+    await bob.login(b, "bob")
+    expect((await bob.view()).workers.find(w => w.id === worker.id)?.endpoint).toBe(updatedEndpoint)
+    expect((await alice.action(workspace.id, "assign-worker", { workerId: worker.id, enabled: false })).status).toBe(200)
+    await wait(async () => !(await bob.view()).workers.find(w => w.id === worker.id)?.endpoint)
+    expect(JSON.parse(readDocument(bobDirectory, "workers.json")!).workers.find((w: { id: string }) => w.id === worker.id)?.token ?? "").toBe("")
+    expect((await alice.action(workspace.id, "assign-worker", { workerId: worker.id })).status).toBe(200)
+    await wait(async () => (await bob.view()).workers.find(w => w.id === worker.id)?.endpoint === updatedEndpoint)
+    expect((await alice.action(workspace.id, "delete-worker", { workerId: worker.id })).status).toBe(200)
+    await wait(async () => !(await bob.view()).workers.some(w => w.id === worker.id))
+    expect(commands.some(command => command.configureProviders === false)).toBe(true)
+    expect(commands.every(command => !command.acknowledgements.some(ack => ack.id === "another-client-job"))).toBe(true)
+  } finally {
+    await first.dispose(); await second.dispose(); await relay.close()
+    await new Promise<void>((resolve, reject) => workerServer.close(error => error ? reject(error) : resolve()))
+    rmSync(directory, { recursive: true, force: true })
+  }
+}, 90_000)

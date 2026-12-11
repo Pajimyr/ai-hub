@@ -1,3 +1,4 @@
+import type { WorkerInfo } from "../../shared/workspaces.ts"
 import * as E from "@evolu/common"
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -39,7 +40,7 @@ const columns = (table: Table, value: unknown, key: string): ObjectValue => {
     case "workspaceMember": return { workspaceId: stableId("workspace", text(v.workspaceId)), accountId: text(v.accountId), role: text(v.role, "member") }
     case "workspaceInvitation": return { workspaceId: stableId("workspace", text(v.workspaceId)), accountId: text(v.accountId) }
     case "workspacePipeline": return { workspaceId: stableId("workspace", text(v.workspaceId)), name, enabled: v.enabled ? E.sqliteTrue : E.sqliteFalse, responsibleId: text(v.responsibleId), filterPath: text(v.filterPath), filterValue: text(v.filterValue), threadId: text(v.threadId), keyPath: text(v.keyPath), steps: json(v.steps ?? []) }
-    case "workspaceWorker": return { workspaceId: stableId("workspace", text(v.workspaceId)), workerId: stableId("worker", text(v.workerId)), workerOwnerId: E.OwnerId.orThrow(text(v.workerOwnerId)), userId: stableId("user", text(v.accountId, "owner")), name, roots: json(v.roots ?? []) }
+    case "workspaceWorker": return { workspaceId: stableId("workspace", text(v.workspaceId)), workerId: stableId("worker", text(v.workerId)), workerOwnerId: E.OwnerId.orThrow(text(v.workerOwnerId)), userId: stableId("user", text(v.accountId, "owner")), name, roots: json(v.roots ?? []), connection: v.connection ? json(v.connection) : null }
     case "worker": return { userId: stableId("user", text(v.ownerId, "owner")), name, backendId: text(v.id, key), endpoint: v.endpoint ?? null, local: v.local ? E.sqliteTrue : E.sqliteFalse, enabled: v.enabled === false ? E.sqliteFalse : E.sqliteTrue, capacity: Number(v.capacity ?? 1), roots: json(v.roots ?? []), providers: json(v.providers ?? []), os: v.os ?? null }
     case "workRun": case "pipelineRun": return { workspaceId: text(v.workspaceId), threadId: text(v.threadId), status: text(v.status, "queued") }
     default: throw new Error(`Unsupported domain table ${table}`)
@@ -139,7 +140,7 @@ export async function openStorage(directory: string) {
   const baselines = new Map<string, Map<string, string>>()
   const collection = async (scope: string, name: string, table: Table, values: unknown[], own: (value: ObjectValue) => Promise<Owner>) => {
     const partition = `${scope}:${name}`
-    const previous = await rows(table, partition)
+    const previous = (await rows(table, partition)).filter(row => table !== "workspaceWorker" || row.workerOwnerId === owner.id)
     const baseline = baselines.get(`${table}:${partition}`)
     const retained = new Set<string>()
     const writes: Promise<void>[] = []
@@ -204,13 +205,25 @@ export async function openStorage(directory: string) {
         delete rest.workspaces
       }
     } else if (name === "workers.json") {
+      // Received connections are projections of the shared assignments, never personal workers.
+      if ("workers" in doc) doc.workers = list(doc.workers).filter(worker => !object(worker).shared)
       await set("workers", "worker")
       await set("jobs", "workRun")
       const links = list(doc.workers).flatMap(worker => {
         const w = object(worker)
-        return list(w.workspaces).map(workspaceId => ({ id: `${w.id}:${workspaceId}`, workspaceId, workerId: w.id, workerOwnerId: owner.id, accountId: w.ownerId, name: w.name, roots: object(w.workspaceRoots)[String(workspaceId)] ?? w.roots ?? [] }))
+        return list(w.workspaces).map(workspaceId => ({
+          id: `${w.id}:${workspaceId}`, workspaceId, workerId: w.id, workerOwnerId: owner.id,
+          accountId: w.ownerId, name: w.name,
+          roots: object(w.workspaceRoots)[String(workspaceId)] ?? w.roots ?? [],
+          connection: {
+            endpoint: !w.local && list(w.approved).includes(workspaceId) ? w.endpoint : undefined,
+            token: !w.local && list(w.approved).includes(workspaceId) ? w.token : undefined,
+            capacity: w.capacity, enabled: w.enabled, providerIds: w.providerIds, providers: w.providers,
+            os: w.os, approved: list(w.approved).includes(workspaceId)
+          }
+        }))
       })
-      await collection(scope, `${name}:assignments`, "workspaceWorker", links, v => workspaceOwner(text(v.workspaceId)))
+      if ("workers" in doc) await collection(scope, `${name}:assignments`, "workspaceWorker", links, v => workspaceOwner(text(v.workspaceId)))
     }
     else if (name === "pipelines.json") await set("runs", "pipelineRun")
     // Record which collections were present, including empty ones, without storing their data twice.
@@ -249,6 +262,39 @@ export async function openStorage(directory: string) {
         if (!accounts.some(account => object(account).id === value.accountId)) accounts.push({ id: value.accountId, name: text(value.name, String(value.accountId)) })
       }
       doc.workspaces = list(doc.workspaces).map(w => ({ ...object(w), members: Object.fromEntries(members.filter(m => object(m).workspaceId === object(w).id).map(m => [object(m).accountId, object(m).role])), invitations: invitations.filter(i => object(i).workspaceId === object(w).id).map(i => object(i).accountId), pipelines: pipelines.filter(p => object(p).workspaceId === object(w).id).map(p => { const { workspaceId: _w, ...pipeline } = object(p); return { ...pipeline, ...(saved.pipelineSecrets?.[String(pipeline.id)] !== undefined ? { secret: saved.pipelineSecrets[String(pipeline.id)] } : {}) } }) }))
+    }
+    if (name === "workers.json" && doc.workers) {
+      const links = await rows("workspaceWorker", `${scope}:workers.json:assignments`)
+      const sharedWorkers = new Map<string, WorkerInfo & { token: string }>()
+      for (const link of links) {
+        if (link.workerOwnerId === owner.id || !link.payload) continue
+        const assignment = object(JSON.parse(String(link.payload)))
+        const workspaceId = text(assignment.workspaceId), id = text(assignment.workerId)
+        const sharedOwner = workspaceOwners.get(stableId("workspace", workspaceId))
+        if (!sharedOwner || link.ownerId !== sharedOwner.id || list(doc.workers).some(worker => object(worker).id === id)) continue
+        const connection = object(assignment.connection)
+        let worker = sharedWorkers.get(id)
+        if (!worker) {
+          worker = {
+            id, name: text(assignment.name), ownerId: text(assignment.accountId), shared: true,
+            endpoint: text(connection.endpoint) || undefined, token: text(connection.token),
+            capacity: Number(connection.capacity ?? 1), enabled: connection.enabled !== false,
+            providers: list(connection.providers) as unknown as WorkerInfo["providers"],
+            providerIds: connection.providerIds as WorkerInfo["providerIds"], os: text(connection.os) || undefined,
+            workspaces: [], configuredWorkspaces: [], approved: [], roots: [], workspaceRoots: {}, lastSeen: 0
+          }
+          sharedWorkers.set(id, worker)
+        }
+        worker.workspaces.push(workspaceId)
+        worker.configuredWorkspaces!.push(workspaceId)
+        if (connection.approved) {
+          worker.approved.push(workspaceId)
+          worker.endpoint = text(connection.endpoint) || undefined
+          worker.token = text(connection.token)
+        }
+        worker.workspaceRoots![workspaceId] = list(assignment.roots) as string[]
+      }
+      doc.workers = [...list(doc.workers), ...sharedWorkers.values()]
     }
     return JSON.stringify(doc)
   }

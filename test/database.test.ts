@@ -92,7 +92,7 @@ it("keeps execution worker queues in their own SQLite without creating an Evolu 
 it("stores domain rows under the personal, settings shard and workspace owners", async () => {
   const dir = directory()
   writeDocument(dir, "workspaces.json", JSON.stringify({ accounts: [{ id: "owner", name: "Tester", token: "test-login" }], workspaces: [{ id: "local", name: "Workspace", kind: "local", members: { owner: "owner" }, invitations: [], resources: { mcps: [], skills: [], sources: [], maxMode: "ask" }, pipelines: [{ id: "pipeline-1", name: "Hook", enabled: true, secret: "private-hook-secret", steps: [] }] }], actors: {} }))
-  writeDocument(dir, "workers.json", JSON.stringify({ workers: [{ id: "worker-1", ownerId: "owner", name: "Device", workspaces: ["local"], roots: ["/projects"] }], jobs: [] }))
+  writeDocument(dir, "workers.json", JSON.stringify({ workers: [{ id: "worker-1", ownerId: "owner", name: "Device", workspaces: ["local"], approved: ["local"], roots: ["/projects"], endpoint: "http://worker.example", token: "fixture-shared-token", providerSettings: { claude: { environment: { PRIVATE_KEY: "fixture-private-environment" } } } }], jobs: [] }))
   writeDocument(dir, "data.json", JSON.stringify({ version: 2, projects: [], threads: [{ id: "thread-1", title: "Chat", messages: [{ id: "message-1", role: "user", text: "Hello" }] }], settings: { theme: "light", sendKey: "enter", systemPrompt: "" } }))
   await closeDatabase(dir)
   const E = await import("@evolu/common")
@@ -114,6 +114,8 @@ it("stores domain rows under the personal, settings shard and workspace owners",
     expect(workers[0]?.userId).toBe(users[0]?.id)
     expect(workspaces[0]?.ownerId).not.toBe(owner.id)
     expect(links[0]).toMatchObject({ workerId: workers[0]?.id, workspaceId: workspaces[0]?.id, ownerId: workspaces[0]?.ownerId })
+    expect(JSON.parse(String(links[0]?.connection))).toMatchObject({ endpoint: "http://worker.example", token: "fixture-shared-token", approved: true })
+    expect(JSON.stringify(links)).not.toContain("fixture-private-environment")
     expect(messages[0]).toMatchObject({ text: "Hello", ownerId: workspaces[0]?.ownerId })
     expect(settings[0]?.ownerId).toBe(E.deriveShardOwner(owner, ["settings", "local"]).id)
     expect(JSON.stringify(pipelines)).not.toContain("private-hook-secret")

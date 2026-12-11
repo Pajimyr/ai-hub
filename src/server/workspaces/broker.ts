@@ -1,4 +1,4 @@
-import { flushDatabase } from "../database.ts"
+import { flushDatabase, readDocument } from "../database.ts"
 import type { HarnessRuntime } from "../harness/index.ts"
 import { publicProviderSettings } from "../../shared/provider-settings.ts"
 import { randomBytes, randomUUID } from "node:crypto"
@@ -38,6 +38,8 @@ export class Broker {
     readonly changed: () => void = () => {}
   ) {
     this.disk = new Disk(join(dataDir, "workers.json"), () => ({ workers: [], jobs: [] }))
+    // Publish connection details for assignments created before this projection existed.
+    this.disk.save()
   }
   register(ownerId: string, name: string) {
     const worker: Worker = {
@@ -56,10 +58,28 @@ export class Broker {
     this.disk.save()
     return worker
   }
+  private sharedRefreshedAt = 0
+  /** Refresh only borrowed connections; preserve this process's pending commands and queues. */
+  refreshShared() {
+    // UI polling and nested worker views share one refresh within the relay polling interval.
+    const now = Date.now()
+    if (now - this.sharedRefreshedAt < 500) return
+    this.sharedRefreshedAt = now
+    const saved = readDocument(this.dataDir, "workers.json")
+    if (!saved) return
+    const received = (JSON.parse(saved) as BrokerData).workers.filter(worker => worker.shared)
+    const owned = this.disk.value.workers.filter(worker => !worker.shared)
+    const borrowed = received.filter(worker => !owned.some(own => own.id === worker.id)).map(worker => {
+      const existing = this.disk.value.workers.find(old => old.shared && old.id === worker.id)
+      return existing ? Object.assign(existing, worker, { lastSeen: existing.lastSeen }) : worker
+    })
+    this.disk.value.workers = [...owned, ...borrowed]
+  }
   authenticate(token: string) {
     return this.disk.value.workers.find((w) => sameToken(w.token, token))
   }
   view() {
+    this.refreshShared()
     return this.disk.value.workers.map(({ token: _token, pendingCommand: _pendingCommand, ...w }) => ({ ...w, providerSettings: publicProviderSettings(w.providerSettings) }))
   }
   revoke(workerId: string, workspaceId: string) {

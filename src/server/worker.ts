@@ -130,11 +130,13 @@ const apply = async (command: WorkerCommand) => {
     !command.providerSettings || typeof command.providerSettings !== "object") throw new Error("Neplatný příkaz")
   if (command.id === spool.value.lastCommand) return
   workspaces = [...new Set([...advertisedWorkspaces, ...command.workspaces])]
-  if (JSON.stringify(command.providerSettings) !== JSON.stringify(providerSettings) || Date.now() - healthAt > 60_000) {
-    providerHealth = Object.fromEntries(await Promise.all(Object.entries(command.providerSettings).map(async ([id, settings]) => [id, await checkProvider(Schema.decodeUnknownSync(HarnessId)(id), settings)])))
-    healthAt = Date.now()
+  if (command.configureProviders !== false) {
+    if (JSON.stringify(command.providerSettings) !== JSON.stringify(providerSettings) || Date.now() - healthAt > 60_000) {
+      providerHealth = Object.fromEntries(await Promise.all(Object.entries(command.providerSettings).map(async ([id, settings]) => [id, await checkProvider(Schema.decodeUnknownSync(HarnessId)(id), settings)])))
+      healthAt = Date.now()
+    }
+    providerSettings = command.providerSettings
   }
-  providerSettings = command.providerSettings
   const accepted: Job[] = []
   for (const job of command.jobs) {
     if (!job || !/^[\w-]+$/.test(job.id) || !/^[\w-]+$/.test(job.workspaceId) || !/^[\w-]+$/.test(job.threadId) ||

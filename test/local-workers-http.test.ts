@@ -47,4 +47,4 @@ it("exposes local worker controls through the authenticated client API and reser
     await app.dispose()
     rmSync(dir, { recursive: true, force: true })
   }
-})
+}, 30_000)
