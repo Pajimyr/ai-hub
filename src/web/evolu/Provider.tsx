@@ -1,8 +1,10 @@
-import { Component, Suspense, use, useSyncExternalStore, type ReactNode } from "react"
+import { Component, Suspense, use, useSyncExternalStore, useState, type ReactNode } from "react"
 import { evoluAppPromise, evoluDeps, EvoluAppProvider, useEvolu, useQuery } from "./app.ts"
 
 import { RelaySync } from "./RelaySync.tsx"
 import { UserProfileContext } from "./profile-context.ts"
+import { openDesktopAccount } from "./services/identityService.ts"
+import { OnboardingRelays, readOnboardingRelays, rememberOnboardingRelays } from "./OnboardingRelays.tsx"
 import { Onboarding } from "./Onboarding.tsx"
 import { createUserProfileAndWait, userProfileQuery, type UserProfile } from "./services/userService.ts"
 
@@ -22,11 +24,7 @@ const desktopSessions = new WeakMap<ReturnType<typeof useEvolu>, Promise<void>>(
 function openDesktopIdentity(db: ReturnType<typeof useEvolu>, profile: UserProfile) {
   if (!desktopSessions.has(db)) desktopSessions.set(db, (async () => {
     if (location.protocol !== "ai-hub:") return
-    const response = await fetch("/api/identity/open", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mnemonic: db.appOwner.mnemonic, profile })
-    })
-    if (!response.ok) throw new Error("Lokální účet se nepodařilo otevřít.")
+    await openDesktopAccount(db.appOwner.mnemonic, profile)
   })())
   return desktopSessions.get(db)!
 }
@@ -37,20 +35,32 @@ function ProfileGate({ children }: { children: ReactNode }) {
   if (!profile?.firstName || !profile.lastName || !profile.nickname) return <RecoverProfile database={db}>{children}</RecoverProfile>
   return <DesktopIdentity profile={{ firstName: profile.firstName, lastName: profile.lastName, nickname: profile.nickname }}>{children}</DesktopIdentity>
 }
-const recoveredProfiles = new WeakMap<ReturnType<typeof useEvolu>, Promise<UserProfile | undefined>>()
+const recoveredProfiles = new WeakMap<ReturnType<typeof useEvolu>, Promise<{ profile?: UserProfile; error?: string }>>()
 function RecoverProfile({ children, database }: { children: ReactNode; database: ReturnType<typeof useEvolu> }) {
+  const [relays, setRelays] = useState<string[]>()
+  const [validationError, setValidationError] = useState("")
   if (!recoveredProfiles.has(database)) recoveredProfiles.set(database, (async () => {
-    if (location.protocol !== "ai-hub:") return undefined
-    const response = await fetch("/api/identity/open", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mnemonic: database.appOwner.mnemonic })
-    })
-    if (!response.ok) throw new Error("Obnovený účet se nepodařilo otevřít.")
-    const result = await response.json() as { profile?: UserProfile }
+    if (location.protocol !== "ai-hub:") return {}
+    const profile = await openDesktopAccount(database.appOwner.mnemonic, undefined, relays)
+    const result = { profile }
     if (result.profile) await createUserProfileAndWait(database, result.profile)
-    return result.profile
-  })())
-  const profile = use(recoveredProfiles.get(database)!)
+    rememberOnboardingRelays(relays)
+    return result
+  })().catch((cause: unknown) => ({ error: cause instanceof Error ? cause.message : "Připojení při obnově účtu selhalo. Zkus to znovu." })))
+  const { profile, error } = use(recoveredProfiles.get(database)!)
+  if (error) return <div className="identity-page"><div className="identity-card">
+    <h1>Obnovení účtu</h1><p role="alert">{validationError || error}</p>
+    <form onSubmit={event => {
+      event.preventDefault()
+      try {
+        const urls = readOnboardingRelays(new FormData(event.currentTarget))
+        setValidationError(""); recoveredProfiles.delete(database); setRelays(urls)
+      } catch (cause) { setValidationError(cause instanceof Error ? cause.message : "Neplatná adresa relaye.") }
+    }}>
+      <OnboardingRelays urls={relays} />
+      <button>Zkusit znovu</button>
+    </form>
+  </div></div>
   return profile ? <DesktopIdentity profile={profile}>{children}</DesktopIdentity> : <Onboarding database={database} />
 }
 function DesktopIdentity({ children, profile }: { children: ReactNode; profile: UserProfile }) {

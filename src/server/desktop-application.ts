@@ -1,5 +1,6 @@
 import { DesktopWorkspaces } from "./desktop-workspaces.ts"
-import { initializeDatabase, readDocument, writeDocument } from "./database.ts"
+import { closeDatabase, initializeDatabase, readDocument, writeDocument } from "./database.ts"
+import { relayUrls } from "../shared/evolu/relays.ts"
 import { storageRequest } from "./evolu/client.ts"
 import { readToken } from "./token.ts"
 import { createAppOwner, Mnemonic, mnemonicToOwnerSecret, NonEmptyTrimmedString100 } from "@evolu/common"
@@ -24,27 +25,48 @@ export async function createDesktopApplication(directory: string) {
       }
       if (url.pathname === "/api/identity/open" && request.method === "POST") {
         const result = opening.then(async () => {
-          const input = await request.json() as { mnemonic?: unknown; profile?: { firstName?: unknown; lastName?: unknown; nickname?: unknown } }
+          const input = await request.json() as { mnemonic?: unknown; relays?: unknown; profile?: { firstName?: unknown; lastName?: unknown; nickname?: unknown } }
           const mnemonic = Mnemonic.fromUnknown(input.mnemonic)
           if (!mnemonic.ok) return Response.json({ error: "Neplatná identita" }, { status: 400 })
           const secret = mnemonicToOwnerSecret(mnemonic.value), owner = createAppOwner(secret)
           const accountDirectory = join(directory, "accounts", owner.id)
           const keyFile = join(accountDirectory, "evolu", "identity")
+          let relays: string[] | undefined
+          try { if (input.relays !== undefined) relays = relayUrls(input.relays) }
+          catch { return Response.json({ error: "Neplatná adresa relaye." }, { status: 400 }) }
           let profile = input.profile
-          if (!profile && existsSync(keyFile)) {
-            const previous = readDocument(accountDirectory, "workspaces.json")
-            profile = previous ? JSON.parse(previous).accounts?.find((account: { id: string }) => account.id === owner.id) : undefined
+          if (!profile) {
+            // Start the authoritative database and its transports before looking
+            // for a profile. A new device has no local rows yet.
+            mkdirSync(join(accountDirectory, "evolu"), { recursive: true, mode: 0o700 })
+            if (!existsSync(keyFile)) writeFileSync(keyFile, secret, { flag: "wx", mode: 0o600 })
+            await initializeDatabase(accountDirectory)
+            if (relays) storageRequest({ action: "setRelays", directory: accountDirectory, urls: relays })
+            const deadline = Date.now() + 20_000
+            do {
+              const previous = readDocument(accountDirectory, "workspaces.json")
+              profile = previous ? JSON.parse(previous).accounts?.find((account: { id: string }) => account.id === owner.id) : undefined
+              if (profile) break
+              await new Promise(resolve => setTimeout(resolve, 100))
+            } while (Date.now() < deadline)
+            if (!profile) {
+              await closeDatabase(accountDirectory)
+              return Response.json({ error: "Profil se zatím nepodařilo načíst z relaye. Ověř připojení a adresu relaye a zkus obnovu znovu." }, { status: 503 })
+            }
           }
-          if (!profile) return Response.json({ needsProfile: true })
           const firstName = field(profile.firstName), lastName = field(profile.lastName), nickname = field(profile.nickname)
           if (!firstName.ok || !lastName.ok || !nickname.ok) return Response.json({ error: "Neplatný profil" }, { status: 400 })
           const opened = { opened: true, profile: { firstName: firstName.value, lastName: lastName.value, nickname: nickname.value } }
-          if (active?.ownerId === owner.id) return Response.json(opened)
+          if (active?.ownerId === owner.id) {
+            if (relays) storageRequest({ action: "setRelays", directory: accountDirectory, urls: relays })
+            return Response.json(opened)
+          }
           await workspaces.close()
           active = undefined
           mkdirSync(join(accountDirectory, "evolu"), { recursive: true, mode: 0o700 })
           if (!existsSync(keyFile)) writeFileSync(keyFile, secret, { flag: "wx", mode: 0o600 })
           await initializeDatabase(accountDirectory)
+          if (relays && input.profile) storageRequest({ action: "setRelays", directory: accountDirectory, urls: relays })
           const token = readToken(accountDirectory)
           const saved = readDocument(accountDirectory, "workspaces.json")
           if (saved === undefined) writeDocument(accountDirectory, "workspaces.json", JSON.stringify({
