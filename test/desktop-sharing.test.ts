@@ -40,7 +40,7 @@ function client(getDesktop: () => Desktop) {
       let buffer = ""
       try {
         while (!buffer.includes("\n\n")) buffer += new TextDecoder().decode((await reader.read()).value)
-        return JSON.parse(buffer.split("\n\n")[0]!.replace(/^data: /, "")) as { projects: { id: string; name: string }[] }
+        return JSON.parse(buffer.split("\n\n")[0]!.replace(/^data: /, "")) as { projects: { id: string; name: string }[]; harnesses: typeof fixtureRuntime.infos }
       } finally { controller.abort(); await reader.cancel().catch(() => {}) }
     }
   }
@@ -161,6 +161,9 @@ it("syncs assigned worker connections between users without copying private devi
       for await (const chunk of request) body += chunk
       const command = JSON.parse(body) as WorkerCommand
       commands.push(command)
+      if (command.jobs.some(job => job.request.prompt.includes("Reject this job"))) {
+        response.writeHead(400).end(JSON.stringify({ error: "Invalid worker job" })); return
+      }
       outputs = outputs.filter(output => !command.acknowledgements.some(ack => ack.id === output.id))
       for (const job of command.jobs) outputs.push({ id: job.id, offset: 0, events: [{ type: "delta", block: "text", text: "Shared worker reply" }, { type: "completed" }], done: true })
     }
@@ -197,6 +200,18 @@ it("syncs assigned worker connections between users without copying private devi
     expect(JSON.stringify(received)).not.toContain("fixture-worker-token")
     await wait(async () => commands.some(command => command.configureProviders === false))
     await wait(async () => (await bob.snapshot(workspace.id)).projects.some(item => item.id === project.id))
+    expect((await bob.snapshot(workspace.id)).harnesses).toEqual((await alice.snapshot(workspace.id)).harnesses)
+    const portableResponse = await bob.request(`/api/threads?workspace=${workspace.id}`, "POST", { provider: "claude", model: "demo-fast" })
+    expect(portableResponse.status).toBe(200)
+    const portable = await portableResponse.json() as { id: string }
+    expect((await bob.request(`/api/threads/${portable.id}/messages?workspace=${workspace.id}`, "POST", { text: "Run without a project", workerId: worker.id })).status).toBe(200)
+    await wait(async () => (await bob.view()).runs.some(run => run.threadId === portable.id && run.status === "done"))
+    const portableJob = commands.flatMap(command => command.jobs).find(job => job.threadId === portable.id)!
+    expect(portableJob.request.cwd.startsWith(directory + "/")).toBe(true)
+    const rejectedResponse = await bob.request(`/api/threads?workspace=${workspace.id}`, "POST", { provider: "claude", model: "demo-fast" })
+    const rejected = await rejectedResponse.json() as { id: string }
+    expect((await bob.request(`/api/threads/${rejected.id}/messages?workspace=${workspace.id}`, "POST", { text: "Reject this job", workerId: worker.id })).status).toBe(200)
+    await wait(async () => (await bob.view()).runs.some(run => run.threadId === rejected.id && run.status === "interrupted" && run.reason?.includes("HTTP 400")))
     const threadResponse = await bob.request(`/api/threads?workspace=${workspace.id}`, "POST", { projectId: project.id, provider: "claude", model: "demo-fast" })
     expect(threadResponse.status).toBe(200)
     const thread = await threadResponse.json() as { id: string }

@@ -40,7 +40,22 @@ export class RemoteWorkers {
         redirect: "error",
         signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(15_000)])
       })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      if (!response.ok) {
+        // A rejected command was not accepted. Retrying it forever leaves the chat Working.
+        if (command && response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status)) {
+          for (const offered of command.jobs) {
+            const job = this.broker.disk.value.jobs.find(candidate => candidate.id === offered.id && candidate.workerId === worker.id)
+            if (job?.status === "running") {
+              job.status = "interrupted"
+              job.reason = `Worker odmítl spuštění (HTTP ${response.status}). Zkontrolujte připojení, verzi workeru a povolené adresáře.`
+            }
+          }
+          delete worker.pendingCommand
+          this.broker.disk.save()
+          await flushDatabase(this.broker.dataDir)
+        }
+        throw new Error(`HTTP ${response.status}`)
+      }
       const body = await response.json() as WorkerState
       const poll = Schema.decodeUnknownSync(WorkerPoll)(body.poll)
       if (!Array.isArray(body.outputs)) throw new Error("Neplatný stav workeru")
@@ -88,7 +103,7 @@ export class RemoteWorkers {
   /** Best effort: tells a deleted worker to stop its jobs and leave all workspaces. */
   release(worker: Broker["disk"]["value"]["workers"][number], cancel: string[]) {
     if (this.stopped || worker.local || !worker.endpoint) return
-    const command: WorkerCommand = { id: randomUUID(), jobs: [], workspaces: [], providerSettings: {}, cancel, decisions: [], acknowledgements: [] }
+    const command: WorkerCommand = { id: randomUUID(), jobs: [], workspaces: [], configureProviders: !worker.shared, providerSettings: {}, cancel, decisions: [], acknowledgements: [] }
     const task = fetch(`${worker.endpoint}/api/worker/command`, {
       method: "POST",
       headers: { authorization: `Bearer ${worker.token}`, "content-type": "application/json" },

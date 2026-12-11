@@ -3,7 +3,7 @@ import type { HarnessRuntime } from "../harness/index.ts"
 import { publicProviderSettings } from "../../shared/provider-settings.ts"
 import { randomBytes, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, posix, win32 } from "node:path"
 import type { Decision, HarnessRuntimeInfo } from "../../shared/schema.ts"
 import type { ResourceConfig, WorkerInfo, WorkRun } from "../../shared/workspaces.ts"
 import type { ApprovalRequest, HarnessEvent, TurnRequest } from "../harness/types.ts"
@@ -71,7 +71,14 @@ export class Broker {
     const owned = this.disk.value.workers.filter(worker => !worker.shared)
     const borrowed = received.filter(worker => !owned.some(own => own.id === worker.id)).map(worker => {
       const existing = this.disk.value.workers.find(old => old.shared && old.id === worker.id)
-      return existing ? Object.assign(existing, worker, { lastSeen: existing.lastSeen }) : worker
+      // Shared assignments carry authorization; live capabilities come from the worker.
+      if (!existing) return worker
+      const live = existing.lastSeen ? {
+        providers: existing.providers, providerHealth: existing.providerHealth,
+        roots: existing.roots, workspaceRoots: existing.workspaceRoots,
+        capacity: existing.capacity, os: existing.os
+      } : {}
+      return Object.assign(existing, worker, live, { lastSeen: existing.lastSeen })
     })
     this.disk.value.workers = [...owned, ...borrowed]
   }
@@ -151,14 +158,23 @@ export class Broker {
       const provider = worker.providers.find(
         (p) => p.id === job.provider && p.available && p.models.some((m) => m.id === job.request.model)
       )
-      const cwd = job.request.cwd
-      if (
-        !provider ||
-        !(worker.workspaceRoots?.[job.workspaceId] ?? worker.roots).some(
-          (root) => cwd === root || cwd.startsWith(root.endsWith("/") ? root : `${root}/`)
-        )
-      )
+      const roots = worker.workspaceRoots?.[job.workspaceId] ?? worker.roots
+      const paths = worker.os === "win32" ? win32 : posix
+      const allowed = (cwd: string) => roots.some(root => {
+        const relative = paths.relative(root, cwd)
+        return relative === "" || (!paths.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${paths.sep}`))
+      })
+      let cwd = job.request.cwd
+      if (!job.request.project && !allowed(cwd) && roots[0])
+        cwd = paths.join(roots[0], "ai-hub-workspaces", job.workspaceId, "threads", job.threadId)
+      if (!provider || !allowed(cwd)) {
+        if (job.requestedWorker === worker.id) {
+          job.status = "interrupted"
+          job.reason = !provider ? `Worker nenabízí model ${job.request.model} pro ${job.provider}` : "Worker nemá přístup k adresáři projektu. Vyberte cestu dostupnou na workeru."
+        }
         continue
+      }
+      job.request = { ...job.request, cwd }
       // A project directory and its native session have one writer at a time.
       if (
         this.disk.value.jobs.some(
@@ -244,6 +260,7 @@ export class Broker {
       this.disk.value.jobs.findLast((j) => j.workspaceId === workspaceId && j.threadId === threadId)
     return {
       remote: true,
+      canRecover: (threadId, replyId) => this.disk.value.jobs.some(job => job.workspaceId === workspaceId && job.threadId === threadId && job.request.replyId === replyId),
       canResume: (threadId) => !["abandoned", "interrupted"].includes(previous(threadId)?.status ?? ""),
       interrupt: (threadId) => {
         const job = previous(threadId)

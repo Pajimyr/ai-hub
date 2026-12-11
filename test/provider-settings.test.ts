@@ -11,7 +11,7 @@ describe("worker provider settings", () => {
     expect(codexProviderOptions(config)).toMatchObject({ codexPathOverride: config.binaryPath, env: { CODEX_HOME: config.homePath, CUSTOM: "value", PATH: process.env.PATH }, configOverrides: config.configOverrides })
     expect(claudeProviderOptions(config)).toMatchObject({ pathToClaudeCodeExecutable: config.binaryPath, env: { CLAUDE_CONFIG_DIR: config.homePath, CUSTOM: "value" }, extraArgs: { chrome: null } })
     expect(process.env.CODEX_HOME).toBe(before)
-    expect(codexProviderOptions()).toEqual({})
+    expect(codexProviderOptions()).toEqual({ codexPathOverride: "codex" })
     expect(claudeProviderOptions()).toEqual({})
   })
   it("masks saved environment values and preserves or removes them on edit", () => {

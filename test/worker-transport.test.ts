@@ -76,10 +76,16 @@ it("accepts inbound commands without a Hub URL and never re-executes a retried c
     const acknowledged = await request({ ...command, id: randomUUID(), jobs: [], acknowledgements: [{ id: job.id, offset: restarted.outputs[0]!.events.length }] })
     expect(acknowledged.outputs).toEqual([])
     const profile = { ...emptyProviderSettings(), displayName: "Operator account", binaryPath: "/missing/fixture/claude" }
-    const configure = { ...command, id: randomUUID(), jobs: [], providerSettings: { claude: profile } }
+    const configure = { ...command, id: randomUUID(), jobs: [], workspaces: ["team", "other-team"], providerSettings: { claude: profile } }
     expect((await request(configure)).poll.providers.find(provider => provider.id === "claude")?.name).toBe("Operator account")
-    const borrowed = await request({ ...configure, id: randomUUID(), configureProviders: false, providerSettings: {} })
+    await stop("SIGKILL")
+    await launch()
+    const restoredProfile = await request()
+    expect(restoredProfile.poll.providers.find(provider => provider.id === "claude")?.name).toBe("Operator account")
+    const borrowed = await request({ ...configure, id: randomUUID(), configureProviders: false, workspaces: ["team"], providerSettings: {} })
     expect(borrowed.poll.providers.find(provider => provider.id === "claude")?.name).toBe("Operator account")
+    const otherTeam = await request({ ...command, id: randomUUID(), configureProviders: false, workspaces: ["other-team"], jobs: [{ ...job, id: randomUUID(), workspaceId: "other-team" }] })
+    expect(otherTeam.outputs).toHaveLength(1)
   } finally {
     await stop()
     await rm(dir, { recursive: true, force: true })

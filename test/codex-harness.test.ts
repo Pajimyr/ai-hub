@@ -85,8 +85,8 @@ describe("Codex SDK harness", () => {
   })
   it("resumes sessions with model, effort and sandbox without overriding native auth", async () => {
     await run({ ...input, resume: "prior", model: "chosen", effort: "high", instructions: "Project rules" }, context().ctx)
-    expect(sdk.resume).toHaveBeenCalledWith("prior", expect.objectContaining({ model: "chosen", modelReasoningEffort: "high", approvalPolicy: "untrusted", sandboxMode: "workspace-write", workingDirectory: "/tmp" }))
-    expect(sdk.constructor).toHaveBeenCalledWith({ config: { developer_instructions: "Project rules" } })
+    expect(sdk.resume).toHaveBeenCalledWith("prior", expect.objectContaining({ model: "chosen", modelReasoningEffort: "high", approvalPolicy: "on-request", sandboxMode: "read-only", workingDirectory: "/tmp" }))
+    expect(sdk.constructor).toHaveBeenCalledWith({ codexPathOverride: "codex", config: { developer_instructions: "Project rules" } })
     expect(sdk.start).not.toHaveBeenCalled()
   })
   it("passes attachments and cancellation to the SDK", async () => {
@@ -127,7 +127,7 @@ describe("Codex SDK harness", () => {
     sdk.spawn.mockReturnValue(child)
     const resources = { mcps: [{ name: "workspace", url: "https://example.com/mcp" }], skills: [{ name: "review", content: "Review instructions", source: "test", revision: "1" }], sources: [], maxMode: "ask" as const }
     expect(await run({ ...input, resources, skillsRoot: "/tmp/skills" }, context().ctx)).toEqual({ status: "completed" })
-    expect(sdk.constructor).toHaveBeenCalledWith({ config: {
+    expect(sdk.constructor).toHaveBeenCalledWith({ codexPathOverride: "codex", config: {
       developer_instructions: expect.stringContaining('directory="/tmp/skills/review"'),
       mcp_servers: { inherited: { enabled: false }, workspace: { url: "https://example.com/mcp", enabled: true } }
     } })

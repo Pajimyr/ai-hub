@@ -140,7 +140,17 @@ export const ChatLive = Layer.effect(
       stoppedByUser.add(id)
       const thread = store.thread(id)
       if (thread) harnessRuntime.interrupt?.(id)
-      return FiberMap.remove(running, id)
+      return Effect.gen(function*() {
+        const attached = yield* FiberMap.has(running, id)
+        yield* FiberMap.remove(running, id)
+        // A synchronized reply can outlive its originating client's runtime.
+        if (!attached && thread?.messages.some(message => message.status === "streaming")) {
+          const next = { ...thread, messages: thread.messages.map(message => message.status === "streaming" ? { ...message, status: "interrupted" as const } : message) }
+          store.putThread(next)
+          emit({ type: "thread", thread: next })
+          yield* store.save
+        }
+      })
     }
 
     const approvalsFor = (threadId: string) =>
@@ -463,6 +473,8 @@ export const ChatLive = Layer.effect(
     if (remote() || harnessRuntime.queued) for (const thread of store.threads()) {
       const reply = thread.messages.at(-1)
       if (reply?.status === "streaming" && reply.role === "assistant") {
+        // A shared reply owned by another client is not a new job on this client.
+        if (harnessRuntime.canRecover && !harnessRuntime.canRecover(thread.id, reply.id)) continue
         const user = thread.messages.at(-2)
         const inputs = new Map<string, StoredFile>()
         for (const message of thread.messages) for (const attachment of message.attachments ?? []) {
