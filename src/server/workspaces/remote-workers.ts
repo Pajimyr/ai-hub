@@ -21,6 +21,7 @@ export class RemoteWorkers {
 
   tick() {
     if (this.stopped) return
+    this.broker.refreshShared()
     for (const worker of this.broker.disk.value.workers) {
       if (worker.local || !worker.endpoint || this.active.has(worker.id)) continue
       const task = this.sync(worker).catch(error => {
@@ -50,7 +51,7 @@ export class RemoteWorkers {
       return { poll, outputs }
     }
     const ingest = async (state: WorkerState) => {
-      for (const output of state.outputs)
+      for (const output of state.outputs.filter(item => this.broker.disk.value.jobs.some(job => job.id === item.id && job.workerId === worker.id)))
         this.broker.ingest(worker, output.id, output.offset, output.events, output.approval, output.done)
       await flushDatabase(this.broker.dataDir)
     }
@@ -71,9 +72,9 @@ export class RemoteWorkers {
       ...(job.request.browserMcp ? { browserMcp: { ...job.request.browserMcp, url: new URL(job.request.browserMcp.url, origin).href } } : {}) } }))
     const command: WorkerCommand = {
       id: randomUUID(), jobs, workspaces: result.workspaces,
-      providerSettings: result.providerSettings ?? {}, cancel: result.cancel,
+      configureProviders: !worker.shared, providerSettings: result.providerSettings ?? {}, cancel: result.cancel,
       decisions: result.decisions.flatMap(d => d.decision && d.id ? [{ jobId: d.jobId, id: d.id, decision: d.decision }] : []),
-      acknowledgements: state.outputs.map(output => ({ id: output.id, offset: output.offset + output.events.length }))
+      acknowledgements: state.outputs.filter(output => this.broker.disk.value.jobs.some(job => job.id === output.id && job.workerId === worker.id)).map(output => ({ id: output.id, offset: output.offset + output.events.length }))
     }
     worker.pendingCommand = command
     this.broker.disk.save()

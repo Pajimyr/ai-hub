@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { randomUUID } from "node:crypto"
 import { expect, it } from "vitest"
+import { emptyProviderSettings } from "../src/shared/provider-settings.ts"
 import type { Job } from "../src/server/workspaces/broker.ts"
 import type { WorkerCommand, WorkerState } from "../src/server/workspaces/protocol.ts"
 
@@ -74,6 +75,11 @@ it("accepts inbound commands without a Hub URL and never re-executes a retried c
     expect(restarted.outputs[0]?.done).toBe(false)
     const acknowledged = await request({ ...command, id: randomUUID(), jobs: [], acknowledgements: [{ id: job.id, offset: restarted.outputs[0]!.events.length }] })
     expect(acknowledged.outputs).toEqual([])
+    const profile = { ...emptyProviderSettings(), displayName: "Operator account", binaryPath: "/missing/fixture/claude" }
+    const configure = { ...command, id: randomUUID(), jobs: [], providerSettings: { claude: profile } }
+    expect((await request(configure)).poll.providers.find(provider => provider.id === "claude")?.name).toBe("Operator account")
+    const borrowed = await request({ ...configure, id: randomUUID(), configureProviders: false, providerSettings: {} })
+    expect(borrowed.poll.providers.find(provider => provider.id === "claude")?.name).toBe("Operator account")
   } finally {
     await stop()
     await rm(dir, { recursive: true, force: true })

@@ -73,7 +73,7 @@ export const workspacePipelinesQuery = (owner: SharedOwner) => query(q => q.sele
   .select(["id", "workspaceId", "name", "enabled", "responsibleId", "filterPath", "filterValue", "threadId", "keyPath", "steps"])
   .where("ownerId", "=", owner.id).where("isDeleted", "is not", active))
 export const workspaceWorkersQuery = (owner: SharedOwner) => query(q => q.selectFrom("workspaceWorker")
-  .select(["id", "workspaceId", "workerId", "workerOwnerId", "userId", "name", "roots"]).where("ownerId", "=", owner.id).where("isDeleted", "is not", active))
+  .select(["id", "workspaceId", "workerId", "workerOwnerId", "userId", "name", "roots", "connection"]).where("ownerId", "=", owner.id).where("isDeleted", "is not", active))
 
 /** Remember an explicitly received workspace key under this user's personal identity. */
 export async function acceptWorkspaceAccess(db: Database, workspaceId: WorkspaceId, secret: OwnerSecret) {

@@ -68,6 +68,8 @@ export interface LocalWorkerConfig {
   capacity: number
 }
 export interface WorkerInfo {
+  /** Connection received through a workspace SharedOwner. */
+  shared?: boolean
   endpoint?: string
   configuredWorkspaces?: string[]
   providerHealth?: Record<string, { available: boolean; version: string; authenticated: boolean; models?: ReadonlyArray<import("./schema.ts").ModelInfo>; checkedAt: number }>

@@ -73,6 +73,7 @@ export interface WorkerCommand {
   id: string
   jobs: import("./broker.ts").Job[]
   workspaces: string[]
+  configureProviders?: boolean
   providerSettings: Record<string, import("../../shared/provider-settings.ts").ProviderSettings>
   cancel: string[]
   decisions: { jobId: string; id: string; decision: import("../../shared/schema.ts").Decision }[]

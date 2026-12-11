@@ -39,6 +39,6 @@ export const workspaceSchema = {
     keyPath: String,
     steps: Json
   },
-  // Assignment metadata only; worker credentials and live status stay on the backend.
-  workspaceWorker: { id: WorkspaceWorkerId, workspaceId: WorkspaceId, workerId: WorkerId, workerOwnerId: OwnerId, userId: id("User"), name: NonEmptyTrimmedString100, roots: Json }
+  // Workspace members share connection details under the encrypted SharedOwner. Live queues stay personal.
+  workspaceWorker: { id: WorkspaceWorkerId, workspaceId: WorkspaceId, workerId: WorkerId, workerOwnerId: OwnerId, userId: id("User"), name: NonEmptyTrimmedString100, roots: Json, connection: nullOr(Json) }
 }
