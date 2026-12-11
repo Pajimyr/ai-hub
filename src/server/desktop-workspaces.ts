@@ -16,6 +16,9 @@ export class DesktopWorkspaces {
     const hub = await this.application.hub()
     // Remove credentials provisioned by the former same-PC account discovery.
     hub.disk.value.accounts = hub.disk.value.accounts.filter(account => account.id === ownerId)
+    // A restored account can arrive before the token metadata. Authenticate
+    // internal requests with the account token accepted by the workspace guard.
+    this.token = hub.disk.value.accounts[0]?.token ?? this.token
     hub.disk.save()
   }
   async handle(_ownerId: string, request: Request) {

@@ -1,11 +1,12 @@
-import { createAppOwner, createOwnerSecret, createRandomBytes } from "@evolu/common"
-import { mkdtempSync, rmSync } from "node:fs"
+import { createAppOwner, createOwnerSecret, createRandomBytes, mnemonicToOwnerSecret } from "@evolu/common"
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "vitest"
 import { createDesktopApplication } from "../src/server/desktop-application.ts"
 import { decodeInvitation } from "../src/server/workspaces/invitation.ts"
 import type { Workspace, WorkspacesView } from "../src/shared/workspaces.ts"
+import { writeDocument } from "../src/server/database.ts"
 import { testRelay } from "./fixtures/relay.ts"
 
 const wait = async (check: () => Promise<boolean>) => {
@@ -114,3 +115,30 @@ it("does not enumerate or open other accounts on the same PC and rejects the for
     expect((await api.view()).accounts.map(account => account.id)).toEqual([a.id])
   } finally { await desktop.dispose(); rmSync(directory, { recursive: true, force: true }) }
 }, 30_000)
+
+it.each([false, true])("restores a profile and workspace from a relay using the same mnemonic with a preexisting device token: %s", async (preexistingToken) => {
+  const directory = mkdtempSync(join(tmpdir(), "ai-hub-restore-"))
+  const relay = await testRelay(directory)
+  const owner = identity()
+  const first = await createDesktopApplication(join(directory, "pc-a"))
+  const secondDirectory = join(directory, "pc-b")
+  const second = await createDesktopApplication(secondDirectory)
+  const alice = client(() => first), restored = client(() => second)
+  try {
+    await alice.login(owner, "alice")
+    await alice.request("/api/relays", "PUT", { urls: [relay.url] })
+    const workspace = await (await alice.request("/api/workspaces", "POST", { name: "Restored workspace", kind: "server" })).json() as Workspace
+    if (preexistingToken) {
+      const accountDirectory = join(secondDirectory, "accounts", owner.id)
+      mkdirSync(join(accountDirectory, "evolu"), { recursive: true })
+      writeFileSync(join(accountDirectory, "evolu", "identity"), mnemonicToOwnerSecret(owner.mnemonic))
+      writeDocument(accountDirectory, "token", "different-device-token")
+    }
+    const response = await restored.request("/api/identity/open", "POST", { mnemonic: owner.mnemonic, relays: [relay.url] })
+    expect(await response.json()).toMatchObject({ opened: true, profile: { firstName: "alice", lastName: "Test", nickname: "alice" } })
+    await wait(async () => (await restored.view()).workspaces.some(w => w.id === workspace.id && w.name === "Restored workspace"))
+  } finally {
+    await first.dispose(); await second.dispose(); await relay.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+}, 60_000)
