@@ -30,11 +30,14 @@ const exerciseRemote = async (selfHosted: boolean) => {
   const base = `http://127.0.0.1:${port}`
   const logs: string[] = []
   let server: ChildProcess | undefined, worker: ChildProcess | undefined
+  let serverReady = false
   const launch = () => {
+    serverReady = false
     const child = spawn(process.execPath, ["--import", "tsx", "test/fixtures/workspace-server.ts"], {
       env: { ...process.env, ...backend, PORT: String(port), AI_HUB_DATA: dir, AI_HUB_WORK_ROOT: join(dir, "work") },
       stdio: ["ignore", "pipe", "pipe"]
     })
+    child.stdout?.on("data", data => { if (String(data).includes("Workspace fixture ready")) serverReady = true })
     child.stderr?.on("data", (data) => logs.push(String(data)))
     return child
   }
@@ -75,8 +78,10 @@ const exerciseRemote = async (selfHosted: boolean) => {
   try {
     server = launch()
     await wait(async () => {
+      if (!serverReady) return false
       ownerToken = readToken(dir)
-      return (await request("/api/workspaces")).status === 200
+      const response = await request("/api/workspaces")
+      return response.status === 200 && Array.isArray(response.data.workspaces)
     }, "server startup")
     const login = await fetch(`${base}/api/login?token=${ownerToken}`, { redirect: "manual" })
     expect(login.status).toBe(303)
