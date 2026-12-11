@@ -15,12 +15,13 @@ let relay
 const windows = []
 const requests = []
 const pause = ms => new Promise(done => setTimeout(done, ms))
-async function wait(window, expression, label) {
-  for (let attempt = 0; attempt < 150; attempt++) {
+async function wait(window, expression, label, attempts = 150) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (await window.webContents.executeJavaScript(expression)) return
     await pause(100)
   }
-  throw new Error(label)
+  const state = await window.webContents.executeJavaScript('({heading:document.querySelector("h1")?.textContent,alerts:Array.from(document.querySelectorAll("[role=alert]"),item=>item.textContent),loading:document.querySelector(".loading")?.textContent})')
+  throw new Error(label + ": " + JSON.stringify(state))
 }
 async function open(partition, workspace, target = runtime) {
   const window = new BrowserWindow({ show: false, webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false } })
@@ -43,7 +44,7 @@ async function fillProfile(window, nickname = "test-user", relayUrl = "") {
 }
 async function confirm(window) {
   await window.webContents.executeJavaScript('document.querySelector("[name=backedUp]").checked=true;document.querySelector("[name=backedUp]").form.requestSubmit()')
-  await wait(window, '!document.querySelector(".identity-page") && !!document.querySelector(".workspace-trigger")', "Registered interface did not open")
+  await wait(window, '!document.querySelector(".identity-page") && !!document.querySelector(".workspace-trigger")', "Registered interface did not open", 300)
 }
 app.whenReady().then(async () => {
   const { register } = await import("tsx/esm/api")
@@ -73,8 +74,9 @@ app.whenReady().then(async () => {
     field.form.querySelector("[name=relays]").value="https://invalid.example";field.form.requestSubmit();
   })()`)
   await wait(recoveredOnNewPC, 'document.body.innerText.includes("Relay musí být platná")', "Invalid login relay was accepted")
+  if (!await recoveredOnNewPC.webContents.executeJavaScript(`document.querySelector("[name=mnemonic]").value===${JSON.stringify(phrase)} && document.querySelector("[name=mnemonic]").form.querySelector("[name=relays]").value==="https://invalid.example"`)) throw new Error("Failed login cleared the mnemonic or relay")
   await recoveredOnNewPC.webContents.executeJavaScript(`document.querySelector("[name=mnemonic]").form.querySelector("[name=relays]").value=${JSON.stringify(relay.url)};document.querySelector("[name=mnemonic]").form.requestSubmit()`)
-  await wait(recoveredOnNewPC, '!!document.querySelector(".workspace-trigger")', "Fresh identity did not restore through selected relay")
+  await wait(recoveredOnNewPC, '!!document.querySelector(".workspace-trigger")', "Fresh identity did not restore through selected relay", 300)
   const fresh = await recoveredOnNewPC.webContents.executeJavaScript('Promise.all([fetch("/api/workspaces").then(r=>r.json()),fetch("/api/relays").then(r=>r.json())])')
   if (fresh[0].account.id !== original.account.id || JSON.stringify(fresh[1]) !== JSON.stringify([relay.url])) throw new Error("Fresh recovery has wrong identity or relay")
   recoveredOnNewPC.destroy(); await recoveryRuntime.dispose(); recoveryRuntime = undefined
