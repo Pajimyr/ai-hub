@@ -41,6 +41,23 @@ it("opens variant C beside the transcript, follows live output, switches tabs, c
   } finally { await act(async () => root.unmount()) }
 })
 
+it("shows the call detail as a modal on a narrow screen", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const showModal = vi.fn()
+  HTMLDialogElement.prototype.showModal = showModal
+  const host = document.createElement("main"); document.body.append(host)
+  Object.defineProperty(host, "clientWidth", { value: 700 })
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(<Messages threadId="thread" messages={[answer]} activity="working" blocked={false} queued={undefined} queuedFiles={undefined} onCancelQueued={() => {}} bottom={120} />))
+    await act(async () => host.querySelector<HTMLButtonElement>(".tool-call")!.click())
+    expect(host.querySelector("dialog.tool-inspector")).not.toBeNull()
+    expect(showModal).toHaveBeenCalled()
+    await act(async () => host.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true })))
+    expect(host.querySelector(".tool-inspector")).toBeNull()
+  } finally { await act(async () => root.unmount()) }
+})
+
 it("preserves Browser session while collapsing, cancels capture, and restores the page from its rail button", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   const close = vi.fn()

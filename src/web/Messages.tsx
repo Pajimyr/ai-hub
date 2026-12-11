@@ -3,6 +3,7 @@ import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import type { Activity, Attachment, Message, Part, ToolPart } from "../shared/schema.ts"
 import { AttachmentList } from "./AttachmentList.tsx"
+import { CodeLines } from "./CodeLines.tsx"
 import { CopyButton } from "./CopyButton.tsx"
 import { FileLink, FileRoot } from "./FileLink.tsx"
 import { isFileReference } from "./files.ts"
@@ -32,23 +33,7 @@ function CodeBlock({ children }: { readonly children?: ReactNode }) {
         <CopyButton text={() => pre.current?.textContent ?? ""} />
       </div>
       <pre ref={pre}>
-        {lines ? (
-          <code>
-            {lines.map((tokens, line) => (
-              // oxlint-disable-next-line react/no-array-index-key
-              <span key={line}>
-                {tokens.map((token) => (
-                  <span key={token.offset} style={{ color: `light-dark(${token.light}, ${token.dark})` }}>
-                    {token.content}
-                  </span>
-                ))}
-                {line < lines.length - 1 && "\n"}
-              </span>
-            ))}
-          </code>
-        ) : (
-          children
-        )}
+        {lines ? <CodeLines lines={lines} /> : children}
       </pre>
     </div>
   )
