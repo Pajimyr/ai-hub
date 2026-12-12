@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T21:45:38.396700+00:00",
+  "generated_at": "2026-12-12T21:45:56.113484+00:00",
   "graph_id": "mastra-data-plus-5-plans-0fb3f27295",
   "plan_set_hash": "eb157905ba",
   "selection_hash": "0fb3f27295",
@@ -188,7 +188,7 @@
         {
           "id": "publish",
           "content": "Document evidence and limitations, commit and push feature branch",
-          "status": "in_progress",
+          "status": "completed",
           "ordinal": 3
         }
       ],
@@ -198,25 +198,6 @@
     }
   ],
   "frontier": [
-    {
-      "plan_slug": "mastra-verification",
-      "plan_name": "mastra-verification",
-      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-verification.plan.md",
-      "plan_status": "in_progress",
-      "state": "in_progress",
-      "blocked_by": [],
-      "active": [
-        {
-          "id": "publish",
-          "content": "Document evidence and limitations, commit and push feature branch",
-          "status": "in_progress",
-          "ordinal": 3
-        }
-      ],
-      "upcoming": [],
-      "completed": 2,
-      "total": 3
-    },
     {
       "plan_slug": "mastra-data",
       "plan_name": "mastra-data",
@@ -276,6 +257,18 @@
       "upcoming": [],
       "completed": 2,
       "total": 2
+    },
+    {
+      "plan_slug": "mastra-verification",
+      "plan_name": "mastra-verification",
+      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-verification.plan.md",
+      "plan_status": "completed",
+      "state": "done",
+      "blocked_by": [],
+      "active": [],
+      "upcoming": [],
+      "completed": 3,
+      "total": 3
     }
   ],
   "errors": [],

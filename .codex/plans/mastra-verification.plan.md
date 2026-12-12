@@ -10,7 +10,7 @@ todos:
     status: completed
   - id: publish
     content: Document evidence and limitations, commit and push feature branch
-    status: in_progress
+    status: completed
 isProject: false
 ---
 
