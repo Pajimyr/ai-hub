@@ -1,0 +1,17 @@
+{
+  "id": "greeting",
+  "version": 1,
+  "revision": 1,
+  "name": "Greeting example",
+  "enabled": true,
+  "nodes": [
+    { "id": "greet", "kind": "tool", "pluginId": "example", "export": "greet", "input": { "name": "{{input.name}}" } },
+    { "id": "uppercase", "kind": "step", "pluginId": "example", "export": "uppercase", "input": { "text": "{{outputs.greet.text}}" } },
+    { "id": "suffix", "kind": "workflow", "pluginId": "example", "export": "suffix", "input": { "text": "{{outputs.uppercase.text}}" } }
+  ],
+  "triggers": [
+    { "id": "manual", "kind": "manual", "enabled": true },
+    { "id": "webhook", "kind": "webhook", "enabled": true, "auth": "bearer", "secretRef": "GREETING_WEBHOOK", "handler": { "pluginId": "example", "export": "message" } },
+    { "id": "daily", "kind": "cron", "enabled": false, "cron": "0 9 * * *", "timezone": "Europe/Prague", "input": { "name": "scheduled visitor" } }
+  ]
+}

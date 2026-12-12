@@ -1,0 +1,12 @@
+{
+  "apiVersion": 1,
+  "id": "example",
+  "name": "Example greeting plugin",
+  "entry": "index.mjs",
+  "exports": {
+    "tools": ["greet"],
+    "steps": ["uppercase"],
+    "workflows": ["suffix"],
+    "webhooks": ["message"]
+  }
+}
