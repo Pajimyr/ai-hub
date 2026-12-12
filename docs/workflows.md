@@ -15,6 +15,16 @@ Implementace připíná `@mastra/core` na `1.89.0`, `@mastra/libsql` na `1.34.0`
 
 Spravovaný lokální worker zatím běží uvnitř procesu aplikace a nemůže být hlavním workerem pro Git pluginy. Samostatný worker může běžet na stejném počítači a být připojený přes loopback. Výběr staršího workeru bez příslušné capability server odmítne.
 
+## Canvas v nastavení
+
+Uložené workflow s kroky se otevře jako canvas. Vlevo jsou spouštěče, za nimi nativní tools, steps a workflows v pořadí provádění a nakonec výstup. Kliknutí na uzel ukáže jeho export, vstupní mapování a případné chyby. Tlačítko „Upravit krok“ přepne do stávajícího formuláře a zaostří příslušné pole. Člen bez práva úprav má akci „Zobrazit krok“ a formulář zůstane zamčený.
+
+Pohledy Canvas a Formulář používají jeden rozpracovaný draft. Přepnutí ani posunutí plátna nic neukládá. Spojnice ukazují pořadí běhu; datové reference jsou na uzlech a v jejich detailu. Canvas nepřidává větvení ani nový formát definice. Zobrazuje jen skutečně dostupný stav celého posledního běhu, nikoli odhadnuté stavy jednotlivých kroků.
+
+Plátno posouváš rolováním nebo tažením myší. Šipky přesouvají fokus mezi uzly, `+`/`−` mění zoom a `0` vrací 100 %. Tlačítko „Zvětšit“ otevře canvas přes celé okno s přizpůsobením šířce. Escape zavře jen velké zobrazení a vrátí do nastavení. Na úzkém displeji lze plátno posouvat dotykem. Polohy uzlů a zoom nejsou součástí uloženého workflow.
+
+Pro vlastní izolované demo spusť z checkoutu `node scripts/demo-workflows.mjs`. Skript připraví dočasný Git repozitář, skutečný server s Vite frontendem, samostatný worker, podpisový klíč, nainstalovaný plugin a ukázkovou definici. Vypíše přihlašovací URL a workspace URL a uloží je do `/tmp/ai-hub-workflow-demo.json`. Výchozí port je 5192; změníš jej pomocí `AI_HUB_DEMO_PORT`. Žádný AI provider se nevolá. Ctrl+C ukončí oba procesy a smaže dočasná serverová data. Nahrávání prohlížeče je samostatný krok a do produkčního balíčku nepatří.
+
 ## Plugin contract
 
 [SDK typy](../src/shared/plugin-sdk.ts) používají nativní Mastra typy. Manifest API verze 1 deklaruje ID pluginu, název, relativní `.mjs` entrypoint a přesné seznamy exportů v kategoriích `tools`, `steps`, `workflows` a `webhooks`. Prázdné kategorie obsahují prázdná pole. Factory `createPlugin(context)` vrací registry nativních objektů pod stejnými jmény. Worker kontroluje chybějící, nadbytečné, duplicitní a neplatné exporty.

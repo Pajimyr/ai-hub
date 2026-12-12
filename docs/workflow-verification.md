@@ -8,7 +8,7 @@ Pro všechny příkazy níže byl na začátku PATH `/home/tomas/.local/share/mi
 
 | Příkaz | Výsledek |
 | --- | --- |
-| `npm run check` | Typecheck, lint bez warnings, 40 souborů / 239 testů a produkční build prošly. |
+| `npm run check` | Po přidání canvasu: typecheck, lint bez warnings, 40 souborů / 246 testů a produkční build prošly. |
 | `npm run test:e2e` | Závěrečný průchod: 22/22 browser testů prošlo za 2,7 minuty. |
 | `npm run test:standalone` | Přesunutý server i worker mimo checkout prošly včetně nativní Mastry a opakovaného doručení po restartu. |
 | `xvfb-run -a npm run test:desktop -- --no-sandbox` | Registrace, obnova, profily, logout/login, data, relay invitation mezi izolovanými instalacemi a relay nastavení prošly. |
@@ -28,8 +28,8 @@ Build hlásí překročení doporučené velikosti frontend chunku; build projde
 - `workflow-dispatch.test.ts`: oprávnění, místní schválení nad synchronizovanými rolemi, webhook bearer/HMAC, ruční a cron dispatch, timezone, deduplikace, offline fronta, restart serveru, změna hlavního workeru, odebrání člena/workeru a zrušení. Neplatný synchronizovaný JSON nesmí shodit scheduler.
 - `workflow-signature.test.ts`: trvalý Ed25519 klíč s režimem 0600, klíče pro jednotlivá připojení, změna podepsaných polí, jiný issuer a expirace.
 - `workflow-worker.test.ts`: skutečný worker proces; odmítnutí nepodepsaných a cizímu zařízení určených příkazů, soukromé výsledky pouze po podepsaném POST, durable receipt, ztracená odpověď, SIGKILL po vedlejším efektu bez replaye a cancel před doručením zachovaný přes restart.
-- `workflow-ui.test.tsx`: šest testů editoru, rolí, instalace, mappingu, řazení, config aliasů, validace a historie.
-- `test/e2e/workflows.spec.ts`: browser instaluje lokální Git plugin, vybere skutečný main worker, složí tool/step/workflow, spustí ruční běh a ověří historii. Test doručí opakovaný webhook a vyčká na skutečný minutový CRON; fixture nepoužívá síťové Git repo ani modelový API klíč.
+- `workflow-ui.test.tsx`: třináct testů editoru, rolí, instalace, mappingu, řazení, config aliasů, validace, historie a canvasu. Canvas testy ověřují skutečný draft, výběr uzlu, přechod do formuláře s fokusem, členy bez práva úprav, meze zoomu, prázdné a chybné definice, navigaci klávesnicí a velký dialog.
+- `test/e2e/workflows.spec.ts`: browser instaluje lokální Git plugin, vybere skutečný main worker, složí tool/step/workflow, spustí ruční běh a ověří historii. Projde také canvas, přizpůsobení velkého zobrazení, Escape zpět do nastavení, přechod z uzlu do formuláře a šířku mobilního layoutu. Test doručí opakovaný webhook a vyčká na skutečný minutový CRON; fixture nepoužívá síťové Git repo ani modelový API klíč.
 - `test:standalone`: produkční `worker.js` používá skutečné závislosti přesunutého balíčku i v přítomnosti cizího nadřazeného `node_modules`; kontroluje Mastra DB a restart deduplikaci.
 
 Vitest má nejvýše čtyři souběžné workers. Neomezený počet podle počtu CPU vyčerpal zdroje při souběhu browser, SQLite a skutečných worker fixtures a vyvolal timeouty; limity jednotlivých testů se kvůli tomu nezvyšovaly.
