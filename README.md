@@ -152,6 +152,8 @@ Horní lišta přepíná oddělené lokální a serverové workspaces. Správa o
 
 Spuštění, pozvánky, Git checkouty na workerech, konfigurace a omezení jsou v [docs/workspaces.md](docs/workspaces.md).
 
+Automatizace → Workflows skládá JSON definice z nativních Mastra tools, steps a workflows důvěryhodných Git pluginů. Běhy přijímá jeden zvolený samostatný main worker; ruční spouštění, webhooky a CRON mají trvalou frontu a historii. Instalaci, podpisové klíče, plugin SDK a omezení popisuje [docs/workflows.md](docs/workflows.md), funkční příklad je v [examples/workflow-plugin](examples/workflow-plugin/README.md).
+
 ## Oprávnění
 
 | Režim | Claude Code (`permissionMode`) | Codex (schvalování / sandbox) |

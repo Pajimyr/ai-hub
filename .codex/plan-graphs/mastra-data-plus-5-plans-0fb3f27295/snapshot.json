@@ -1,0 +1,284 @@
+{
+  "generated_at": "2026-12-12T21:45:38.396700+00:00",
+  "graph_id": "mastra-data-plus-5-plans-0fb3f27295",
+  "plan_set_hash": "eb157905ba",
+  "selection_hash": "0fb3f27295",
+  "plan_count": 6,
+  "edge_count": 8,
+  "plans_root": ".codex/plans",
+  "selected_globs": [
+    "mastra-*.plan.md"
+  ],
+  "selected_plan_paths": [
+    "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-data.plan.md",
+    "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-dispatch.plan.md",
+    "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-foundation.plan.md",
+    "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-frontend.plan.md",
+    "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-plugins.plan.md",
+    "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-verification.plan.md"
+  ],
+  "edges": [
+    {
+      "source": "mastra-foundation",
+      "target": "mastra-plugins"
+    },
+    {
+      "source": "mastra-foundation",
+      "target": "mastra-data"
+    },
+    {
+      "source": "mastra-foundation",
+      "target": "mastra-dispatch"
+    },
+    {
+      "source": "mastra-foundation",
+      "target": "mastra-frontend"
+    },
+    {
+      "source": "mastra-plugins",
+      "target": "mastra-verification"
+    },
+    {
+      "source": "mastra-data",
+      "target": "mastra-verification"
+    },
+    {
+      "source": "mastra-dispatch",
+      "target": "mastra-verification"
+    },
+    {
+      "source": "mastra-frontend",
+      "target": "mastra-verification"
+    }
+  ],
+  "plans": [
+    {
+      "path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-data.plan.md",
+      "slug": "mastra-data",
+      "name": "mastra-data",
+      "overview": "Persist workspace workflow configuration in Evolu",
+      "todos": [
+        {
+          "id": "schema",
+          "content": "Add workflow, plugin and main worker workspace projections",
+          "status": "completed",
+          "ordinal": 1
+        },
+        {
+          "id": "sync",
+          "content": "Verify workspace isolation and shared owner synchronization",
+          "status": "completed",
+          "ordinal": 2
+        }
+      ],
+      "is_project": false,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-dispatch.plan.md",
+      "slug": "mastra-dispatch",
+      "name": "mastra-dispatch",
+      "overview": "Dispatch durable workflow jobs exclusively to the selected worker",
+      "todos": [
+        {
+          "id": "transport",
+          "content": "Extend existing transport with workflow commands and durable receipt",
+          "status": "completed",
+          "ordinal": 1
+        },
+        {
+          "id": "triggers",
+          "content": "Implement authorized manual, webhook and cron dispatch with dedupe",
+          "status": "completed",
+          "ordinal": 2
+        }
+      ],
+      "is_project": false,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-foundation.plan.md",
+      "slug": "mastra-foundation",
+      "name": "mastra-foundation",
+      "overview": "Verify upstream, Mastra types and repository contracts",
+      "todos": [
+        {
+          "id": "research",
+          "content": "Record Mastra, Evolu, transport, compatibility and trust decisions",
+          "status": "completed",
+          "ordinal": 1
+        },
+        {
+          "id": "contracts",
+          "content": "Define shared plugin, workflow, dispatch contracts",
+          "status": "completed",
+          "ordinal": 2
+        }
+      ],
+      "is_project": false,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-frontend.plan.md",
+      "slug": "mastra-frontend",
+      "name": "mastra-frontend",
+      "overview": "Manage plugins, workflows, triggers and history in workspace settings",
+      "todos": [
+        {
+          "id": "ui",
+          "content": "Implement plugin/main-worker settings and workflow editor/history",
+          "status": "completed",
+          "ordinal": 1
+        },
+        {
+          "id": "e2e",
+          "content": "Exercise UI workflow creation and execution",
+          "status": "completed",
+          "ordinal": 2
+        }
+      ],
+      "is_project": false,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-plugins.plan.md",
+      "slug": "mastra-plugins",
+      "name": "mastra-plugins",
+      "overview": "Implement trusted Git plugin installation and native Mastra execution",
+      "todos": [
+        {
+          "id": "loader",
+          "content": "Implement manifest, Git revision cache, registry and Git fixtures",
+          "status": "completed",
+          "ordinal": 1
+        },
+        {
+          "id": "compiler",
+          "content": "Compile JSON into native Mastra workflows and persist worker runs",
+          "status": "completed",
+          "ordinal": 2
+        }
+      ],
+      "is_project": false,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-verification.plan.md",
+      "slug": "mastra-verification",
+      "name": "mastra-verification",
+      "overview": "Integrate and independently review implementation and packaging",
+      "todos": [
+        {
+          "id": "review",
+          "content": "Independent security and correctness review",
+          "status": "completed",
+          "ordinal": 1
+        },
+        {
+          "id": "checks",
+          "content": "Run check, e2e, standalone and relevant Electron checks",
+          "status": "completed",
+          "ordinal": 2
+        },
+        {
+          "id": "publish",
+          "content": "Document evidence and limitations, commit and push feature branch",
+          "status": "in_progress",
+          "ordinal": 3
+        }
+      ],
+      "is_project": false,
+      "errors": [],
+      "warnings": []
+    }
+  ],
+  "frontier": [
+    {
+      "plan_slug": "mastra-verification",
+      "plan_name": "mastra-verification",
+      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-verification.plan.md",
+      "plan_status": "in_progress",
+      "state": "in_progress",
+      "blocked_by": [],
+      "active": [
+        {
+          "id": "publish",
+          "content": "Document evidence and limitations, commit and push feature branch",
+          "status": "in_progress",
+          "ordinal": 3
+        }
+      ],
+      "upcoming": [],
+      "completed": 2,
+      "total": 3
+    },
+    {
+      "plan_slug": "mastra-data",
+      "plan_name": "mastra-data",
+      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-data.plan.md",
+      "plan_status": "completed",
+      "state": "done",
+      "blocked_by": [],
+      "active": [],
+      "upcoming": [],
+      "completed": 2,
+      "total": 2
+    },
+    {
+      "plan_slug": "mastra-dispatch",
+      "plan_name": "mastra-dispatch",
+      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-dispatch.plan.md",
+      "plan_status": "completed",
+      "state": "done",
+      "blocked_by": [],
+      "active": [],
+      "upcoming": [],
+      "completed": 2,
+      "total": 2
+    },
+    {
+      "plan_slug": "mastra-foundation",
+      "plan_name": "mastra-foundation",
+      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-foundation.plan.md",
+      "plan_status": "completed",
+      "state": "done",
+      "blocked_by": [],
+      "active": [],
+      "upcoming": [],
+      "completed": 2,
+      "total": 2
+    },
+    {
+      "plan_slug": "mastra-frontend",
+      "plan_name": "mastra-frontend",
+      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-frontend.plan.md",
+      "plan_status": "completed",
+      "state": "done",
+      "blocked_by": [],
+      "active": [],
+      "upcoming": [],
+      "completed": 2,
+      "total": 2
+    },
+    {
+      "plan_slug": "mastra-plugins",
+      "plan_name": "mastra-plugins",
+      "plan_path": "/home/tomas/.t3/worktrees/ai-hub/feat-mastra-plugin-work-1f4ebe2902b68187/.codex/plans/mastra-plugins.plan.md",
+      "plan_status": "completed",
+      "state": "done",
+      "blocked_by": [],
+      "active": [],
+      "upcoming": [],
+      "completed": 2,
+      "total": 2
+    }
+  ],
+  "errors": [],
+  "warnings": [],
+  "graph_source": "matched-plan-set"
+}
