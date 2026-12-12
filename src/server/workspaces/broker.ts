@@ -29,6 +29,7 @@ interface BrokerData {
 }
 export class Broker {
   workflowDispatch?: {
+    sign(command: WorkerCommand, recipient: WorkerInfo & { token: string }): void
     revokeWorker(workerId: string, workspaceId?: string): void
     downgradeActor(workspaceId: string, accountId: string, role: "admin" | "member"): void
     revokeActor(workspaceId: string, accountId: string): void
@@ -86,7 +87,7 @@ export class Broker {
       const live = existing.lastSeen ? {
         providers: existing.providers, providerHealth: existing.providerHealth,
         roots: existing.roots, workspaceRoots: existing.workspaceRoots,
-        capacity: existing.capacity, os: existing.os
+        capacity: existing.capacity, os: existing.os, workflowCapability: existing.workflowCapability, workflowKeyId: existing.workflowKeyId, workflowKeyIds: existing.workflowKeyIds, workflowAudience: existing.workflowAudience
       } : {}
       return Object.assign(existing, worker, live, { lastSeen: existing.lastSeen })
     })
@@ -133,6 +134,9 @@ export class Broker {
       throw new Error("Kapacita musí být 1 až 64")
     Object.assign(worker, {
       workflowCapability: input.workflowCapability,
+      workflowAudience: input.workflowAudience,
+      workflowKeyId: input.workflowKeyId,
+      workflowKeyIds: input.workflowKeyIds ? [...input.workflowKeyIds] : undefined,
       capacity: input.capacity,
       workspaces: [...new Set([...input.workspaces, ...(worker.configuredWorkspaces ?? [])])],
       roots: input.roots,

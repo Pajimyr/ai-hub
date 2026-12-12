@@ -15,7 +15,11 @@ const HarnessDescriptor = Schema.Struct({
   models: Schema.Array(Model)
 })
 export const WorkerPoll = Schema.Struct({
+  workflowAudience: Schema.optionalKey(Schema.String),
+  workflowKeyIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  workflowKeyId: Schema.optionalKey(Schema.String),
   workflowCapability: Schema.optionalKey(Schema.Literal(1)),
+  workflowReceived: Schema.optionalKey(Schema.Array(Schema.String)),
   workflowActive: Schema.optionalKey(Schema.Array(Schema.String)),
   capacity: Schema.Number,
   workspaces: Schema.Array(Schema.String),

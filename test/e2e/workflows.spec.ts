@@ -4,6 +4,7 @@ import { spawn, execFileSync, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
+import { createServer } from "node:net"
 import { join, resolve } from "node:path"
 import type { WorkflowState } from "../../src/shared/workflows.ts"
 
@@ -36,20 +37,23 @@ test("installs a trusted Git plugin, selects main worker and executes native com
     expect(response.ok(), await response.text()).toBe(true)
     return response.json()
   }
-  let workerId = ""
+  const probe = createServer().listen(0, "127.0.0.1")
+  await once(probe, "listening")
+  const port = (probe.address() as { port: number }).port
+  await new Promise<void>(done => probe.close(() => done()))
+  const registered = await action({ op: "worker", name: "Workflow browser worker", endpoint: `http://127.0.0.1:${port}`, token: "workflow-e2e" }) as { id: string }
+  const workerId = registered.id
+  await action({ op: "assign-worker", workerId })
+  const signingState = await (await request.get(`/api/workspaces/workflows${query}`)).json() as WorkflowState
   let workerLog = ""
   const worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/worker.ts"], {
     cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, AI_HUB_DEFAULT_RELAYS: "[]", AI_HUB_WORKER_TOKEN: "workflow-e2e", AI_HUB_WORKER_HOST: "127.0.0.1", AI_HUB_WORKER_PORT: "0", AI_HUB_WORKER_DATA: join(directory, "worker"), AI_HUB_WORKER_ROOTS: directory, AI_HUB_WORKSPACES: workspace.id, AI_HUB_ALLOW_LOCAL_PLUGINS: "1", AI_HUB_PLUGIN_SOURCES: JSON.stringify([repository]) }
+    env: { ...process.env, AI_HUB_DEFAULT_RELAYS: "[]", AI_HUB_WORKER_TOKEN: "workflow-e2e", AI_HUB_WORKER_HOST: "127.0.0.1", AI_HUB_WORKER_PORT: String(port), AI_HUB_WORKER_DATA: join(directory, "worker"), AI_HUB_WORKER_ROOTS: directory, AI_HUB_WORKSPACES: workspace.id, AI_HUB_ALLOW_LOCAL_PLUGINS: "1", AI_HUB_WORKFLOW_PUBLIC_KEY: signingState.signingKeys?.[workerId]?.publicKey, AI_HUB_PLUGIN_SOURCES: JSON.stringify([repository]) }
   })
   worker.stdout!.on("data", chunk => { workerLog += String(chunk) })
   worker.stderr!.on("data", chunk => { workerLog += String(chunk) })
   try {
     await expect.poll(() => workerLog.match(/AI Hub worker listening on 127\.0\.0\.1:(\d+)/)?.[1], { timeout: 20_000, message: "Real workflow worker starts" }).toBeTruthy()
-    const port = workerLog.match(/AI Hub worker listening on 127\.0\.0\.1:(\d+)/)![1]
-    const registered = await action({ op: "worker", name: "Workflow browser worker", endpoint: `http://127.0.0.1:${port}`, token: "workflow-e2e" }) as { id: string }
-    workerId = registered.id
-    await action({ op: "assign-worker", workerId })
     await expect.poll(async () => {
       const state = await (await request.get(`/api/workspaces${query}`)).json() as { workers: { id: string; workflowCapability?: number }[] }
       return state.workers.find(item => item.id === workerId)?.workflowCapability

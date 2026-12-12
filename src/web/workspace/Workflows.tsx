@@ -70,7 +70,7 @@ export function WorkspaceWorkflows() {
     setDraft(base)
     setIdTouched(Boolean(editingId))
   }
-  const workers = view.workers.filter(worker => worker.enabled !== false && !worker.local && worker.endpoint && worker.workflowCapability === 1 && worker.workspaces.includes(workspace.id) && worker.approved.includes(workspace.id) && workspace.members[worker.ownerId])
+  const workers = view.workers.filter(worker => worker.enabled !== false && !worker.local && worker.endpoint && worker.workflowCapability === 1 && (!state.signingKeys?.[worker.id] || worker.workflowKeyId === state.signingKeys[worker.id]!.keyId || worker.workflowKeyIds?.includes(state.signingKeys[worker.id]!.keyId)) && worker.workspaces.includes(workspace.id) && worker.approved.includes(workspace.id) && workspace.members[worker.ownerId])
   const selectedWorker = view.workers.find(worker => worker.id === state.mainWorkerId)
   const exports = useMemo(() => exportsOf(state.plugins), [state.plugins])
   const handlers = useMemo(() => handlersOf(state.plugins), [state.plugins])
@@ -163,6 +163,9 @@ function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, 
   const [revision, setRevision] = useState("")
   const [trust, setTrust] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
+  const [keyWorkerId, setKeyWorkerId] = useState("")
+  const keyId = keyWorkerId || state.mainWorkerId || Object.keys(state.signingKeys ?? {})[0] || ""
+  const signingKey = state.signingKeys?.[keyId]
   const [secretName, setSecretName] = useState("")
   const [secretValue, setSecretValue] = useState("")
   const sourceField = useRef<HTMLDivElement>(null)
@@ -178,15 +181,20 @@ function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, 
       <Hero title="Worker a pluginy" subtitle="Workflow běží jen na hlavním workeru a používá kód z důvěryhodných Git pluginů." />
       <div className="wk-scroll">
         <Panel title="Hlavní worker" hint="Změna nepřesune ani neopakuje existující běhy.">
-          <Field label="Worker pro workflow" hint="Offline worker nechá požadavky ve frontě, dokud se nepřipojí.">
-            {props => <select {...props} aria-label="Worker pro workflow" value={state.mainWorkerId ?? ""} disabled={!owner || busy} onChange={event => void mutate({ op: "main-worker", workerId: event.target.value }, "Hlavní worker uložen")}>
+          {signingKey && <>
+            <Field label="Připojení pro podpisový klíč" hint="Nejdřív worker připoj a přiřaď. Každé připojení má vlastní veřejný klíč.">{props => <select {...props} value={keyId} onChange={event => setKeyWorkerId(event.target.value)}>{Object.entries(state.signingKeys ?? {}).map(([id, key]) => <option key={id} value={id}>{key.name}</option>)}</select>}</Field>
+            <Field label="Veřejný klíč připojení" hint="Na tomto workeru nastav AI_HUB_WORKFLOW_PUBLIC_KEY na tuto hodnotu. Klíč nepoužívej pro jiné zařízení.">{props => <span className="wf-url"><input {...props} className="mono" readOnly value={signingKey.publicKey} /><CopyButton text={() => signingKey.publicKey} /></span>}</Field>
+          </>}
+          <Field label="Worker pro workflow" hint="Offline worker ponechá požadavky ve frontě. Výběrem potvrdíš i aktuální členy a jejich maximální role pro tento server.">
+            {props => <select {...props} aria-label="Worker pro workflow" value={state.mainWorkerId ?? ""} disabled={!owner || state.canSelectMainWorker === false || busy} onChange={event => void mutate({ op: "main-worker", workerId: event.target.value }, "Hlavní worker uložen")}>
               <option value="">Vyber hlavní worker</option>
               {state.mainWorkerId && !workers.some(worker => worker.id === state.mainWorkerId) && <option value={state.mainWorkerId}>{selectedWorker?.name ?? state.mainWorkerId} · nyní nedostupný</option>}
               {workers.map(worker => <option key={worker.id} value={worker.id}>{worker.name}{now - worker.lastSeen > 15_000 ? " · offline" : ""}</option>)}
             </select>}
           </Field>
           {selectedWorker && <p className="wf-status"><Dot tone={online ? "ok" : "off"} />{selectedWorker.name} je {online ? "online" : "offline"}</p>}
-          {!owner && <p className="wk-hint">Hlavní worker přiděluje vlastník workspace.</p>}
+          {owner && state.canSelectMainWorker !== false && state.mainWorkerId && workers.some(worker => worker.id === state.mainWorkerId) && <div className="wf-actions"><button className="btn" type="button" disabled={busy} onClick={() => void mutate({ op: "main-worker", workerId: state.mainWorkerId }, "Připojení a oprávnění potvrzena")}>Potvrdit připojení a oprávnění</button><small className="wk-hint">Po změně připojení, členů nebo rolí.</small></div>}
+          {(!owner || state.canSelectMainWorker === false) && <p className="wk-hint">Hlavní worker přiděluje provozovatel tohoto serveru s rolí vlastníka workspace.</p>}
           {!workers.length && <Callout tone="warn">Nejdřív připoj a přiřaď vzdálený worker s podporou workflows v nastavení workerů.</Callout>}
         </Panel>
         <Panel title="Git pluginy" hint="Každý běh si připne konkrétní commit pluginu." flush actions={manager && state.plugins.length > 0 && !formShown ? <button className="btn" type="button" onClick={() => { setSource(""); setRevision(""); setTrust(false); setFormOpen(true) }}>Přidat plugin</button> : undefined}>

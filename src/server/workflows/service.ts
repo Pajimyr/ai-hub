@@ -1,11 +1,13 @@
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import type { WorkerInfo } from "../../shared/workspaces.ts"
 import type { WorkflowCommand, WorkflowJob, WorkflowResult, WorkflowRun, WorkflowState, WorkflowTrigger } from "../../shared/workflows.ts"
-import { terminalWorkflowStatuses } from "../../shared/workflows.ts"
+import { terminalWorkflowStatuses, workflowDefinitionSchema } from "../../shared/workflows.ts"
 import { Disk } from "../workspaces/disk.ts"
 import { HubError, type WorkspaceHub } from "../workspaces/hub.ts"
-import type { WorkerPoll } from "../workspaces/protocol.ts"
+import { WorkflowSigner } from "./signing.ts"
+import type { WorkerCommand, WorkerPoll } from "../workspaces/protocol.ts"
 import { inspectPlugin } from "./plugins.ts"
 import { nextCron, validateDefinition } from "./validation.ts"
 import { WorkflowAuthority } from "./authority.ts"
@@ -13,6 +15,7 @@ import { WorkflowSecrets } from "./secrets.ts"
 
 export class Workflows {
   readonly disk: Disk<{ runs: WorkflowRun[]; scheduleCursors: Record<string, string> }>
+  private readonly signers = new Map<string, WorkflowSigner>()
   readonly authority: WorkflowAuthority
   readonly dispatcherId: string
   readonly secrets: WorkflowSecrets
@@ -26,12 +29,37 @@ export class Workflows {
     hub.broker.workflowDispatch = this
   }
   state(workspaceId: string, actorId: string): WorkflowState {
-    this.hub.role(workspaceId, actorId)
+    const role = this.hub.role(workspaceId, actorId)
     const w = this.hub.workspace(workspaceId)
     let authorized = actorId === this.hub.disk.value.accounts[0]?.id
     try { this.authority.role(w, actorId); authorized = true } catch { /* Shared configuration remains readable; private history does not. */ }
-    return { plugins: w.plugins ?? [], workflows: w.workflows ?? [], mainWorkerId: w.mainWorkerId,
+    const signingKeys = Object.fromEntries(this.hub.broker.view().filter(worker => !worker.local && (worker.workspaces.includes(workspaceId) || worker.configuredWorkspaces?.includes(workspaceId)) && worker.approved.includes(workspaceId)).map(worker => { const signer = this.signingKey(worker.id); return [worker.id, { name: worker.name, publicKey: signer.publicKey, keyId: signer.keyId }] }))
+    return { canSelectMainWorker: actorId === this.hub.disk.value.accounts[0]?.id && role === "owner", signingKeys, plugins: w.plugins ?? [], workflows: w.workflows ?? [], mainWorkerId: w.mainWorkerId,
       runs: authorized ? this.disk.value.runs.filter(run => run.workspaceId === workspaceId) : [] }
+  }
+  signingKey(workerId: string) {
+    let signer = this.signers.get(workerId)
+    if (!signer) { signer = new WorkflowSigner(this.hub.dataDir, workerId); this.signers.set(workerId, signer) }
+    return signer
+  }
+  sign(command: WorkerCommand, recipient: WorkerInfo & { token: string }) {
+    if (!command.workflows) return
+    delete command.workflows.signature
+    if (!recipient.workflowAudience) return
+    const connection = this.connection(recipient.id, recipient)
+    if (!this.authority.canSign(recipient.id, connection, false)) {
+      if (!(command.cancel.length || command.workflows.cancel.length) || !this.authority.canSign(recipient.id, connection, true)) return
+      // Revoked recipients receive only durable cancellation, never fresh work or settings.
+      for (const offered of command.jobs) {
+        const job = this.hub.broker.disk.value.jobs.find(candidate => candidate.id === offered.id)
+        if (job?.status === "running") { job.status = "interrupted"; job.reason = "Podpisové oprávnění workeru bylo odebráno" }
+      }
+      this.hub.broker.disk.save()
+      command.jobs = []; command.workspaces = []; command.providerSettings = {}; command.configureProviders = false
+      command.decisions = []; command.acknowledgements = []; command.workflows.jobs = []
+    }
+    command.workflows.audience = recipient.workflowAudience
+    this.signingKey(recipient.id).sign(command)
   }
   revokeActor(workspaceId: string, accountId: string) {
     this.authority.revoke(workspaceId, accountId)
@@ -40,9 +68,9 @@ export class Workflows {
     }
     this.disk.save()
   }
-  private connection(workerId: string) {
-    const worker = this.hub.broker.disk.value.workers.find(w => w.id === workerId)
-    return worker && { id: worker.id, ownerId: worker.ownerId, endpoint: worker.endpoint, token: worker.token }
+  private connection(workerId: string, recipient?: WorkerInfo & { token: string }) {
+    const worker = recipient ?? this.hub.broker.disk.value.workers.find(w => w.id === workerId)
+    return worker && { id: worker.id, ownerId: worker.ownerId, endpoint: worker.endpoint, token: worker.token, workflowKeyId: worker.workflowKeyId, workflowKeyIds: worker.workflowKeyIds, workflowAudience: worker.workflowAudience }
   }
   downgradeActor(workspaceId: string, accountId: string, role: "admin" | "member") { this.authority.downgrade(workspaceId, accountId, role) }
   revokeWorker(workerId: string, workspaceId?: string) {
@@ -55,16 +83,22 @@ export class Workflows {
   remove(workerId: string) {
     this.authority.revokeWorker(workerId)
     const ids: string[] = []
-    for (const run of this.disk.value.runs) if (run.workerId === workerId && !terminalWorkflowStatuses.includes(run.status)) {
-      run.status = "cancelled"; run.error = "Worker byl odebrán"; run.updatedAt = Date.now(); ids.push(run.id)
+    for (const run of this.disk.value.runs) if (run.workerId === workerId) {
+      if (!terminalWorkflowStatuses.includes(run.status)) {
+        run.status = "cancelled"; run.error = "Worker byl odebrán"; run.updatedAt = Date.now()
+      }
+      // A prior revocation may still be waiting for transport when deletion removes polling.
+      if (run.status === "cancelled") ids.push(run.id)
     }
     this.disk.save()
     return ids
   }
-  private eligible(workspaceId: string, workerId: string) {
+  private eligible(workspaceId: string, workerId: string, requireLocalMembership = true) {
     const w = this.hub.workspace(workspaceId)
-    return this.hub.broker.disk.value.workers.find(worker => worker.id === workerId && !worker.local && worker.endpoint && worker.enabled !== false &&
-      worker.workflowCapability === 1 && worker.workspaces.includes(workspaceId) && worker.approved.includes(workspaceId) && w.members[worker.ownerId])
+    const worker = this.hub.broker.disk.value.workers.find(candidate => candidate.id === workerId && !candidate.local && candidate.endpoint && candidate.enabled !== false &&
+      candidate.workflowCapability === 1 && !!candidate.workflowAudience && (candidate.workflowKeyId === this.signingKey(workerId).keyId || candidate.workflowKeyIds?.includes(this.signingKey(workerId).keyId)) && candidate.workspaces.includes(workspaceId) && candidate.approved.includes(workspaceId) && w.members[candidate.ownerId])
+    if (worker && requireLocalMembership) { try { this.authority.role(w, worker.ownerId) } catch { return undefined } }
+    return worker
   }
   async action(workspaceId: string, actorId: string, input: Record<string, unknown>) {
     if (input.op === "workflow-run") {
@@ -84,7 +118,7 @@ export class Workflows {
       case "main-worker": {
         this.hub.manage(workspaceId, actorId, true)
         if (actorId !== this.hub.disk.value.accounts[0]?.id) throw new HubError(403, "Main worker a oprávnění schvaluje provozovatel tohoto serveru")
-        if (typeof input.workerId !== "string" || !this.eligible(workspaceId, input.workerId))
+        if (typeof input.workerId !== "string" || !this.eligible(workspaceId, input.workerId, false))
           throw new HubError(409, "Vyberte přiřazený samostatný worker s podporou workflows")
         w.mainWorkerId = input.workerId
         w.workflowDispatcherId = this.dispatcherId
@@ -166,7 +200,7 @@ export class Workflows {
       if (!authorized && !terminalWorkflowStatuses.includes(run.status)) {
         run.status = "cancelled"; run.error = "Oprávnění workspace nebo workeru bylo odebráno"; run.updatedAt = Date.now()
       }
-      if (run.status === "running" && !poll.workflowActive?.includes(run.id)) {
+      if (run.status === "running" && !(poll.workflowReceived ?? poll.workflowActive)?.includes(run.id)) {
         run.status = "interrupted"; run.error = "Worker nemá trvalý záznam přijetí běhu. Efekty mohou být provedené; automatické opakování je vypnuté."; run.updatedAt = Date.now()
       }
       if (run.status === "cancelled") command.cancel.push(run.id)
@@ -221,7 +255,7 @@ export class Workflows {
     if (!actor) throw new HubError(403, "Workspace nemá vlastníka")
     const body: unknown = JSON.parse(raw)
     return this.accept(workspaceId, definitionId, triggerId, headers["x-event-id"] ?? headers["x-github-delivery"] ?? "", body, actor,
-      trigger.handler ? { handler: trigger.handler, body, headers: Object.fromEntries(Object.entries(headers).filter(([key]) => !["authorization", "cookie", "x-webhook-secret", "x-hub-signature-256"].includes(key))) } : undefined)
+      trigger.handler ? { handler: trigger.handler, body, rawBody: raw, headers: Object.fromEntries(Object.entries(headers).filter(([key]) => !["authorization", "cookie", "x-webhook-secret", "x-hub-signature-256"].includes(key))) } : undefined)
   }
   private authenticateWebhook(workspaceId: string, trigger: WorkflowTrigger, raw: string, headers: Record<string, string>) {
     if (trigger.auth === "none") return
@@ -236,24 +270,27 @@ export class Workflows {
     // Schedules are installation services; no browser is needed, server must stay running.
     for (const w of this.hub.disk.value.workspaces) {
       if (w.kind !== "server" || w.workflowDispatcherId !== this.dispatcherId) continue
-      for (const definition of w.workflows ?? []) for (const trigger of definition.triggers) {
-        if (!definition.enabled || !trigger.enabled || trigger.kind !== "cron") continue
+      for (const raw of w.workflows ?? []) {
         try {
+          const definition = workflowDefinitionSchema.parse(raw)
           this.authority.validate(w, definition)
-          const key = `${w.id}:${definition.id}:${definition.revision}:${trigger.id}`
-          const previous = this.disk.value.scheduleCursors[key]
-          const cursor = previous ? new Date(previous) : now
-          if (!previous) { this.disk.value.scheduleCursors[key] = now.toISOString(); continue }
-          const due = nextCron(trigger, cursor)
-          if (due > now) continue
-          const actor = Object.keys(w.members).find(id => w.members[id] === "owner")
-          if (!actor) continue
-          try {
-            this.accept(w.id, definition.id, trigger.id, due.toISOString(), trigger.input ?? {}, actor)
-            // One durable occurrence per tick, with bounded catch-up after an outage.
-            this.disk.value.scheduleCursors[key] = due.toISOString()
-          } catch (error) { console.error(`Workflow schedule ${key}: ${String(error)}`) }
-        } catch { /* Unapproved or invalid synchronized definitions cannot run or stop the server. */ }
+          for (const trigger of definition.triggers) {
+            if (!definition.enabled || !trigger.enabled || trigger.kind !== "cron") continue
+            const key = `${w.id}:${definition.id}:${definition.revision}:${trigger.id}`
+            const previous = this.disk.value.scheduleCursors[key]
+            const cursor = previous ? new Date(previous) : now
+            if (!previous) { this.disk.value.scheduleCursors[key] = now.toISOString(); continue }
+            const due = nextCron(trigger, cursor)
+            if (due > now) continue
+            const actor = Object.keys(w.members).find(id => w.members[id] === "owner")
+            if (!actor) continue
+            try {
+              this.accept(w.id, definition.id, trigger.id, due.toISOString(), trigger.input ?? {}, actor)
+              // Catch up at most one durable occurrence per trigger and tick.
+              this.disk.value.scheduleCursors[key] = due.toISOString()
+            } catch (error) { console.error(`Workflow schedule ${key}: ${String(error)}`) }
+          }
+        } catch { /* Invalid or unapproved synchronized data cannot execute or stop the server. */ }
       }
     }
     this.disk.save()

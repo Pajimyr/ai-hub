@@ -41,13 +41,20 @@ describe("workflow validation and durable dispatch", () => {
       const w = hub.workspace("local")
       w.kind = "server"; w.plugins = [plugin]
       const worker = hub.broker.register("owner", "Main")
-      Object.assign(worker, { endpoint: "http://127.0.0.1:1", workflowCapability: 1, workspaces: ["local"], approved: ["local"] })
+      Object.assign(worker, { endpoint: "http://127.0.0.1:1", workflowCapability: 1, workflowKeyId: service.signingKey(worker.id).keyId, workflowAudience: "fixture-peer", workspaces: ["local"], approved: ["local"] })
       const second = hub.broker.register("owner", "Second")
-      Object.assign(second, { endpoint: "http://127.0.0.1:2", workflowCapability: 1, workspaces: ["local"], approved: ["local"] })
+      Object.assign(second, { endpoint: "http://127.0.0.1:2", workflowCapability: 1, workflowKeyId: service.signingKey(second.id).keyId, workflowAudience: "fixture-peer", workspaces: ["local"], approved: ["local"] })
       hub.broker.disk.save(); hub.disk.save()
       expect((await request({ op: "main-worker", workerId: "invalid" })).status).toBe(409)
       expect((await request({ op: "main-worker", workerId: worker.id })).status).toBe(200)
       service.authority.approvePlugin("local", plugin)
+      const heartbeat = { id: "heartbeat", jobs: [], workspaces: ["local"], providerSettings: {}, cancel: [], decisions: [], acknowledgements: [], workflows: { jobs: [], cancel: [] } } as import("../src/server/workspaces/protocol.ts").WorkerCommand
+      service.sign(heartbeat, { ...worker, id: "unapproved", endpoint: "http://attacker.invalid" })
+      expect(heartbeat.workflows?.signature).toBeUndefined()
+      service.sign(heartbeat, worker)
+      expect(heartbeat.workflows?.signature).toBeTruthy()
+      service.sign(heartbeat, { ...worker, endpoint: "http://attacker.invalid" })
+      expect(heartbeat.workflows?.signature).toBeUndefined()
       expect((await request({ op: "workflow-save", definition })).status).toBe(200)
       const saved = (await request()).data.workflows[0]
       expect(saved.revision).toBe(1)
@@ -97,6 +104,10 @@ describe("workflow validation and durable dispatch", () => {
       const signature = `sha256=${createHmac("sha256", "private-hook-value").update(raw).digest("hex")}`
       expect(() => service.webhook("local", "hello", "hook", raw + " ", { "x-event-id": "signed-one", "x-hub-signature-256": signature })).toThrow("autentizace")
       expect(service.webhook("local", "hello", "hook", raw, { "x-event-id": "signed-one", "x-hub-signature-256": signature }).status).toBe("queued")
+      const definitions = hub.workspace("local").workflows
+      Reflect.set(hub.workspace("local"), "workflows", [{}])
+      expect(() => service.tick(new Date())).not.toThrow()
+      Reflect.set(hub.workspace("local"), "workflows", definitions)
       const tampered = hub.workspace("local").workflows![0]!
       tampered.triggers.push({ id: "malicious", kind: "cron", enabled: true, cron: "bad", timezone: "Invalid/Zone" })
       expect(() => service.tick(new Date())).not.toThrow()
@@ -124,6 +135,12 @@ describe("workflow validation and durable dispatch", () => {
       expect((await request({ op: "workflow-cancel", id: originalId })).status).toBe(200)
       service.ingest(worker.id, [{ id: originalId, status: "success", updatedAt: Date.now() }])
       expect(service.disk.value.runs.find(r => r.id === originalId)?.status).toBe("cancelled")
+      expect(service.remove(worker.id)).toContain(originalId)
+      const revokeCommand: typeof heartbeat = { ...heartbeat, id: "revoked-cancel", workspaces: ["local"], workflows: { jobs: [], cancel: [originalId] } }
+      service.sign(revokeCommand, worker)
+      expect(revokeCommand.workspaces).toEqual([])
+      expect(revokeCommand.configureProviders).toBe(false)
+      expect(revokeCommand.workflows?.signature).toBeTruthy()
     } finally { await app.dispose(); rmSync(dir, { recursive: true, force: true }) }
   }, 30_000)
 })

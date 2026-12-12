@@ -3,7 +3,7 @@ import { join, resolve } from "node:path"
 import { spawn, execFile } from "node:child_process"
 import { once } from "node:events"
 import { promisify } from "node:util"
-import { randomUUID, createHash } from "node:crypto"
+import { randomUUID, createHash, generateKeyPairSync, sign } from "node:crypto"
 import assert from "node:assert/strict"
 
 const exec = promisify(execFile)
@@ -32,18 +32,20 @@ export const verifyStandaloneWorkflow = async ({ directory, web, executable }) =
   const definition = JSON.parse(await readFile(join(repository, "workflow.json"), "utf8"))
   const workerData = join(directory, "workflow-worker")
   await mkdir(workerData)
+  const signing = generateKeyPairSync("ed25519")
+  const publicKey = signing.publicKey.export({ type: "spki", format: "der" }).toString("base64")
   const token = randomUUID()
   const id = randomUUID()
   const job = { id, workspaceId: "standalone", workerId: "standalone-worker", actorId: "owner", eventId: "standalone-manual", triggerId: "manual",
     definition, plugins: [{ id: manifest.id, source: repository, revision, manifest, installedAt: 1, installedBy: "owner" }], input: { name: "Standalone" }, createdAt: 1 }
   const command = { id: randomUUID(), jobs: [], workflows: { jobs: [job], cancel: [] }, workspaces: ["standalone"], providerSettings: {}, cancel: [], decisions: [], acknowledgements: [] }
-  let child, origin = "", logs = ""
+  let child, origin = "", logs = "", audience = ""
   const launch = async () => {
     origin = ""
     child = spawn(executable, [join(web, "worker.js")], {
       cwd: web, stdio: ["ignore", "pipe", "pipe"],
       env: { ...env, AI_HUB_DEFAULT_RELAYS: "[]", AI_HUB_WORKER_HOST: "127.0.0.1", AI_HUB_WORKER_PORT: "0", AI_HUB_WORKER_TOKEN: token,
-        AI_HUB_WORKER_DATA: workerData, AI_HUB_WORKER_ROOTS: directory, AI_HUB_WORKSPACES: "standalone", AI_HUB_ALLOW_LOCAL_PLUGINS: "1", AI_HUB_PLUGIN_SOURCES: JSON.stringify([repository]) }
+        AI_HUB_WORKFLOW_PUBLIC_KEY: publicKey, AI_HUB_WORKER_DATA: workerData, AI_HUB_WORKER_ROOTS: directory, AI_HUB_WORKSPACES: "standalone", AI_HUB_ALLOW_LOCAL_PLUGINS: "1", AI_HUB_PLUGIN_SOURCES: JSON.stringify([repository]) }
     })
     child.stdout.on("data", chunk => {
       logs += chunk
@@ -52,6 +54,7 @@ export const verifyStandaloneWorkflow = async ({ directory, web, executable }) =
     })
     child.stderr.on("data", chunk => { logs += chunk })
     await waitFor(() => origin, "Relocated workflow worker did not start", child, () => logs)
+    audience = (await (await fetch(`${origin}/api/worker/state`, { headers: { authorization: `Bearer ${token}` } })).json()).poll.workflowAudience
   }
   const stop = async () => {
     if (!child || child.exitCode !== null || child.signalCode !== null) return
@@ -60,7 +63,11 @@ export const verifyStandaloneWorkflow = async ({ directory, web, executable }) =
     const force = setTimeout(() => child.kill("SIGKILL"), 5000)
     try { await exited } finally { clearTimeout(force) }
   }
-  const request = async (body) => {
+  const request = async (body = { ...command, id: randomUUID(), workflows: { jobs: [], cancel: [] } }) => {
+    body.workflows.audience = audience
+    body.workflows.expiresAt = Date.now() + 60_000
+    body.workflows.signature = undefined
+    body.workflows.signature = sign(null, Buffer.from(JSON.stringify(body)), signing.privateKey).toString("base64")
     const response = await fetch(`${origin}/api/worker/${body ? "command" : "state"}`, {
       method: body ? "POST" : "GET", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10_000)

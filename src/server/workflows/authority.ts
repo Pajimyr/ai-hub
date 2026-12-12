@@ -5,7 +5,7 @@ import type { Role, Workspace } from "../../shared/workspaces.ts"
 import type { InstalledPlugin, WorkflowDefinition } from "../../shared/workflows.ts"
 import { HubError } from "../workspaces/hub.ts"
 
-interface Approval { connections: Record<string, string>; members: Record<string, Role>; workerId: string; plugins: Record<string, string>; definitions: Record<string, string> }
+interface Approval { cancelConnections?: Record<string, string>; connections: Record<string, string>; members: Record<string, Role>; workerId: string; plugins: Record<string, string>; definitions: Record<string, string> }
 const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex")
 /** SharedOwner writers cannot grant themselves execution rights or approve new code. */
 export class WorkflowAuthority {
@@ -20,7 +20,7 @@ export class WorkflowAuthority {
     renameSync(`${this.file}.tmp`, this.file)
   }
   bind(workspace: Workspace, workerId: string, connection?: unknown) {
-    this.grants[workspace.id] = { connections: { ...this.grants[workspace.id]?.connections, ...(connection ? { [workerId]: fingerprint(connection) } : {}) }, members: { ...workspace.members }, workerId, plugins: this.grants[workspace.id]?.plugins ?? {}, definitions: this.grants[workspace.id]?.definitions ?? {} }
+    this.grants[workspace.id] = { cancelConnections: this.grants[workspace.id]?.cancelConnections ?? {}, connections: { ...this.grants[workspace.id]?.connections, ...(connection ? { [workerId]: fingerprint(connection) } : {}) }, members: { ...workspace.members }, workerId, plugins: this.grants[workspace.id]?.plugins ?? {}, definitions: this.grants[workspace.id]?.definitions ?? {} }
     this.save()
   }
   role(workspace: Workspace, actor: string): Role {
@@ -30,8 +30,15 @@ export class WorkflowAuthority {
     return rank[granted] <= rank[current] ? granted : current
   }
   trustedConnection(workspaceId: string, workerId: string, connection: unknown) { return this.grants[workspaceId]?.connections?.[workerId] === fingerprint(connection) }
+  canSign(workerId: string, connection: unknown, cancellationOnly: boolean) {
+    const expected = fingerprint(connection)
+    return Object.values(this.grants).some(grant => grant.connections[workerId] === expected || cancellationOnly && grant.cancelConnections?.[workerId] === expected)
+  }
   revokeWorker(workerId: string, workspaceId?: string) {
-    for (const [id, grant] of Object.entries(this.grants)) if (!workspaceId || id === workspaceId) delete grant.connections[workerId]
+    for (const [id, grant] of Object.entries(this.grants)) if (!workspaceId || id === workspaceId) {
+      if (grant.connections[workerId]) (grant.cancelConnections ??= {})[workerId] = grant.connections[workerId]!
+      delete grant.connections[workerId]
+    }
     this.save()
   }
   downgrade(workspaceId: string, accountId: string, role: "member" | "admin") {

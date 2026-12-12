@@ -252,7 +252,7 @@ export async function openStorage(directory: string) {
             endpoint: !w.local && list(w.approved).includes(workspaceId) ? w.endpoint : undefined,
             token: !w.local && list(w.approved).includes(workspaceId) ? w.token : undefined,
             capacity: w.capacity, enabled: w.enabled, providerIds: w.providerIds, providers: w.providers,
-            os: w.os, approved: list(w.approved).includes(workspaceId), workflowCapability: w.workflowCapability
+            os: w.os, approved: list(w.approved).includes(workspaceId), workflowCapability: w.workflowCapability, workflowKeyId: w.workflowKeyId, workflowKeyIds: w.workflowKeyIds, workflowAudience: w.workflowAudience
           }
         }))
       })
@@ -324,6 +324,9 @@ export async function openStorage(directory: string) {
             providers: list(connection.providers) as unknown as WorkerInfo["providers"],
             providerIds: connection.providerIds as WorkerInfo["providerIds"], os: text(connection.os) || undefined,
             ...(connection.workflowCapability === 1 ? { workflowCapability: 1 } : {}),
+            ...(typeof connection.workflowAudience === "string" ? { workflowAudience: connection.workflowAudience } : {}),
+            ...(typeof connection.workflowKeyId === "string" ? { workflowKeyId: connection.workflowKeyId } : {}),
+            ...(Array.isArray(connection.workflowKeyIds) ? { workflowKeyIds: connection.workflowKeyIds.filter((key): key is string => typeof key === "string") } : {}),
             workspaces: [], configuredWorkspaces: [], approved: [], roots: [], workspaceRoots: {}, lastSeen: 0
           }
           sharedWorkers.set(id, worker)

@@ -76,6 +76,7 @@ export class RemoteWorkers {
     let state: WorkerState
     if (worker.pendingCommand) {
       if (worker.pendingCommand.workflows) this.broker.workflowDispatch?.revalidate(worker.id, worker.pendingCommand.workflows)
+      this.broker.workflowDispatch?.sign(worker.pendingCommand, worker)
       this.broker.disk.save()
       await flushDatabase(this.broker.dataDir)
       state = await request(worker.pendingCommand)
@@ -97,6 +98,7 @@ export class RemoteWorkers {
       decisions: result.decisions.flatMap(d => d.decision && d.id ? [{ jobId: d.jobId, id: d.id, decision: d.decision }] : []),
       acknowledgements: state.outputs.filter(output => this.broker.disk.value.jobs.some(job => job.id === output.id && job.workerId === worker.id)).map(output => ({ id: output.id, offset: output.offset + output.events.length }))
     }
+    this.broker.workflowDispatch?.sign(command, worker)
     worker.pendingCommand = command
     this.broker.disk.save()
     await flushDatabase(this.broker.dataDir)
@@ -110,6 +112,7 @@ export class RemoteWorkers {
   release(worker: Broker["disk"]["value"]["workers"][number], cancel: string[]) {
     if (this.stopped || worker.local || !worker.endpoint) return
     const command: WorkerCommand = { id: randomUUID(), jobs: [], workflows: { jobs: [], cancel }, workspaces: [], configureProviders: !worker.shared, providerSettings: {}, cancel, decisions: [], acknowledgements: [] }
+    this.broker.workflowDispatch?.sign(command, worker)
     const task = fetch(`${worker.endpoint}/api/worker/command`, {
       method: "POST",
       headers: { authorization: `Bearer ${worker.token}`, "content-type": "application/json" },

@@ -7,6 +7,9 @@ Create a repository from this directory, commit it, and publish its HTTPS Git UR
 Start a dedicated AI Hub worker with `AI_HUB_PLUGIN_SOURCES` set to a JSON list containing that exact URL. For example:
 
 ```sh
+# Register and assign the worker first. Copy its connection-specific public key
+# from Workspace settings → Workflows → Worker a pluginy. Never reuse another device key.
+export AI_HUB_WORKFLOW_PUBLIC_KEY="<dispatch-server-public-key>"
 export AI_HUB_PLUGIN_SOURCES='["https://github.com/your-account/greeting-plugin.git"]'
 npm run worker
 ```
@@ -23,7 +26,7 @@ The entry must export `createPlugin(context)`. It returns an object whose `tools
 
 The worker calls the factory with a workspace ID, a run ID, a cooperative cancellation signal, resolved configuration aliases, and a `secret(reference)` helper. `secret("SERVICE_KEY")` reads `AI_HUB_PLUGIN_SECRET_SERVICE_KEY` on the worker. It returns `undefined` if the reference is unavailable. A workflow node can set `configRefs: {"region":"SERVICE_REGION"}`; the factory then receives `context.config.region` from the worker operator's `AI_HUB_PLUGIN_CONFIG` JSON map. Configuration references are persisted; the worker's values and secrets are not stored in Evolu. Avoid returning secrets in outputs or errors because those are visible in run history.
 
-A webhook handler accepts `{headers, body}` and the context, then returns workflow input. Authentication and event deduplication happen before dispatch on the hub; the executable adapter runs on the selected worker. Inspect `context.signal` during long operations. Native Mastra tools and steps should honor their own `abortSignal`.
+A JSON webhook handler accepts `{headers, body, rawBody}` and the context, then returns workflow input. Authentication and event deduplication happen before dispatch on the hub; the executable adapter runs on the selected worker. Inspect `context.signal` during long operations. Native Mastra tools and steps should honor their own `abortSignal`.
 
 ## JSON composition
 
@@ -35,6 +38,6 @@ The MVP composer is sequential. A plugin can export a native workflow with branc
 
 Publish ready-to-load ESM files. The loader does not run npm, build commands, lifecycle scripts or Git hooks. Plugins import the worker's exact installed dependencies through a host dependency link. Bundle any additional application code into the repository's ESM output; do not rely on an npm installation inside the checkout.
 
-Plugins are trusted executable code with the worker process's filesystem, network and environment access. An operator allowlist is required independently of workspace manager installation permission. A separate worker process is not a security sandbox. Run workers under a dedicated OS account/container with access appropriate for every plugin it trusts.
+Plugins are trusted executable code with the worker process's filesystem, network and environment access. An operator allowlist and an explicitly pinned dispatch-server public key are required independently of workspace manager installation permission. Configured workers verify every command envelope before mutation; shared transport credentials cannot sign new workflow or agent requests. Workflow outputs are returned only to an authenticated signed command, not the bearer-only state probe. A separate worker process is not a security sandbox. Run workers under a dedicated OS account/container with access appropriate for every plugin it trusts.
 
 The worker durably records receipt before importing plugins or starting execution. It retains deduplication records and native Mastra snapshots. A crash marks uncertain runs interrupted and does not automatically retry their effects. Explicit re-runs can duplicate external side effects. Cancellation is cooperative and cannot undo completed effects. Native suspended runs retain snapshots, but this MVP does not expose a resume action in the UI.

@@ -79,9 +79,10 @@ export class WorkerWorkflowExecutor {
         const ref = job.webhook.handler
         const plugin = registry.plugins.get(ref.pluginId)
         const exports = plugin ? await instantiatePlugin(plugin, context) : undefined
+        if (cancelled() || this.stopped) return
         const handler = exports?.webhooks?.[ref.export]
         if (!handler) throw new Error("Webhook handler is unavailable at the pinned plugin revision")
-        input = await handler({ headers: job.webhook.headers, body: job.webhook.body }, context)
+        input = await handler({ headers: job.webhook.headers, body: job.webhook.body, rawBody: job.webhook.rawBody }, context)
       }
       if (cancelled() || this.stopped) return
       const workflowId = `${job.workspaceId}-${job.definition.id}-r${job.definition.revision}-${job.id}`

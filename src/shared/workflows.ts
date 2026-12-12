@@ -37,15 +37,17 @@ export type WorkflowStatus = "queued" | "running" | "success" | "failed" | "canc
 export interface WorkflowJob {
   id: string; workspaceId: string; workerId: string; actorId: string; eventId: string; triggerId: string
   definition: WorkflowDefinition; plugins: InstalledPlugin[]; input: unknown; createdAt: number
-  webhook?: { handler: ExportRef; headers: Record<string, string>; body: unknown }
+  webhook?: { rawBody?: string; handler: ExportRef; headers: Record<string, string>; body: unknown }
 }
 export interface WorkflowResult {
   id: string; status: WorkflowStatus; output?: unknown; error?: string; updatedAt: number
 }
 export interface WorkflowRun extends WorkflowJob, WorkflowResult {}
 export interface WorkflowState {
+  canSelectMainWorker?: boolean
+  signingKeys?: Record<string, { name: string; publicKey: string; keyId: string }>
   plugins: InstalledPlugin[]; workflows: WorkflowDefinition[]; mainWorkerId?: string; runs: WorkflowRun[]
 }
 /** Only plain data travels over the existing authenticated worker protocol. */
-export interface WorkflowCommand { jobs: WorkflowJob[]; cancel: string[] }
+export interface WorkflowCommand { audience?: string; expiresAt?: number; signature?: string; jobs: WorkflowJob[]; cancel: string[] }
 export const terminalWorkflowStatuses: readonly WorkflowStatus[] = ["success", "failed", "cancelled", "interrupted"]

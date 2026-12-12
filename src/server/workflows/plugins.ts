@@ -125,8 +125,8 @@ export async function loadPlugins(installations: InstalledPlugin[], cacheDir: st
       const hostModules = fileURLToPath(new URL("../../../node_modules", import.meta.url))
       // Bundled production files live next to node_modules; source files live three directories below it.
       const productionModules = join(dirname(fileURLToPath(import.meta.url)), "node_modules")
-      let dependencyRoot = hostModules
-      try { await lstat(dependencyRoot) } catch { dependencyRoot = productionModules }
+      let dependencyRoot = productionModules
+      try { await lstat(dependencyRoot) } catch { dependencyRoot = hostModules }
       try { await symlink(dependencyRoot, modules, "dir") } catch (error) {
         if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST")) throw error
       }

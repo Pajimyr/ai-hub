@@ -11,6 +11,8 @@ export interface PluginContext {
   secret(reference: string): string | undefined
 }
 export interface PluginWebhookEvent {
+  /** Original UTF-8 JSON bytes for provider-specific signature verification. */
+  rawBody?: string
   headers: Readonly<Record<string, string>>
   body: unknown
 }

@@ -73,6 +73,9 @@ export interface LocalWorkerConfig {
 }
 export interface WorkerInfo {
   /** Connection received through a workspace SharedOwner. */
+  workflowAudience?: string
+  workflowKeyIds?: string[]
+  workflowKeyId?: string
   workflowCapability?: 1
   shared?: boolean
   endpoint?: string
