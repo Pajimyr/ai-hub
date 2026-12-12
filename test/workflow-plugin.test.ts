@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { LibSQLStore } from "@mastra/libsql"
 import { WorkerDisk } from "../src/server/worker-storage.ts"
-import { inspectPlugin, loadPlugins } from "../src/server/workflows/plugins.ts"
+import { inspectPlugin, instantiatePlugin, loadPlugins } from "../src/server/workflows/plugins.ts"
 import { compileWorkflow, mapWorkflowInput, validateWorkflowDefinition } from "../src/server/workflows/compiler.ts"
 import { WorkerWorkflowExecutor } from "../src/server/workflows/executor.ts"
 import { workflowDefinitionSchema, type WorkflowJob } from "../src/shared/workflows.ts"
@@ -80,7 +80,8 @@ describe("trusted Git plugins and native Mastra composition", () => {
     await expect(inspectPlugin(f.source, f.commit(), f.cache, { allowLocal: true })).rejects.toThrow("symlinks")
     await writeFile(manifestPath, JSON.stringify({ ...manifest, exports: { ...manifest.exports, tools: [] } }))
     const invalid = await inspectPlugin(f.source, f.commit(), f.cache, { allowLocal: true })
-    await expect(loadPlugins([invalid], f.cache, f.context, { sources: [f.source] })).rejects.toThrow("do not match")
+    const registry = await loadPlugins([invalid], f.cache, f.context, { sources: [f.source] })
+    await expect(instantiatePlugin(registry.plugins.get(invalid.id)!, f.context)).rejects.toThrow("do not match")
   })
 
   it("executes a real tool, custom step and nested Mastra workflow with typed mappings", async () => {
@@ -165,4 +166,19 @@ describe("trusted Git plugins and native Mastra composition", () => {
     const registry = await loadPlugins([f.plugin], f.cache, f.context, { sources: [f.source] })
     await expect(compileWorkflow(definition, registry)).rejects.toThrow("configuration reference MISSING")
   })
+  it("resolves mandatory factory configuration before constructing native exports", async () => {
+    const f = await fixture()
+    const entry = join(f.source, "index.mjs")
+    const source = await readFile(entry, "utf8")
+    await writeFile(entry, source.replace('(_context) => {', `(context) => { if (!context.config.prefix) throw new Error('Missing factory prefix');`).replace('`Hello ${name}`', '`${context.config.prefix} ${name}`'))
+    f.plugin = await inspectPlugin(f.source, f.commit(), f.cache, { allowLocal: true })
+    const job = jobFor(f)
+    job.definition.nodes.forEach(node => { node.configRefs = { prefix: "GREETING_PREFIX" } })
+    const executor = new WorkerWorkflowExecutor(join(f.directory, "worker"), { sources: [f.source], config: { GREETING_PREFIX: "Configured" } })
+    executors.push(executor)
+    await executor.accept([job], ["workspace"])
+    await waitFor(() => executor.results()[0]?.status === "success" || executor.results()[0]?.status === "failed")
+    expect(executor.results()[0]).toMatchObject({ status: "success", output: { text: "CONFIGURED ADA!" } })
+  })
+
 })

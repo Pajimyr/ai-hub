@@ -22,5 +22,5 @@ export interface PluginExports {
   webhooks?: Record<string, PluginWebhookHandler>
 }
 export type PluginFactory = (context: PluginContext) => PluginExports | Promise<PluginExports>
-/** A plugin entry exports this named function. Its manifest declares every export key. */
+/** Factories run after configuration resolution, once per selected node or webhook invocation. */
 export interface PluginModule { createPlugin: PluginFactory }

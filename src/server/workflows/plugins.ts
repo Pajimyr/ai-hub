@@ -71,7 +71,6 @@ export async function inspectPlugin(source: string, revision: string | undefined
 export interface LoadedPlugin {
   installation: InstalledPlugin
   create: PluginFactory
-  exports: PluginExports
 }
 export interface PluginRegistry {
   plugins: Map<string, LoadedPlugin>
@@ -136,8 +135,7 @@ export async function loadPlugins(installations: InstalledPlugin[], cacheDir: st
     const module: unknown = await import(pathToFileURL(entry).href)
     if (!module || typeof module !== "object" || !("createPlugin" in module) || typeof module.createPlugin !== "function") throw new Error("Plugin entry must export createPlugin(context)")
     const create = module.createPlugin as PluginFactory
-    const exports = validateExports(await create({ ...context, config: {} }), manifest)
-    plugins.set(installation.id, { installation, create, exports })
+    plugins.set(installation.id, { installation, create })
   }
   return { plugins, context }
 }

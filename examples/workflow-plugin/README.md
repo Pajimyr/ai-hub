@@ -8,11 +8,10 @@ Start a dedicated AI Hub worker with `AI_HUB_PLUGIN_SOURCES` set to a JSON list 
 
 ```sh
 export AI_HUB_PLUGIN_SOURCES='["https://github.com/your-account/greeting-plugin.git"]'
-export AI_HUB_PLUGIN_SECRET_GREETING_WEBHOOK='choose-a-webhook-secret'
 npm run worker
 ```
 
-Worker connection, token and workspace assignment still use the existing AI Hub worker setup. Select that worker as the workspace's main worker, create a workflow with the JSON in `workflow.json`, and run its manual trigger with `{"name":"Ada"}`. The result is `{"text":"HELLO ADA!"}`. Send `{"name":"Ada"}` to the webhook URL shown by the UI, with its configured bearer secret and a unique event ID. The disabled daily trigger can be enabled for 09:00 Europe/Prague.
+Worker connection, token and workspace assignment still use the existing AI Hub worker setup. Select that worker as the workspace's main worker, create a workflow with the JSON in `workflow.json`, and run its manual trigger with `{"name":"Ada"}`. The result is `{"text":"HELLO ADA!"}`. Configure the webhook listener secret in the hub settings using the `GREETING_WEBHOOK` reference from the example. Send `{"name":"Ada"}` to the webhook URL shown by the UI, with `Authorization: Bearer <listener-secret>` and a unique `X-Event-Id`. The worker secret environment is separate and is used only by executable plugin code. The disabled daily trigger can be enabled for 09:00 Europe/Prague.
 
 For a local development repository, the hub operator must set `AI_HUB_ALLOW_LOCAL_PLUGINS=1`, and the worker's source allowlist must contain the exact absolute repository path. The unit test creates and commits such a repository without network access.
 
@@ -20,7 +19,7 @@ For a local development repository, the hub operator must set `AI_HUB_ALLOW_LOCA
 
 `ai-hub-plugin.json` declares API version 1, an ID, a name, a relative `.mjs` entry and the exact names of all exported tools, steps, workflows and webhook handlers. Empty categories use empty arrays. The runtime rejects undeclared, missing and duplicate export names. Entry and manifest symlinks, parent traversal and credential-bearing Git URLs are rejected.
 
-The entry must export `createPlugin(context)`. It returns an object whose `tools`, `steps`, `workflows` and `webhooks` records match the manifest. Each factory invocation returns fresh native Mastra objects. See [the SDK types](../../src/shared/plugin-sdk.ts) and [the implementation](index.mjs). No wrapper API replaces native Mastra schemas or execution.
+The entry must export `createPlugin(context)`. It returns an object whose `tools`, `steps`, `workflows` and `webhooks` records match the manifest. Each factory invocation returns fresh native Mastra objects. The worker resolves configuration references before constructing the selected node; discovery does not call the factory with an empty configuration. Webhook factories receive the worker configuration map directly. See [the SDK types](../../src/shared/plugin-sdk.ts) and [the implementation](index.mjs). No wrapper API replaces native Mastra schemas or execution.
 
 The worker calls the factory with a workspace ID, a run ID, a cooperative cancellation signal, resolved configuration aliases, and a `secret(reference)` helper. `secret("SERVICE_KEY")` reads `AI_HUB_PLUGIN_SECRET_SERVICE_KEY` on the worker. It returns `undefined` if the reference is unavailable. A workflow node can set `configRefs: {"region":"SERVICE_REGION"}`; the factory then receives `context.config.region` from the worker operator's `AI_HUB_PLUGIN_CONFIG` JSON map. Configuration references are persisted; the worker's values and secrets are not stored in Evolu. Avoid returning secrets in outputs or errors because those are visible in run history.
 

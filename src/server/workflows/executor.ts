@@ -5,7 +5,7 @@ import { LibSQLStore } from "@mastra/libsql"
 import { installedPluginSchema, workflowDefinitionSchema, type WorkflowJob, type WorkflowResult } from "../../shared/workflows.ts"
 import { WorkerDisk } from "../worker-storage.ts"
 import { compileWorkflow } from "./compiler.ts"
-import { loadPlugins } from "./plugins.ts"
+import { instantiatePlugin, loadPlugins } from "./plugins.ts"
 
 interface Receipt { job: WorkflowJob; result: WorkflowResult }
 interface ActiveRun { controller: AbortController; done: Promise<void>; cancel?: () => Promise<void> }
@@ -77,7 +77,9 @@ export class WorkerWorkflowExecutor {
       let input = job.input
       if (job.webhook) {
         const ref = job.webhook.handler
-        const handler = registry.plugins.get(ref.pluginId)?.exports.webhooks?.[ref.export]
+        const plugin = registry.plugins.get(ref.pluginId)
+        const exports = plugin ? await instantiatePlugin(plugin, context) : undefined
+        const handler = exports?.webhooks?.[ref.export]
         if (!handler) throw new Error("Webhook handler is unavailable at the pinned plugin revision")
         input = await handler({ headers: job.webhook.headers, body: job.webhook.body }, context)
       }
