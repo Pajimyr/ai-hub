@@ -8,9 +8,11 @@ import {
   draftFor, exportKey, exportsOf, handlersOf, insideString, kindLabel, newDraft, parseJson, plural, runLabel, slugFor, validateDraft,
   type Draft, type ExportOption, type HandlerOption, type Issues, type NodeDraft, type TriggerDraft
 } from "./workflowDraft.ts"
+import { WorkflowCanvas, type CanvasTarget } from "./WorkflowCanvas.tsx"
 import "../workflows.css"
 
 type Pane = "setup" | "history" | "editor"
+type EditorView = "canvas" | "form"
 const emptyState: WorkflowState = { plugins: [], workflows: [], runs: [] }
 const exportGroups = { tools: "nástroje", steps: "kroky", workflows: "workflows", webhooks: "webhooky" } as const
 const runTone = (status: string): Tone => status === "success" ? "ok" : status === "failed" ? "bad" : status === "interrupted" || status === "suspended" ? "warn" : status === "running" || status === "queued" ? "info" : "off"
@@ -27,6 +29,7 @@ export function WorkspaceWorkflows() {
   const [editingId, setEditingId] = useState<string>()
   const [baseline, setBaseline] = useState("")
   const [idTouched, setIdTouched] = useState(false)
+  const [editorView, setEditorView] = useState<EditorView>("form")
   const dirty = Boolean(draft && JSON.stringify(draft) !== baseline)
   useReportDirty(onDirtyChange, dirty)
   const load = useCallback(async () => {
@@ -57,6 +60,7 @@ export function WorkspaceWorkflows() {
     setEditingId(definition?.id)
     setBaseline(JSON.stringify(next))
     setIdTouched(Boolean(definition))
+    setEditorView(definition?.nodes.length ? "canvas" : "form")
     setPicked("editor")
   }
   /** Opens a workflow (or a new one); only replacing a different unsaved draft asks first. */
@@ -122,7 +126,7 @@ export function WorkspaceWorkflows() {
         {pane === "setup" && <SetupPane now={now} state={state} workers={workers} selectedWorker={selectedWorker} owner={owner} manager={manager} busy={busy} path={path} run={run} load={load} mutate={mutate} confirm={confirm} />}
         {pane === "history" && <HistoryPane runs={runs} workflows={state.workflows} manager={manager} workerName={id => view.workers.find(worker => worker.id === id)?.name ?? id} mutate={mutate} onCreate={manager ? () => select() : undefined} ready={ready} onSetup={() => setPicked("setup")} />}
         {pane === "editor" && draft && checked && <EditorPane
-          draft={draft} setDraft={setDraft} issues={checked.issues} valid={Boolean(checked.definition)} dirty={dirty} idTouched={idTouched} setIdTouched={setIdTouched}
+          view={editorView} setView={setEditorView} draft={draft} setDraft={setDraft} issues={checked.issues} valid={Boolean(checked.definition)} dirty={dirty} idTouched={idTouched} setIdTouched={setIdTouched}
           definition={selectedDefinition} exports={exports} handlers={handlers} state={state} runs={runs} manager={manager} busy={busy} path={path}
           workspaceId={workspace.id} workerName={id => view.workers.find(worker => worker.id === id)?.name ?? id}
           save={save} reset={reset} run={run} load={load} mutate={mutate} onSetup={() => setPicked("setup")} onHistory={() => setPicked("history")}
@@ -290,6 +294,7 @@ function HistoryPane({ runs, workflows, manager, workerName, mutate, onCreate, r
 /* ---------- Editor ---------- */
 
 interface EditorProps {
+  view: EditorView; setView: (view: EditorView) => void
   draft: Draft; setDraft: (draft: Draft) => void; issues: Issues; valid: boolean; dirty: boolean; idTouched: boolean; setIdTouched: (touched: boolean) => void
   definition: WorkflowDefinition | undefined; exports: ExportOption[]; handlers: HandlerOption[]; state: WorkflowState; runs: WorkflowRun[]
   manager: boolean; busy: boolean; path: string; workspaceId: string; workerName: (id: string) => string
@@ -297,7 +302,7 @@ interface EditorProps {
 }
 
 function EditorPane(props: EditorProps) {
-  const { draft, setDraft, issues, valid, dirty, idTouched, setIdTouched, definition, exports, handlers, state, runs, manager, busy, path, workspaceId, workerName, save, reset, run, load, mutate, onSetup, onHistory, onDelete } = props
+  const { view, setView, draft, setDraft, issues, valid, dirty, idTouched, setIdTouched, definition, exports, handlers, state, runs, manager, busy, path, workspaceId, workerName, save, reset, run, load, mutate, onSetup, onHistory, onDelete } = props
   const updateNode = (index: number, patch: Partial<NodeDraft>) => setDraft({ ...draft, nodes: draft.nodes.map((node, at) => at === index ? { ...node, ...patch } : node) })
   const updateTrigger = (index: number, patch: Partial<TriggerDraft>) => setDraft({ ...draft, triggers: draft.triggers.map((trigger, at) => at === index ? { ...trigger, ...patch } : trigger) })
   const move = (index: number, by: -1 | 1) => {
@@ -316,6 +321,23 @@ function EditorPane(props: EditorProps) {
   const addTrigger = () => setDraft({ ...draft, triggers: [...draft.triggers, { id: uniqueId("trigger", draft.triggers.map(trigger => trigger.id), draft.triggers.length + 1), kind: "webhook", enabled: false, auth: "bearer", inputText: "{}" }] })
   const changeName = (name: string) => setDraft({ ...draft, name, ...(!definition && !idTouched ? { id: slugFor(name) || draft.id } : {}) })
   const mine = runs.filter(item => item.definition.id === definition?.id).slice(0, 3)
+  const latest = mine[0]
+  const formRef = useRef<HTMLFieldSetElement>(null)
+  const arrive = useRef<CanvasTarget | undefined>(undefined)
+  const edit = (target: CanvasTarget) => { arrive.current = target; setView("form") }
+  /** Canvas → form: land on the card of the selected node, so the canvas never becomes a second editor. */
+  useEffect(() => {
+    const target = arrive.current
+    arrive.current = undefined
+    if (view !== "form" || !target) return
+    const card = formRef.current?.querySelector<HTMLElement>(`[data-wf-card="${target.kind}-${target.index}"]`)
+    if (!card) return
+    const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+    card.scrollIntoView?.({ block: "center", behavior: calm ? "auto" : "smooth" })
+    ;(card.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled)") ?? card).focus({ preventScroll: true })
+    card.classList.add("wf-arrived")
+    setTimeout(() => card.classList.remove("wf-arrived"), 1800)
+  }, [view])
   return (
     <>
       <Hero
@@ -324,9 +346,18 @@ function EditorPane(props: EditorProps) {
         badges={<><Badge tone={draft.enabled ? "ok" : "off"}>{draft.enabled ? "Zapnuto" : "Vypnuto"}</Badge>{dirty && <Badge tone="warn">Neuložené změny</Badge>}</>}
       />
       <div className="wk-scroll">
+        <div className="wfc-switch-row">
+          <div className="wfc-switch" role="group" aria-label="Zobrazení workflow">
+            <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}>Canvas</button>
+            <button type="button" aria-pressed={view === "form"} onClick={() => setView("form")}>Formulář</button>
+          </div>
+          <span className="wfc-switch-hint">{view === "canvas" ? "Přehled aktuální rozpracované definice. Úpravy se dělají ve formuláři." : "Canvas ukazuje stejnou rozpracovanou definici jako graf."}</span>
+        </div>
+        {view === "canvas" && <WorkflowCanvas draft={draft} issues={issues} manager={manager} onEdit={edit}
+          lastRun={latest ? { label: runLabel[latest.status] ?? latest.status, tone: runTone(latest.status), at: when(latest.createdAt), revision: latest.definition.revision } : undefined} />}
         {definition && <RunPanel definition={definition} dirty={dirty} ready={Boolean(state.mainWorkerId)} busy={busy} path={path} run={run} load={load} onSetup={onSetup} />}
         {!manager && <Callout>Úpravy workflow provádí správce workspace. Uložené workflow můžeš spustit.</Callout>}
-        <fieldset className="wf-fields" disabled={!manager || busy}>
+        {view === "form" && <fieldset ref={formRef} className="wf-fields" disabled={!manager || busy}>
           <Panel title="Základ">
             <div className="wf-two">
               <Field label="Název workflow" error={issues.name}>{p => <input {...p} value={draft.name} onChange={event => changeName(event.target.value)} />}</Field>
@@ -357,7 +388,7 @@ function EditorPane(props: EditorProps) {
             {!draft.triggers.length && <div className="wf-empty"><strong>Žádný spouštěč</strong><p>Workflow nepůjde spustit ručně ani automaticky.</p></div>}
             <div className="wf-add"><button type="button" className="btn" disabled={draft.triggers.length >= 20} onClick={addTrigger}><Icon name="plus" size="s" />Přidat spouštěč</button></div>
           </Panel>
-        </fieldset>
+        </fieldset>}
         {mine.length > 0 && <Panel title="Poslední běhy" flush actions={<button type="button" className="btn ghost sm" onClick={onHistory}>Všechny běhy</button>}>
           {mine.map(item => <RunRow collapsed key={item.id} item={item} manager={manager} workerName={workerName} mutate={mutate} />)}
         </Panel>}
@@ -420,7 +451,7 @@ function StepCard({ index, node, previous, exports, errors, last, onChange, onMo
   }
   const updateRow = (at: number, patch: Partial<NodeDraft["config"][number]>) => onChange({ config: node.config.map((row, position) => position === at ? { ...row, ...patch } : row) })
   return (
-    <li className="wf-step">
+    <li className="wf-step" data-wf-card={`step-${index}`} tabIndex={-1}>
       <span className="wf-index" aria-hidden="true">{number}</span>
       <div className="wf-step-main">
         <div className="wf-step-head">
@@ -469,7 +500,7 @@ function TriggerCard({ index, trigger, errors, handlers, url, saved, onSetup, on
 }) {
   const number = index + 1
   return (
-    <li className="wf-step wf-trigger">
+    <li className="wf-step wf-trigger" data-wf-card={`trigger-${index}`} tabIndex={-1}>
       <span className="wf-index" aria-hidden="true">{number}</span>
       <div className="wf-step-main">
         <div className="wf-step-head wf-trigger-head">
