@@ -15,6 +15,8 @@ const HarnessDescriptor = Schema.Struct({
   models: Schema.Array(Model)
 })
 export const WorkerPoll = Schema.Struct({
+  workflowCapability: Schema.optionalKey(Schema.Literal(1)),
+  workflowActive: Schema.optionalKey(Schema.Array(Schema.String)),
   capacity: Schema.Number,
   workspaces: Schema.Array(Schema.String),
   roots: Schema.Array(Schema.String),
@@ -70,6 +72,7 @@ export const WorkerOutput = Schema.Struct({
 
 /** Commands are persisted on the Hub and deduplicated durably by the worker. */
 export interface WorkerCommand {
+  workflows?: import("../../shared/workflows.ts").WorkflowCommand
   id: string
   jobs: import("./broker.ts").Job[]
   workspaces: string[]
@@ -80,6 +83,7 @@ export interface WorkerCommand {
   acknowledgements: { id: string; offset: number }[]
 }
 export interface WorkerState {
+  workflowResults?: import("../../shared/workflows.ts").WorkflowResult[]
   poll: typeof WorkerPoll.Type
   outputs: ({ id: string } & typeof WorkerOutput.Type)[]
 }

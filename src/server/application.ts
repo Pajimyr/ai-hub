@@ -8,6 +8,8 @@ import { apiRoutes } from "./http.ts"
 import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 import { Hub, WorkspaceHub } from "./workspaces/hub.ts"
 import { databaseMiddleware, PipelineService, workspaceGuard, workspaceRoutes } from "./workspaces/http.ts"
+import { Workflows } from "./workflows/service.ts"
+import { workflowRoutes, WorkflowService } from "./workflows/routes.ts"
 import { Pipelines } from "./workspaces/pipelines.ts"
 
 /** HTTP requests share workspace services and agent lifecycles in this process. */
@@ -18,25 +20,29 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
     const hub = new WorkspaceHub(dataDir, token, await runtime.runPromise(HarnessRuntime))
     await hub.attachmentsReady
     const pipelines = new Pipelines(hub)
+    const workflows = new Workflows(hub)
     await flushDatabase(dataDir)
     let ticking = false
     const timer = setInterval(() => {
+      hub.disk.refresh()
+      workflows.tick()
       hub.remoteWorkers.tick()
       if (ticking) return
       ticking = true
       void Promise.all([hub.tickLocalWorkers(), pipelines.tick()]).catch(console.error).finally(() => { ticking = false })
     }, 1000)
     timer.unref()
-    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, browserRoutes, databaseMiddleware, ...(process.env.NODE_ENV === "production" ? [HttpStaticServer.layer({ root: process.env.AI_HUB_WEB_ROOT ?? fileURLToPath(new URL("./public/", import.meta.url)), spa: true })] : [])).pipe(
-      Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines))),
+    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, workflowRoutes, browserRoutes, databaseMiddleware, ...(process.env.NODE_ENV === "production" ? [HttpStaticServer.layer({ root: process.env.AI_HUB_WEB_ROOT ?? fileURLToPath(new URL("./public/", import.meta.url)), spa: true })] : [])).pipe(
+      Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines), Layer.succeed(WorkflowService, workflows))),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
     )
     const web = HttpRouter.toWebHandler(routes, { middleware: workspaceGuard, disableLogger: true })
-    return { hub, pipelines, timer, web }
+    return { hub, pipelines, workflows, timer, web }
   })()
   return {
     ready: async () => (await initialized).hub.chat("local"),
     hub: async () => (await initialized).hub,
+    workflows: async () => (await initialized).workflows,
     handle: async (request: Request) => {
       const { hub, web } = await initialized
       hub.disk.refresh()

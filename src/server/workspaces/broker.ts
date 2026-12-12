@@ -28,6 +28,16 @@ interface BrokerData {
   jobs: Job[]
 }
 export class Broker {
+  workflowDispatch?: {
+    revokeWorker(workerId: string, workspaceId?: string): void
+    downgradeActor(workspaceId: string, accountId: string, role: "admin" | "member"): void
+    revokeActor(workspaceId: string, accountId: string): void
+    remove(workerId: string): string[]
+    command(workerId: string, poll: typeof WorkerPoll.Type): import("../../shared/workflows.ts").WorkflowCommand
+    ingest(workerId: string, results: import("../../shared/workflows.ts").WorkflowResult[]): void
+    revalidate(workerId: string, command: import("../../shared/workflows.ts").WorkflowCommand): void
+    rejected(workerId: string, command: import("../../shared/workflows.ts").WorkflowCommand): void
+  }
   readonly disk: Disk<BrokerData>
   readonly listeners = new Map<
     string,
@@ -90,6 +100,7 @@ export class Broker {
     return this.disk.value.workers.map(({ token: _token, pendingCommand: _pendingCommand, ...w }) => ({ ...w, providerSettings: publicProviderSettings(w.providerSettings) }))
   }
   revoke(workerId: string, workspaceId: string) {
+    this.workflowDispatch?.revokeWorker(workerId, workspaceId)
     const worker = this.disk.value.workers.find((w) => w.id === workerId)
     if (worker) worker.approved = worker.approved.filter((id) => id !== workspaceId)
     for (const job of this.disk.value.jobs)
@@ -104,6 +115,7 @@ export class Broker {
     const cancelled = this.disk.value.jobs
       .filter((j) => (j.workerId === workerId || j.requestedWorker === workerId) && ["running", "queued", "interrupted"].includes(j.status))
       .map((j) => j.id)
+    cancelled.push(...(this.workflowDispatch?.remove(workerId) ?? []))
     for (const id of cancelled) this.cancel(id)
     this.disk.value.workers = this.disk.value.workers.filter((w) => w !== worker)
     this.disk.save()
@@ -120,6 +132,7 @@ export class Broker {
     if (!Number.isInteger(input.capacity) || input.capacity < 1 || input.capacity > 64)
       throw new Error("Kapacita musí být 1 až 64")
     Object.assign(worker, {
+      workflowCapability: input.workflowCapability,
       capacity: input.capacity,
       workspaces: [...new Set([...input.workspaces, ...(worker.configuredWorkspaces ?? [])])],
       roots: input.roots,
@@ -145,7 +158,7 @@ export class Broker {
             !worker.approved.includes(j.workspaceId))
       )
       .map((j) => j.id)
-    let free = Math.max(0, worker.capacity - input.active.length)
+    let free = Math.max(0, worker.capacity - input.active.length - (input.workflowActive?.length ?? 0))
     const jobs: Job[] = []
     for (const job of this.disk.value.jobs.toSorted((a, b) => a.createdAt - b.createdAt)) {
       if (

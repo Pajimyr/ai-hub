@@ -12,7 +12,7 @@ interface ActiveRun { controller: AbortController; done: Promise<void>; cancel?:
 export interface WorkerWorkflowOptions { sources?: string[]; config?: Record<string, unknown> }
 /** Receipt tombstones are local to the worker and outlive command acknowledgement. */
 export class WorkerWorkflowExecutor {
-  readonly disk: WorkerDisk<{ receipts: Receipt[] }>
+  readonly disk: WorkerDisk<{ receipts: Receipt[]; cancelled?: string[] }>
   readonly active = new Map<string, ActiveRun>()
   private stopped = false
   constructor(readonly dataDir: string, readonly options: WorkerWorkflowOptions = {}) {
@@ -36,12 +36,13 @@ export class WorkerWorkflowExecutor {
         continue
       }
       if (accepted.some(receipt => receipt.job.id === job.id)) throw new Error("Duplicate workflow job ID in command")
-      accepted.push({ job: structuredClone(job), result: { id: job.id, status: "queued", updatedAt: Date.now() } })
+      accepted.push({ job: structuredClone(job), result: { id: job.id, status: this.disk.value.cancelled?.includes(job.id) ? "cancelled" : "queued", updatedAt: Date.now() } })
     }
     this.disk.value.receipts.push(...accepted)
     this.disk.save()
     await this.disk.flush()
     for (const receipt of accepted) {
+      if (receipt.result.status === "cancelled") continue
       const state: ActiveRun = { controller: new AbortController(), done: Promise.resolve() }
       this.active.set(receipt.job.id, state)
       state.done = this.execute(receipt, state).finally(() => this.active.delete(receipt.job.id))
@@ -49,6 +50,10 @@ export class WorkerWorkflowExecutor {
   }
   cancel(ids: string[]): void {
     for (const id of ids) {
+      if (typeof id !== "string" || !/^[\w-]{1,120}$/.test(id)) continue
+      this.disk.value.cancelled ??= []
+      if (!this.disk.value.cancelled.includes(id)) this.disk.value.cancelled.push(id)
+      this.disk.save()
       const receipt = this.disk.value.receipts.find(candidate => candidate.job.id === id)
       if (!receipt || !["queued", "running", "suspended"].includes(receipt.result.status)) continue
       receipt.result = { ...receipt.result, status: "cancelled", updatedAt: Date.now() }
