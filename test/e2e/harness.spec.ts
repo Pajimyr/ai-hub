@@ -1,7 +1,8 @@
+import { loginBrowser } from "./fixtures/onboarding.ts"
 import { expect, test } from "@playwright/test"
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/api/login?token=fixture")
+  await loginBrowser(page)
   await page.goto("/?view=thread#thread-1")
 })
 

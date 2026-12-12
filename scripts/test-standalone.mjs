@@ -5,6 +5,7 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:net"
 import { once } from "node:events"
 import assert from "node:assert/strict"
+import { verifyStandaloneWorkflow } from "./test-workflow-standalone.mjs"
 
 // A production bundle must work away from the build checkout and its node_modules.
 const directory = await mkdtemp(join(tmpdir(), "ai-hub-standalone-"))
@@ -61,6 +62,7 @@ try {
   await access(join(directory, "data", "evolu", "identity"))
   await assert.rejects(access(join(directory, "data", "ai-hub.sqlite")), "Hub must use Evolu instead of legacy SQLite")
   console.log("Relocated standalone startup, authentication and Evolu storage passed.")
+  await verifyStandaloneWorkflow({ directory, web, executable: process.argv[3] ? resolve(process.argv[3]) : process.execPath })
 } catch (error) {
   console.error(logs.replace(/token=[^\s]+/g, "token=<REDACTED>"))
   throw error

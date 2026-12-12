@@ -1,10 +1,11 @@
+import { loginBrowser } from "./fixtures/onboarding.ts"
 import { expect, test } from "@playwright/test"
 
 test("Pen variant C opens tool details and keeps a 48px Browser rail", async ({ page, request }) => {
   await page.setViewportSize({ width: 1920, height: 1040 })
   await request.get("/api/login?token=fixture")
   await request.put("/api/settings", { data: { defaultProvider: "claude", defaultModel: "demo-fast", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "dark" } })
-  await page.goto("/api/login?token=fixture")
+  await loginBrowser(page)
   const response = await request.post("/api/threads", { data: { projectId: "project-1", provider: "claude", model: "demo-fast" } })
   expect(response.ok()).toBe(true)
   const thread = await response.json()
@@ -18,7 +19,7 @@ test("Pen variant C opens tool details and keeps a 48px Browser rail", async ({ 
   await expect(row).toBeVisible()
   // The actual fixture harness emits this call through the backend/SSE stream.
   await row.click()
-  const inspector = page.getByRole("complementary", { name: "Detail volání", exact: true })
+  const inspector = page.locator(".tool-inspector")
   await expect(inspector.getByRole("tabpanel")).toHaveText("ahoj")
   await expect(inspector).toHaveCSS("border-left-width", "1px")
   await expect(page.getByRole("button", { name: "Přerušit", exact: true })).toHaveCount(0)
@@ -52,10 +53,13 @@ test("Pen variant C opens tool details and keeps a 48px Browser rail", async ({ 
   await expect(browser.getByRole("textbox", { name: "Adresa browseru" })).toHaveValue("https://example.test/unsent")
   await page.getByRole("button", { name: "Skrýt sidebar", exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
+  // At phone width the inspector is modal; close it before interacting with the browser behind it.
+  await inspector.getByRole("button", { name: "Zavřít detail volání" }).click()
   await browser.getByRole("button", { name: "Sbalit browser", exact: true }).click()
   await expect(browser).toHaveCSS("width", "48px")
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  await expect(inspector).toHaveCSS("border-left-width", "0px")
+  await row.click()
+  await expect(page.getByRole("dialog", { name: "Detail volání", exact: true })).toBeVisible()
   await page.screenshot({ path: "test-results/pen-phone-collapsed.png" })
   await inspector.getByRole("button", { name: "Zavřít detail volání" }).click()
   await expect(inspector).toHaveCount(0)
