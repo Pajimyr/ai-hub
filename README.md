@@ -9,38 +9,28 @@ Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. O
 | `apps/desktop` | Electron, webové rozhraní, aplikační služby a worker | `npm run electron` nebo `npm run dev` |
 | `apps/mobile` | React Native v Expo Go s nativním Liquid Glass na podporovaném iOS | `npm run mobile` |
 
-Příkazy se spouštějí z kořene po jednom `npm ci`. Desktopové API a mobil sdílejí typy a reducer pro stream událostí z `apps/desktop/src/shared`.
+Příkazy se spouštějí z kořene po jednom `npm ci`. Desktop a mobil sdílejí Evolu schema z `apps/desktop/src/shared`.
 
-### Mobilní verze v Expo Go
+### Mobilní verze v Expo Go — náhled dat
 
-Mobil se páruje s běžícím Electronem přes HTTPS a pracuje se stejným účtem, úložištěm Evolu a workery. Nativně umí vybírat workspaces a workery, vyhledávat a používat thready, přidávat přílohy a zpracovávat průběžné odpovědi a schvalování. **Všechny funkce** otevře uvnitř aplikace stávající rozhraní pro správu projektů, workspace, rolí, pozvánek, workerů, workflow, relays a nástroje threadu. Registraci, obnovu účtu a správu samotné instalace Electronu prováděj na počítači.
+Mobil obnovuje existující Evolu účet přímo z mnemonic a `wss://` adresy relaye. Výchozí relay je shodný s desktopem (`wss://free.evoluhq.com/`); pro vlastní relay zadej stejnou adresu jako na desktopu. Electron může zůstat zavřený. Aplikace nepoužívá Electron bridge, párovací kód ani hostovanou WebView.
 
-1. Na počítači nastav HTTPS přístup k `127.0.0.1:4319` přes reverzní proxy. Použij adresu, na kterou dosáhne i telefon, například hostname na soukromé síti. Proxy musí zachovat původní hlavičku `Host` a průběžně předávat stream událostí.
-2. Spusť Electron s tou adresou a otevři v něm svůj účet.
-
-   ```sh
-   AI_HUB_MOBILE_ORIGIN=https://hub.example.com npm run electron
-   ```
-
-3. V druhém terminálu spusť Metro a otevři QR kód v Expo Go. Pokud telefon na Metro přes LAN nedosáhne, použij `npm run mobile -- --tunnel`. Tunel Metro přenáší vývojový bundle. Připojení k Electronu používá HTTPS adresu z předchozího kroku.
-
-   ```sh
-   npm run mobile
-   ```
-
-4. V aplikaci zadej HTTPS adresu a párovací kód vypsaný Electronem. Nový start Electronu vytvoří nový kód.
-
-Například Caddy na počítači s Electronem může předávat požadavky takto.
-
-```caddyfile
-hub.example.com {
-    reverse_proxy 127.0.0.1:4319 {
-        flush_interval -1
-    }
-}
+```sh
+npm run mobile
+# Mimo LAN:
+npm run mobile -- --tunnel
 ```
 
-Párovací kód uděluje telefonu přístup k účtu a funkcím jeho workerů. Mobilní listener se spouští pouze s nastaveným `AI_HUB_MOBILE_ORIGIN` a naslouchá na loopbacku. Kontrola mobilu a produkční iOS bundle se spouští příkazem `npm run check:mobile`.
+Mnemonic se ukládá přes SecureStore s `WHEN_UNLOCKED_THIS_DEVICE_ONLY`. SQLite běží **pouze v paměti**, s oddělenými connections. Po dalším startu se data znovu načítají z relaye. Mobil používá přesně připnutý pre-core `@evolu/common` 8.23.2; desktop zůstává na 8.30.0. Současný nativní Evolu addon vyžaduje development build a není použitý. Nativní React Native UI zobrazuje profil, vlastní i sdílené workspaces, thready a zprávy; Liquid Glass má fallback podle zařízení a přístupnosti.
+
+**Nedokončeno:** odesílání zpráv, spouštění/schvalování workerů, přílohy, editace a durable offline archiv. Tento milestone je pouze náhled. Skutečné spuštění v iOS Expo Go a obnova ze SecureStore na zařízení dosud nejsou ověřené; iOS export ověřuje sestavení, nikoli nativní běh. Podrobnosti, důkazy a omezení jsou v [mobilní architektuře](docs/mobile-evolu.md).
+
+```sh
+npm run check:mobile
+npm run proof --workspace apps/mobile
+```
+
+Druhý příkaz testuje skutečný dočasný relay, syntetické identity, desktop 8.30.0 a mobilní runtime 8.23.2 nad stock `node:sqlite` v paměti. Nepoužívá ani nečte uživatelskou mnemonic.
 
 ## Spuštění
 

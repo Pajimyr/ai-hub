@@ -1,6 +1,6 @@
 import { createOwnerWebSocketTransport, RelayUrlFromString, type Owner, type OwnerTransport } from "@evolu/common"
 
-export const defaultRelayUrls: readonly string[] = ["wss://free.evoluhq.com/"]
+export { defaultRelayUrls } from "./defaults.ts"
 
 export function relayUrls(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 20) throw new Error("Zadej nejvýše 20 relayů.")

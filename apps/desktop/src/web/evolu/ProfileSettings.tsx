@@ -18,10 +18,10 @@ export function ProfileSettings() {
         <dt>Nickname</dt><dd>{profile.nickname}</dd>
       </dl>
     </div>
-    {location.pathname !== "/mobile/app" && <form className="s-sec" action={logout}>
+    <form className="s-sec" action={logout}>
       <p>Odhlášení zachová tvoje data. Znovu se přihlásíš pomocí mnemonic.</p>
       {error && <p role="alert">{error}</p>}
       <button type="submit" className="btn" disabled={pending}>{pending ? "Odhlašuji…" : "Odhlásit"}</button>
-    </form>}
+    </form>
   </div>
 }

@@ -16,9 +16,7 @@ let window
 let updates
 let quitting = false
 const openDesktop = async () => {
-  const mobileOrigin = process.env.AI_HUB_MOBILE_ORIGIN
-  const runtime = await openLocalApp(root, process.env.AI_HUB_DESKTOP_DATA ?? join(app.getPath("userData"), "local-data"), { mobileOrigin })
-  if (runtime.mobile) console.log(`AI Hub Mobile: ${mobileOrigin}\nPárovací kód: ${runtime.mobile.token}`)
+  const runtime = await openLocalApp(root, process.env.AI_HUB_DESKTOP_DATA ?? join(app.getPath("userData"), "local-data"))
   return runtime
 }
 const stopLocalApp = async () => { await localApp?.dispose(); localApp = undefined }

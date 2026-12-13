@@ -51,30 +51,7 @@ app.whenReady().then(async () => {
   register()
   const { testRelay } = await import("../test/fixtures/relay.ts")
   relay = await testRelay(directory)
-  const portProbe = require("node:net").createServer().listen(0, "127.0.0.1")
-  await require("node:events").once(portProbe, "listening")
-  const mobilePort = portProbe.address().port
-  await new Promise(done => portProbe.close(done))
-  process.env.AI_HUB_MOBILE_PORT = String(mobilePort)
-  runtime = await openLocalApp(resolve(__dirname, ".."), join(directory, "data"), { mobileOrigin: "https://hub.example.test" })
-  const mobileRequest = (path, options = {}) => new Promise((done, reject) => {
-    const request = require("node:http").request({
-      hostname: "127.0.0.1",
-      port: mobilePort,
-      path,
-      method: options.method,
-      signal: AbortSignal.timeout(6000),
-      headers: { host: "hub.example.test", authorization: `Bearer ${runtime.mobile.token}`, ...options.headers }
-    }, response => done(new Response(require("node:stream").Readable.toWeb(response), {
-      status: response.statusCode,
-      headers: response.headers
-    })))
-    request.once("error", reject)
-    request.end(options.body)
-  })
-  const closedProfile = await mobileRequest("/api/mobile/profile")
-  if (closedProfile.status !== 401) throw new Error(`Closed desktop profile returned HTTP ${closedProfile.status}: ${await closedProfile.text()}`)
-  await closedProfile.body.cancel()
+  runtime = await openLocalApp(resolve(__dirname, ".."), join(directory, "data"))
   const window = await open("persist:registration")
   await wait(window, '!!document.querySelector("[name=firstName]")', "Registration missing on first start")
   if (fs.existsSync(join(directory, "data"))) throw new Error("An account was created before registration")
@@ -86,33 +63,6 @@ app.whenReady().then(async () => {
   await confirm(window)
   const original = await window.webContents.executeJavaScript('fetch("/api/workspaces").then(r=>r.json()).then(view=>({account:view.account,workers:view.workers.length}))')
   if (original.account.name !== "test-user" || original.workers !== 0) throw new Error("Wrong profile or inherited workers")
-  const mobileProfile = await mobileRequest("/api/mobile/profile").then(response => response.json())
-  if (mobileProfile.nickname !== "test-user") throw new Error("Mobile did not use the active desktop profile")
-  const paired = await mobileRequest("/mobile/connect")
-  if (paired.status !== 303 || paired.headers.get("location") !== "/mobile/app") throw new Error("Mobile renderer login failed")
-  const mobilePage = await mobileRequest("/mobile/app")
-  if (!mobilePage.ok || !(await mobilePage.text()).includes('<div id="root">')) throw new Error("Mobile renderer was not served")
-  const mobileWorkspaces = await mobileRequest("/api/workspaces").then(response => response.json())
-  if (mobileWorkspaces.account.id !== original.account.id) throw new Error("Mobile workspaces used a different desktop account")
-  const mobileProject = await mobileRequest("/api/projects", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path: directory })
-  })
-  if (!mobileProject.ok) throw new Error(`Mobile could not create a project: ${mobileProject.status} ${await mobileProject.text()}`)
-  const mobileProjectId = (await mobileProject.json()).id
-  const stream = await mobileRequest("/api/events", { signal: AbortSignal.timeout(6000) })
-  if (!stream.ok) throw new Error("Mobile event stream was refused")
-  const reader = stream.body.getReader()
-  try {
-    let events = ""
-    while (!events.includes("\n\n")) {
-      const chunk = await reader.read()
-      if (chunk.done) throw new Error("Mobile event stream ended before the snapshot")
-      events += Buffer.from(chunk.value).toString("utf8")
-    }
-    if (!events.includes(mobileProjectId)) throw new Error("Mobile did not receive the new project")
-  } finally { await reader.cancel() }
   const selectedAtRegistration = await window.webContents.executeJavaScript('fetch("/api/relays").then(r=>r.json())')
   if (JSON.stringify(selectedAtRegistration) !== JSON.stringify([relay.url])) throw new Error("Registration did not use selected relay")
   recoveryRuntime = await openLocalApp(resolve(__dirname, ".."), join(directory, "recovery-data"), { registerDefault: false })
@@ -165,7 +115,6 @@ app.whenReady().then(async () => {
   await wait(restored, 'document.querySelector("h1")?.textContent === "Vítej v AI Hubu"', "Logout did not return to login")
   const status = await restored.webContents.executeJavaScript('fetch("/api/workspaces").then(r=>r.status)')
   if (status !== 401) throw new Error("Local account remained active after logout")
-  if ((await mobileRequest("/api/mobile/profile")).status !== 401) throw new Error("Mobile profile remained active after desktop logout")
   const loggedOutLoaded = require("node:events").once(restored.webContents, "did-finish-load")
   restored.reload(); await loggedOutLoaded
   await wait(restored, 'document.querySelector("h1")?.textContent === "Vítej v AI Hubu"', "Logout did not survive reload")

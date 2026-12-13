@@ -3,7 +3,19 @@
   "compilerOptions": {
     "strict": true,
     "noEmit": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@evolu/common": [
+        "../../node_modules/@evolu/common-mobile/dist/src/index.d.ts"
+      ],
+      "@evolu/common/*": [
+        "../../node_modules/@evolu/common-mobile/dist/src/*"
+      ]
+    }
   },
-  "include": ["index.ts", "src/**/*.ts", "src/**/*.tsx"]
+  "include": [
+    "index.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ]
 }

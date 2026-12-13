@@ -13,18 +13,17 @@ const field = (value: unknown) => NonEmptyTrimmedString100.fromUnknown(typeof va
 export async function createDesktopApplication(directory: string) {
   const workspaces = new DesktopWorkspaces(directory)
   let active: { ownerId: string; profile: { firstName: string; lastName: string; nickname: string } } | undefined
-  let mobileOwnerId: string | undefined
   let opening = Promise.resolve()
   return {
-    async handle(request: Request, mobile = false) {
+    async handle(request: Request) {
       const url = new URL(request.url)
-      if (!mobile && url.pathname === "/api/identity/close" && request.method === "POST") {
+      if (url.pathname === "/api/identity/close" && request.method === "POST") {
         await opening
         await workspaces.close()
         active = undefined
         return Response.json({ closed: true })
       }
-      if (!mobile && url.pathname === "/api/identity/open" && request.method === "POST") {
+      if (url.pathname === "/api/identity/open" && request.method === "POST") {
         const result = opening.then(async () => {
           const input = await request.json() as { mnemonic?: unknown; relays?: unknown; profile?: { firstName?: unknown; lastName?: unknown; nickname?: unknown } }
           const mnemonic = Mnemonic.fromUnknown(input.mnemonic)
@@ -84,11 +83,6 @@ export async function createDesktopApplication(directory: string) {
       }
       await opening
       if (!active) return Response.json({ error: "Nejdřív se zaregistruj nebo obnov účet." }, { status: 401 })
-      if (mobile) {
-        mobileOwnerId ??= active.ownerId
-        if (active.ownerId !== mobileOwnerId) return Response.json({ error: "Účet na počítači se změnil. Znovu spusť mobilní přístup." }, { status: 403 })
-        if (url.pathname === "/api/mobile/profile" && request.method === "GET") return Response.json(active.profile)
-      }
       if (url.pathname === "/api/relays") {
         const accountDirectory = join(directory, "accounts", active.ownerId)
         try {

@@ -1,37 +1,8 @@
-import { useActionState, useEffect, useState, useSyncExternalStore } from "react"
+import { useActionState, useSyncExternalStore } from "react"
 import { useEvolu } from "./app.ts"
 import { getRelays, saveRelays, subscribeRelays } from "./services/relayService.ts"
 
 export function RelaySettings() {
-  return location.pathname === "/mobile/app" ? <MobileRelaySettings /> : <LocalRelaySettings />
-}
-
-function MobileRelaySettings() {
-  const [urls, setUrls] = useState<readonly string[]>()
-  const [error, setError] = useState("")
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetch("/api/relays", { signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error("Nastavení relayů se nepodařilo načíst.")
-      setUrls(await response.json() as string[])
-    }).catch((cause: unknown) => {
-      if (!controller.signal.aborted) setError(String(cause))
-    })
-    return () => controller.abort()
-  }, [])
-  if (!urls) return <p role="status">{error || "Načítám relays…"}</p>
-  return <RelayForm urls={urls} save={async input => {
-    const response = await fetch("/api/relays", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ urls: input })
-    })
-    if (!response.ok) throw new Error("Nastavení se nepodařilo uložit.")
-    setUrls(await response.json() as string[])
-  }} />
-}
-
-function LocalRelaySettings() {
   const db = useEvolu()
   const urls = useSyncExternalStore(subscribeRelays, () => getRelays(db.appOwner.id))
   return <RelayForm urls={urls} save={input => saveRelays(db, input)} />

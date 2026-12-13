@@ -1,9 +1,10 @@
+import { createRequire } from "node:module"
 import { createHash, randomUUID } from "node:crypto"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { lstat, mkdir, readFile, realpath, rename, rm, symlink } from "node:fs/promises"
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { pathToFileURL } from "node:url"
 import { installedPluginSchema, pluginManifestSchema, type InstalledPlugin, type PluginManifest } from "../../shared/workflows.ts"
 import type { PluginContext, PluginExports, PluginFactory } from "../../shared/plugin-sdk.ts"
 
@@ -122,11 +123,14 @@ export async function loadPlugins(installations: InstalledPlugin[], cacheDir: st
     // Plugins consume exactly the host's dependencies. No npm install, lifecycle scripts or bundled SDK copy.
     const modules = join(directory, "node_modules")
     try { await lstat(modules) } catch {
-      const hostModules = fileURLToPath(new URL("../../../node_modules", import.meta.url))
-      // Bundled production files live next to node_modules; source files live three directories below it.
-      const productionModules = join(dirname(fileURLToPath(import.meta.url)), "node_modules")
-      let dependencyRoot = productionModules
-      try { await lstat(dependencyRoot) } catch { dependencyRoot = hostModules }
+      // npm workspaces hoist dependencies; source and standalone bundles must
+      // resolve the actual host installation rather than assume a checkout layout.
+      const candidates = createRequire(import.meta.url).resolve.paths("@mastra/core") ?? []
+      let dependencyRoot: string | undefined
+      for (const candidate of candidates) {
+        try { await lstat(join(candidate, "@mastra/core/package.json")); dependencyRoot = candidate; break } catch { /* try parent */ }
+      }
+      if (!dependencyRoot) throw new Error("Host workflow dependencies are missing")
       try { await symlink(dependencyRoot, modules, "dir") } catch (error) {
         if (!(error && typeof error === "object" && "code" in error && error.code === "EEXIST")) throw error
       }
