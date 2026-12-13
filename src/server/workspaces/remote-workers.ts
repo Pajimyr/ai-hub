@@ -50,6 +50,7 @@ export class RemoteWorkers {
               job.reason = `Worker odmítl spuštění (HTTP ${response.status}). Zkontrolujte připojení, verzi workeru a povolené adresáře.`
             }
           }
+          if (command.workflows) this.broker.workflowDispatch?.rejected(worker.id, command.workflows)
           delete worker.pendingCommand
           this.broker.disk.save()
           await flushDatabase(this.broker.dataDir)
@@ -63,9 +64,10 @@ export class RemoteWorkers {
         if (typeof output.id !== "string") throw new Error("Neplatné ID běhu")
         return { id: output.id, ...Schema.decodeUnknownSync(WorkerOutput)(output) }
       })
-      return { poll, outputs }
+      return { poll, outputs, workflowResults: body.workflowResults }
     }
     const ingest = async (state: WorkerState) => {
+      if (Array.isArray(state.workflowResults)) this.broker.workflowDispatch?.ingest(worker.id, state.workflowResults)
       for (const output of state.outputs.filter(item => this.broker.disk.value.jobs.some(job => job.id === item.id && job.workerId === worker.id)))
         this.broker.ingest(worker, output.id, output.offset, output.events, output.approval, output.done)
       await flushDatabase(this.broker.dataDir)
@@ -73,6 +75,10 @@ export class RemoteWorkers {
     // Retry before examining active jobs: a lost response must not interrupt a dispatched job.
     let state: WorkerState
     if (worker.pendingCommand) {
+      if (worker.pendingCommand.workflows) this.broker.workflowDispatch?.revalidate(worker.id, worker.pendingCommand.workflows)
+      this.broker.workflowDispatch?.sign(worker.pendingCommand, worker)
+      this.broker.disk.save()
+      await flushDatabase(this.broker.dataDir)
       state = await request(worker.pendingCommand)
       await ingest(state)
       delete worker.pendingCommand
@@ -87,10 +93,12 @@ export class RemoteWorkers {
       ...(job.request.browserMcp ? { browserMcp: { ...job.request.browserMcp, url: new URL(job.request.browserMcp.url, origin).href } } : {}) } }))
     const command: WorkerCommand = {
       id: randomUUID(), jobs, workspaces: result.workspaces,
+      workflows: this.broker.workflowDispatch?.command(worker.id, { ...state.poll, active: [...state.poll.active, ...jobs.map(job => job.id)] }),
       configureProviders: !worker.shared, providerSettings: result.providerSettings ?? {}, cancel: result.cancel,
       decisions: result.decisions.flatMap(d => d.decision && d.id ? [{ jobId: d.jobId, id: d.id, decision: d.decision }] : []),
       acknowledgements: state.outputs.filter(output => this.broker.disk.value.jobs.some(job => job.id === output.id && job.workerId === worker.id)).map(output => ({ id: output.id, offset: output.offset + output.events.length }))
     }
+    this.broker.workflowDispatch?.sign(command, worker)
     worker.pendingCommand = command
     this.broker.disk.save()
     await flushDatabase(this.broker.dataDir)
@@ -103,7 +111,8 @@ export class RemoteWorkers {
   /** Best effort: tells a deleted worker to stop its jobs and leave all workspaces. */
   release(worker: Broker["disk"]["value"]["workers"][number], cancel: string[]) {
     if (this.stopped || worker.local || !worker.endpoint) return
-    const command: WorkerCommand = { id: randomUUID(), jobs: [], workspaces: [], configureProviders: !worker.shared, providerSettings: {}, cancel, decisions: [], acknowledgements: [] }
+    const command: WorkerCommand = { id: randomUUID(), jobs: [], workflows: { jobs: [], cancel }, workspaces: [], configureProviders: !worker.shared, providerSettings: {}, cancel, decisions: [], acknowledgements: [] }
+    this.broker.workflowDispatch?.sign(command, worker)
     const task = fetch(`${worker.endpoint}/api/worker/command`, {
       method: "POST",
       headers: { authorization: `Bearer ${worker.token}`, "content-type": "application/json" },

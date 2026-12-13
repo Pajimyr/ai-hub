@@ -203,6 +203,7 @@ export class WorkspaceHub {
     if (!w.members[accountId]) throw new HubError(404, "Člen neexistuje")
     if (role === "remove") {
       delete w.members[accountId]
+      this.broker.workflowDispatch?.revokeActor(id, accountId)
       for (const job of this.broker.disk.value.jobs)
         if (job.workspaceId === id && job.actorId === accountId) this.broker.cancel(job.id)
       const chat = await this.chat(id)
@@ -215,7 +216,10 @@ export class WorkspaceHub {
                 throw error
             })
         }
-    } else w.members[accountId] = role
+    } else {
+      w.members[accountId] = role
+      this.broker.workflowDispatch?.downgradeActor(id, accountId, role)
+    }
     this.disk.save()
   }
   transfer(id: string, actorId: string, targetId: string) {

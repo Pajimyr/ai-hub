@@ -1,3 +1,4 @@
+import { loginBrowser } from "./fixtures/onboarding.ts"
 import { expect, test } from "@playwright/test"
 import type { APIRequestContext, Page } from "@playwright/test"
 import type { ServerEvent, Thread } from "../../src/shared/schema.ts"
@@ -26,7 +27,7 @@ test.beforeEach(async ({ request, page }) => {
   browserErrors = []
   page.on("pageerror", (error) => browserErrors.push(error.message))
   await request.get("/api/login?token=fixture")
-  await page.goto("/api/login?token=fixture")
+  await loginBrowser(page)
   await expect(page.getByRole("button", { name: "Nastavení", exact: true })).toBeVisible()
   const snapshot = await readSnapshot()
   for (const thread of snapshot.threads) if (thread.id !== "thread-1") {
@@ -42,7 +43,7 @@ test("keeps the existing thread hash, markdown, layout and sidebar persistence",
   await page.goto("/?view=thread#thread-1")
   await expect(page.getByText("Původní vzhled", { exact: true })).toBeVisible()
   await expect(page.locator(".markdown pre")).toHaveText("const ready = true")
-  await expect(page.locator(".sidebar")).toHaveCSS("width", "248px")
+  await expect(page.locator(".sidebar")).toHaveCSS("width", "320px")
   await page.keyboard.press("Control+b")
   await expect(page.locator(".layout")).toHaveClass(/collapsed/)
   await page.reload()
@@ -56,6 +57,7 @@ test("creates a thread by keyboard, completes slash commands and receives an SSE
   const composer = page.getByRole("textbox", { name: "Zpráva", exact: true })
   await composer.fill("Ahoj /to")
   await expect(page.getByRole("listbox", { name: "Příkazy" })).toBeVisible()
+  await expect(page.getByRole("option", { name: /^\/tool\b/ })).toBeVisible()
   await composer.press("Tab")
   await expect(composer).toHaveValue("Ahoj /tool ")
   await composer.press("Escape")
@@ -71,6 +73,7 @@ test("keeps issue mentions, file uploads, text previews and sending", async ({ p
   const composer = page.getByRole("textbox", { name: "Zpráva", exact: true })
   await composer.fill("Vyřeš #42")
   await expect(page.getByRole("listbox", { name: "Issues" })).toBeVisible()
+  await expect(page.getByRole("option", { name: /^#42\b/ })).toBeVisible()
   await composer.press("Tab")
   await page.locator('input[type="file"]').setInputFiles({ name: "poznamka.txt", mimeType: "text/plain", buffer: Buffer.from("Obsah přílohy") })
   await expect(page.locator(".attachments")).toContainText("poznamka.txt")
@@ -97,7 +100,7 @@ test("keeps theme persistence and configures providers only on workers", async (
   await page.getByRole("button", { name: "Nastavení", exact: true }).click()
   await expect(page.getByRole("dialog").getByText("Výchozí AI pro nový thread")).toHaveCount(0)
   await page.getByRole("dialog").getByRole("button", { name: "Workery", exact: true }).click()
-  await page.getByRole("dialog").getByRole("button", { name: /Lokální worker.*Zapnutý/ }).click()
+  await page.getByRole("dialog").getByRole("button", { name: /Lokální worker.*lokální/ }).click()
   await expect(page.getByRole("dialog").getByRole("heading", { name: "Provideři workeru" })).toBeVisible()
   await expect(page.getByRole("dialog").getByRole("checkbox", { name: "Demo (bez AI)" })).toBeChecked()
 })
@@ -176,10 +179,9 @@ test("assigns an existing worker to a new workspace from settings and executes t
   try {
     await page.goto(`/?workspace=${created.id}`)
     await page.getByRole("button", { name: "Nastavení", exact: true }).click()
-    await page.getByRole("dialog").getByRole("button", { name: "Workery", exact: true }).click()
-    await page.getByRole("button", { name: "+ Přiřadit existující worker", exact: true }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Přiřazení workerů", exact: true }).click()
     await expect(page.getByText("Workspace nemá přiřazený worker.", { exact: false })).toBeVisible()
-    await page.getByRole("button", { name: "Přiřadit k workspace", exact: true }).click()
+    await page.getByRole("button", { name: "Přiřadit", exact: true }).click()
     await expect(page.getByText("Worker přiřazen", { exact: true })).toBeVisible()
     const next = await (await request.get("/api/workspaces")).json()
     expect(next.workers.find((item: { id: string }) => item.id === worker.id).approved).toContain(created.id)
@@ -215,7 +217,7 @@ for (const theme of ["dark", "light"] as const) {
       if (scene === "model") await page.getByRole("button", { name: /^Model:/ }).click()
       // SMIL animation has a different frame on every capture; keep testing its
       // asset separately and compare the rest against the reviewed UI.
-      await expect(page).toHaveScreenshot(`${scene}-${theme}.png`, { mask: [page.locator(".duch"), page.locator(".mm .col:first-child"), page.locator(".turn-label time")] })
+      await expect(page).toHaveScreenshot(`${scene}-${theme}.png`, { mask: [page.locator(".duch"), page.locator(".mm .col:first-child"), page.locator(".turn-label time"), page.locator(".msg-meta > span:first-child")] })
     })
   }
 }

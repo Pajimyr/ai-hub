@@ -1,14 +1,18 @@
 import { cp, mkdtemp, mkdir, rm, readdir, readlink, access } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve, isAbsolute } from "node:path"
+import { join, dirname, resolve, isAbsolute } from "node:path"
 import { spawn } from "node:child_process"
 import { createServer } from "node:net"
 import { once } from "node:events"
 import assert from "node:assert/strict"
+import { verifyStandaloneWorkflow } from "./test-workflow-standalone.mjs"
 
 // A production bundle must work away from the build checkout and its node_modules.
 const directory = await mkdtemp(join(tmpdir(), "ai-hub-standalone-"))
-const web = join(directory, "web")
+const web = join(directory, "packages", "runtime", "web")
+await mkdir(dirname(web), { recursive: true })
+// An unrelated ancestor dependency tree must never override the packaged runtime.
+await mkdir(join(directory, "node_modules"))
 await cp(resolve(process.argv[2] ?? "dist/web"), web, { recursive: true, verbatimSymlinks: true })
 const home = join(directory, "home")
 await mkdir(home)
@@ -61,6 +65,7 @@ try {
   await access(join(directory, "data", "evolu", "identity"))
   await assert.rejects(access(join(directory, "data", "ai-hub.sqlite")), "Hub must use Evolu instead of legacy SQLite")
   console.log("Relocated standalone startup, authentication and Evolu storage passed.")
+  await verifyStandaloneWorkflow({ directory, web, executable: process.argv[3] ? resolve(process.argv[3]) : process.execPath })
 } catch (error) {
   console.error(logs.replace(/token=[^\s]+/g, "token=<REDACTED>"))
   throw error

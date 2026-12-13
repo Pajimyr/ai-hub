@@ -13,6 +13,8 @@ import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 import type { Job } from "./workspaces/broker.ts"
 import { materializeSkills } from "./workspaces/resources.ts"
 import { workerDirectory } from "./workspaces/files.ts"
+import { workflowKeyId, workflowVerifier } from "./workflows/signing.ts"
+import { WorkerWorkflowExecutor } from "./workflows/executor.ts"
 import { WorkerDisk } from "./worker-storage.ts"
 
 export const runWorker = async (harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
@@ -34,7 +36,17 @@ const capacity = Number(process.env.AI_HUB_CAPACITY ?? 1)
 if (!Number.isInteger(capacity) || capacity < 1 || capacity > 64) throw new Error("Kapacita musí být 1 až 64")
 const runtime = ManagedRuntime.make(harnessLayer)
 const providers = await runtime.runPromise(HarnessRuntime)
-const spool = new WorkerDisk<{ jobs: Job[]; lastCommand?: string; workspaces?: string[]; providerSettings?: Record<string, import("../shared/provider-settings.ts").ProviderSettings> }>(join(dir, "spool.json"), () => ({ jobs: [] }))
+const workflowPublicKey = process.env.AI_HUB_WORKFLOW_PUBLIC_KEY?.trim()
+const workflowPublicKeys: unknown = JSON.parse(process.env.AI_HUB_WORKFLOW_PUBLIC_KEYS ?? JSON.stringify(workflowPublicKey ? [workflowPublicKey] : []))
+if (!Array.isArray(workflowPublicKeys) || workflowPublicKeys.length > 16 || !workflowPublicKeys.every(key => typeof key === "string" && key.trim())) throw new Error("AI_HUB_WORKFLOW_PUBLIC_KEYS musí být seznam nejvýše 16 veřejných klíčů")
+const workflowVerifiers = workflowPublicKeys.map(key => workflowVerifier(key.trim()))
+const workflowKeyIds = workflowPublicKeys.map(key => workflowKeyId(key.trim()))
+const verifyWorkflow = workflowVerifiers.length ? (command: WorkerCommand) => workflowVerifiers.some(verify => verify(command)) : undefined
+const workflows = new WorkerWorkflowExecutor(dir)
+const spool = new WorkerDisk<{ jobs: Job[]; workflowAudience?: string; lastCommand?: string; workspaces?: string[]; providerSettings?: Record<string, import("../shared/provider-settings.ts").ProviderSettings> }>(join(dir, "spool.json"), () => ({ jobs: [] }))
+spool.value.workflowAudience ??= randomUUID()
+spool.save()
+const workflowAudience = spool.value.workflowAudience
 workspaces = [...new Set([...advertisedWorkspaces, ...(spool.value.workspaces ?? [])])]
 let healthAt = 0
 let providerHealth: Record<string, Awaited<ReturnType<typeof checkProvider>>> = {}
@@ -113,10 +125,12 @@ const start = (job: Job) => {
 for (const job of spool.value.jobs) if (job.status === "running") job.status = "interrupted"
 spool.save()
 let stopping = false
-const status = async (): Promise<WorkerState> => {
+const status = async (authorizedWorkflowState = false): Promise<WorkerState> => {
   await spool.flush()
   return {
+    ...(authorizedWorkflowState ? { workflowResults: workflows.results() } : {}),
     poll: {
+      ...(workflowKeyIds.length ? { workflowCapability: 1 as const, workflowAudience, workflowKeyId: workflowKeyIds[0], workflowKeyIds } : {}), workflowReceived: workflows.results().map(r => r.id), workflowActive: workflows.results().filter(r => ["queued", "running", "suspended"].includes(r.status)).map(r => r.id),
       capacity, os: process.platform, workspaces: advertisedWorkspaces, roots, workspaceRoots, providerHealth,
       providers: providers.infos.map(info => ({ ...configuredProviderInfo(info, providerSettings[info.id], providerHealth[info.id]?.models), available: providerHealth[info.id]?.available ?? info.available })),
       active: [...active.keys()]
@@ -130,6 +144,8 @@ const apply = async (command: WorkerCommand) => {
     !Array.isArray(command.workspaces) || !command.workspaces.every(id => typeof id === "string") ||
     !Array.isArray(command.cancel) || !Array.isArray(command.decisions) || !Array.isArray(command.acknowledgements) ||
     !command.providerSettings || typeof command.providerSettings !== "object") throw new Error("Neplatný příkaz")
+  if ((verifyWorkflow || command.workflows && (command.workflows.jobs.length || command.workflows.cancel.length)) && (!verifyWorkflow || command.workflows?.audience !== workflowAudience || !verifyWorkflow(command)))
+    throw new Error("Workflow příkaz není podepsaný schváleným dispatch serverem")
   if (command.id === spool.value.lastCommand) return
   if (command.configureProviders !== false) {
     workspaces = [...new Set([...advertisedWorkspaces, ...command.workspaces])]
@@ -152,13 +168,20 @@ const apply = async (command: WorkerCommand) => {
     workerDirectory(job.request.cwd, workspaceRoots[job.workspaceId] ?? roots)
     accepted.push({ ...job, events: [], status: "running" })
   }
-  // Persist receipt and jobs together before starting execution or acknowledging the command.
+  const workflowJobs = command.workflows?.jobs ?? []
+  const knownWorkflows = new Set(workflows.results().map(r => r.id))
+  const newWorkflows = workflowJobs.filter(job => !knownWorkflows.has(job.id))
+  if (active.size + accepted.length + workflows.results().filter(r => ["queued", "running", "suspended"].includes(r.status)).length + newWorkflows.length > capacity)
+    throw new Error("Kapacita workeru je vyčerpaná")
+  // Each queue durably deduplicates receipts before execution or acknowledgement.
   for (const ack of command.acknowledgements) {
     const job = spool.value.jobs.find(j => j.id === ack.id)
     if (job && ["done", "interrupted"].includes(job.status) && ack.offset === job.events.length)
       spool.value.jobs = spool.value.jobs.filter(j => j.id !== job.id)
   }
   spool.value.jobs.push(...accepted)
+  workflows.cancel(command.workflows?.cancel ?? [])
+  if (command.workflows?.jobs.length) await workflows.accept(command.workflows.jobs, workspaces)
   spool.value.lastCommand = command.id
   spool.save()
   await spool.flush()
@@ -196,7 +219,7 @@ const server = createServer((request, response) => {
         }
         await apply(JSON.parse(Buffer.concat(chunks).toString("utf8")) as WorkerCommand)
       }
-      const body = JSON.stringify(await status())
+      const body = JSON.stringify(await status(commandRequest && !!verifyWorkflow))
       response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(body)
     } catch (error) {
       console.error(String(error))
@@ -211,6 +234,7 @@ const stopped = new Promise<void>(done => { finish = done })
 const stop = () => {
   if (stopping) return
   stopping = true
+  workflows.cancel(workflows.results().map(r => r.id))
   for (const run of active.values()) run.controller.abort()
   server.close(() => finish())
   server.closeIdleConnections()
@@ -231,6 +255,7 @@ try {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stop)
   await runtime.runPromise(Effect.void)
   await runtime.dispose()
+  await workflows.close()
   await spool.close()
 }
 

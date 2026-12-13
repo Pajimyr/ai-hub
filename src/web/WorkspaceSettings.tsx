@@ -9,6 +9,7 @@ import { WorkspaceGeneral, WorkspaceMembers, WorkspaceMcps, WorkspaceHistory } f
 import { WorkspaceSkills } from "./workspace/Skills.tsx"
 import { WorkspaceWorkers } from "./workspace/Workers.tsx"
 import { WorkspaceAutomation } from "./workspace/Automation.tsx"
+import { WorkspaceWorkflows } from "./workspace/Workflows.tsx"
 import { WorkspaceWorkerAssignments } from "./workspace/Assignments.tsx"
 import { WorkspacePermissions } from "./workspace/Permissions.tsx"
 import type { Settings } from "../shared/schema.ts"
@@ -126,12 +127,15 @@ export function WorkspaceSettings({
 /** Pipelines and the runs they (and agents) produced, as two tabs of one page. */
 function AutomationPage({ pipelines }: { pipelines: boolean }) {
   const ui = useContext(WorkspaceContext)
-  const [tab, setTab] = useState<"pipelines" | "runs">(pipelines ? "pipelines" : "runs")
+  const [tab, setTab] = useState<"workflows" | "pipelines" | "runs">(pipelines && ui?.workspace?.pipelines.length ? "pipelines" : "workflows")
   const id = ui?.workspace?.id
   const waiting = ui ? [...ui.view.runs, ...ui.view.pipelines].filter((item) => item.workspaceId === id && item.status === "approval").length : 0
   return (
     <div className="ws-tabbed">
       <div className="ws-tabs" role="tablist" aria-label="Automatizace">
+        <button type="button" role="tab" aria-selected={tab === "workflows"} onClick={() => setTab("workflows")}>
+          Workflows
+        </button>
         <button type="button" role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>
           Pipelines
         </button>
@@ -140,7 +144,7 @@ function AutomationPage({ pipelines }: { pipelines: boolean }) {
           {waiting > 0 && <span className="ws-tab-badge">{waiting} čeká</span>}
         </button>
       </div>
-      <div className="ws-tab-panel" role="tabpanel">{tab === "runs" ? <WorkspaceHistory /> : pipelines ? <WorkspaceAutomation /> : <p className="empty">Pipelines jsou dostupné správcům serverového workspace.</p>}</div>
+      <div className="ws-tab-panel" role="tabpanel">{tab === "workflows" ? <WorkspaceWorkflows /> : tab === "runs" ? <WorkspaceHistory /> : pipelines ? <WorkspaceAutomation /> : <p className="empty">Pipelines jsou dostupné správcům serverového workspace.</p>}</div>
     </div>
   )
 }

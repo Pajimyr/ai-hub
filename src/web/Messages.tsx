@@ -287,7 +287,8 @@ export function Messages({ threadId, cwd, queuedFiles, messages, activity, block
   const [selection, setSelection] = useState<{ messageId: string; toolId: string }>()
   const trigger = useRef<HTMLButtonElement | null>(null)
   const onSelect = useCallback<ToolSelect>((messageId, toolId, button) => { trigger.current = button; setSelection({ messageId, toolId }) }, [])
-  const onClose = useCallback(() => { setSelection(undefined); trigger.current?.focus() }, [])
+  const onClose = useCallback(() => setSelection(undefined), [])
+  useLayoutEffect(() => { if (!selection) trigger.current?.focus() }, [selection])
   const box = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
   const count = messages.length

@@ -47,6 +47,10 @@ export interface Pipeline extends PipelineInput {
   id: string
 }
 export interface Workspace {
+  plugins?: import("./workflows.ts").InstalledPlugin[]
+  workflows?: import("./workflows.ts").WorkflowDefinition[]
+  mainWorkerId?: string
+  workflowDispatcherId?: string
   id: string
   name: string
   pendingSync?: boolean
@@ -69,6 +73,10 @@ export interface LocalWorkerConfig {
 }
 export interface WorkerInfo {
   /** Connection received through a workspace SharedOwner. */
+  workflowAudience?: string
+  workflowKeyIds?: string[]
+  workflowKeyId?: string
+  workflowCapability?: 1
   shared?: boolean
   endpoint?: string
   configuredWorkspaces?: string[]

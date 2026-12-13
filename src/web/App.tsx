@@ -1,5 +1,6 @@
 "use client"
 
+import { HarnessDialog } from "./HarnessDialog.tsx"
 import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
 
 import { NewThread } from "./NewThread.tsx"
@@ -68,6 +69,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   /** Issues picked with "#" for each draft. */
   const [picked, setPicked] = useState<ByThread<ReadonlyArray<IssueRef>>>({})
   const [sidebar, setSidebar] = useState(readSidebar)
+  const [harnessThreadId, setHarnessThreadId] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [folder, setFolder] = useState<"add" | "find">()
   const [newMenu, setNewMenu] = useState<Anchor>()
@@ -458,6 +460,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       )}
       <main className={!thread || isDraft ? "new-thread-main" : "thread-main"}>
         <Topbar
+          onHarness={thread ? () => setHarnessThreadId(thread.id) : undefined}
           thread={isDraft ? undefined : thread}
           onToggleSidebar={() => updateSidebar({ ...sidebar, collapsed: !sidebar.collapsed })}
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}
@@ -533,6 +536,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           }}
         />
       )}
+      {harnessThreadId && state.threads[harnessThreadId] && <HarnessDialog thread={state.threads[harnessThreadId]} onClose={() => setHarnessThreadId(undefined)} onSelect={select} onSettings={() => { setHarnessThreadId(undefined); setSettingsOpen(true) }} />}
       {(settingsOpen || workspaceSettingsRequested) && (
         <SettingsModal
           initial={workspaceSettingsRequested ? "workspace" : undefined}

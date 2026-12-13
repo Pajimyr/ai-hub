@@ -3,9 +3,11 @@ import * as E from "@evolu/common"
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { defaultRelayUrls, ownerRelaySync, relayUrls } from "../../shared/evolu/relays.ts"
 import { decodeInvitation, encodeInvitation } from "../workspaces/invitation.ts"
 import { storageSchema } from "../../shared/evolu/storageSchema.ts"
+import { installedPluginSchema, workflowDefinitionSchema } from "../../shared/workflows.ts"
 import { createNodeEvoluRuntime } from "./runtime.ts"
 
 type ObjectValue = Record<string, unknown>
@@ -35,14 +37,24 @@ const columns = (table: Table, value: unknown, key: string): ObjectValue => {
     case "message": return { threadId: text(v.threadId), position: Number(v.position ?? 0), role: text(v.role), text: text(v.text) }
     case "workspace": {
       const resources = object(v.resources)
-      return { name, kind: text(v.kind, "local"), transferTo: v.transferTo ?? null, mcps: json(resources.mcps ?? []), skills: json(resources.skills ?? []), sources: json(resources.sources ?? []), maxMode: text(resources.maxMode, "full") }
+      return { name, kind: text(v.kind, "local"), transferTo: v.transferTo ?? null, mainWorkerId: v.mainWorkerId ?? null, workflowDispatcherId: v.workflowDispatcherId ?? null, mcps: json(resources.mcps ?? []), skills: json(resources.skills ?? []), sources: json(resources.sources ?? []), maxMode: text(resources.maxMode, "full") }
     }
     case "workspaceMember": return { workspaceId: stableId("workspace", text(v.workspaceId)), accountId: text(v.accountId), role: text(v.role, "member") }
     case "workspaceInvitation": return { workspaceId: stableId("workspace", text(v.workspaceId)), accountId: text(v.accountId) }
     case "workspacePipeline": return { workspaceId: stableId("workspace", text(v.workspaceId)), name, enabled: v.enabled ? E.sqliteTrue : E.sqliteFalse, responsibleId: text(v.responsibleId), filterPath: text(v.filterPath), filterValue: text(v.filterValue), threadId: text(v.threadId), keyPath: text(v.keyPath), steps: json(v.steps ?? []) }
+    case "workspacePlugin": return { workspaceId: stableId("workspace", text(v.workspaceId)), pluginId: text(v.id), name: text(object(v.manifest).name, name), source: text(v.source), revision: text(v.revision), manifest: json(v.manifest) }
+    case "workspaceWorkflow": {
+      const { workspaceId: _workspaceId, ...definition } = v
+      return { workspaceId: stableId("workspace", text(v.workspaceId)), workflowId: text(v.id), name, revision: Number(v.revision), enabled: v.enabled ? E.sqliteTrue : E.sqliteFalse, definition: json(definition) }
+    }
+    case "workspaceWorkflowRevision": {
+      const { workspaceId: _workspaceId, ...definition } = v
+      return { workspaceId: stableId("workspace", text(v.workspaceId)), workflowId: text(v.id), revision: Number(v.revision), definition: json(definition) }
+    }
     case "workspaceWorker": return { workspaceId: stableId("workspace", text(v.workspaceId)), workerId: stableId("worker", text(v.workerId)), workerOwnerId: E.OwnerId.orThrow(text(v.workerOwnerId)), userId: stableId("user", text(v.accountId, "owner")), name, roots: json(v.roots ?? []), connection: v.connection ? json(v.connection) : null }
     case "worker": return { userId: stableId("user", text(v.ownerId, "owner")), name, backendId: text(v.id, key), endpoint: v.endpoint ?? null, local: v.local ? E.sqliteTrue : E.sqliteFalse, enabled: v.enabled === false ? E.sqliteFalse : E.sqliteTrue, capacity: Number(v.capacity ?? 1), roots: json(v.roots ?? []), providers: json(v.providers ?? []), os: v.os ?? null }
     case "workRun": case "pipelineRun": return { workspaceId: text(v.workspaceId), threadId: text(v.threadId), status: text(v.status, "queued") }
+    case "workflowRun": return { workspaceId: text(v.workspaceId), workflowId: text(object(v.definition).id), workerId: text(v.workerId), status: text(v.status, "queued") }
     default: throw new Error(`Unsupported domain table ${table}`)
   }
 }
@@ -145,16 +157,21 @@ export async function openStorage(directory: string) {
     const retained = new Set<string>()
     const writes: Promise<void>[] = []
     for (const [index, value] of values.entries()) {
-      const v = object(value), key = text(v.id, String(index)), id = stableId(table, ["user", "workspace", "worker"].includes(table) ? key : `${partition}:${key}`)
+      const v = object(value), sourceKey = text(v.id, String(index))
+      const key = ["workspacePlugin", "workspaceWorkflow", "workspaceWorkflowRevision"].includes(table)
+        ? `${text(v.workspaceId)}:${sourceKey}${table === "workspaceWorkflowRevision" ? `:${v.revision}` : ""}` : sourceKey
+      const id = stableId(table, ["user", "workspace", "worker"].includes(table) ? key : `${partition}:${key}`)
       retained.add(id)
       if (v.pendingSync) continue
       const payload = json(value), fields = columns(table, value, key)
       const old = previous.find(row => row.id === id)
+      if (table === "workspaceWorkflowRevision" && old && !isDeepStrictEqual(JSON.parse(String(old.payload)), value))
+        throw new Error("Workflow revision is immutable; increment its revision before saving changes")
       if (baseline?.get(id) === payload || (old && old.payload === payload && old.ordinal === index)) continue
       const ownOwner = await own(v)
       writes.push(put(table, { id, scope: partition, sourceId: key, ordinal: index, payload, ...fields, isDeleted: E.sqliteFalse }, ownOwner))
     }
-    for (const row of previous) if (!retained.has(String(row.id)) && (!baseline || baseline.has(String(row.id)))) writes.push(erase(table, row, await own(object(JSON.parse(String(row.payload))))))
+    for (const row of previous) if (table !== "workspaceWorkflowRevision" && !retained.has(String(row.id)) && (!baseline || baseline.has(String(row.id)))) writes.push(erase(table, row, await own(object(JSON.parse(String(row.payload))))))
     await Promise.all(writes)
   }
   const values = async (scope: string, name: string, table: Table) => {
@@ -169,7 +186,7 @@ export async function openStorage(directory: string) {
     const pipelineSecrets: ObjectValue = {}
     const set = async (field: string, table: Table, transform?: (values: unknown[]) => unknown[]) => {
       if (!(field in doc)) return
-      await collection(scope, `${name}:${field}`, table, transform ? transform(list(doc[field])) : list(doc[field]), v => name === "data.json" ? workspaceOwner(scope === "local" ? "local" : scope.slice("workspaces/".length)) : ["workRun", "pipelineRun", "worker", "user"].includes(table) ? Promise.resolve(owner) : ownFor(scope, v))
+      await collection(scope, `${name}:${field}`, table, transform ? transform(list(doc[field])) : list(doc[field]), v => name === "data.json" ? workspaceOwner(scope === "local" ? "local" : scope.slice("workspaces/".length)) : ["workRun", "pipelineRun", "workflowRun", "worker", "user"].includes(table) ? Promise.resolve(owner) : ownFor(scope, v))
       delete rest[field]
     }
     if (name === "data.json") {
@@ -185,8 +202,22 @@ export async function openStorage(directory: string) {
         delete rest.settings
       }
     } else if (name === "workspaces.json") {
-      await set("accounts", "user")
       const workspaces = list(doc.workspaces)
+      // These schemas accept references and JSON data, never inline plugin/webhook credentials.
+      for (const workspace of workspaces) {
+        for (const plugin of list(object(workspace).plugins)) installedPluginSchema.parse(plugin)
+        for (const workflow of list(object(workspace).workflows)) workflowDefinitionSchema.parse(workflow)
+      }
+      const workflowDefinitions: ObjectValue[] = workspaces.flatMap(w => list(object(w).workflows).map(definition => ({ ...object(definition), workspaceId: object(w).id })))
+      const currentDefinitions = await rows("workspaceWorkflow", `${scope}:${name}:workflows`)
+      for (const definition of workflowDefinitions) {
+        const current = currentDefinitions.find(row => row.workspaceId === stableId("workspace", text(definition.workspaceId)) && row.workflowId === definition.id && row.isDeleted !== E.sqliteTrue)
+        if (current && Number(current.revision) > Number(definition.revision))
+          throw new Error("Workflow revision is stale; reload the current definition before saving")
+      }
+      // Archive first so conflicting writes cannot replace a previously published revision.
+      await collection(scope, `${name}:workflowRevisions`, "workspaceWorkflowRevision", workflowDefinitions, v => workspaceOwner(text(v.workspaceId)))
+      await set("accounts", "user")
       const sharedCollections: [Table, string, unknown[]][] = [
         ["workspaceMember", "members", workspaces.flatMap(w => Object.entries(object(object(w).members)).map(([accountId, role]) => ({ id: `${object(w).id}:${accountId}`, workspaceId: object(w).id, accountId, role, name: text(object(list(doc.accounts).find(account => object(account).id === accountId)).name, accountId) })))],
         ["workspaceInvitation", "invitations", workspaces.flatMap(w => list(object(w).invitations).map(accountId => ({ id: `${object(w).id}:${accountId}`, workspaceId: object(w).id, accountId })))],
@@ -194,12 +225,14 @@ export async function openStorage(directory: string) {
           const { secret, ...pipeline } = object(p)
           if (secret !== undefined) pipelineSecrets[String(pipeline.id)] = secret
           return { ...pipeline, workspaceId: object(w).id }
-        })) ]
+        })) ],
+        ["workspacePlugin", "plugins", workspaces.flatMap(w => list(object(w).plugins).map(plugin => ({ ...object(plugin), workspaceId: object(w).id })))],
+        ["workspaceWorkflow", "workflows", workflowDefinitions]
       ]
       for (const [table, field, items] of sharedCollections) await collection(scope, `${name}:${field}`, table, items, v => workspaceOwner(text(v.workspaceId)))
       if (doc.workspaces) {
         await collection(scope, `${name}:workspaces`, "workspace", workspaces.map(w => {
-          const { members: _m, invitations: _i, pipelines: _p, ...workspace } = object(w)
+          const { members: _m, invitations: _i, pipelines: _p, plugins: _plugins, workflows: _workflows, ...workspace } = object(w)
           return workspace
         }), v => workspaceOwner(text(v.id)))
         delete rest.workspaces
@@ -219,13 +252,14 @@ export async function openStorage(directory: string) {
             endpoint: !w.local && list(w.approved).includes(workspaceId) ? w.endpoint : undefined,
             token: !w.local && list(w.approved).includes(workspaceId) ? w.token : undefined,
             capacity: w.capacity, enabled: w.enabled, providerIds: w.providerIds, providers: w.providers,
-            os: w.os, approved: list(w.approved).includes(workspaceId)
+            os: w.os, approved: list(w.approved).includes(workspaceId), workflowCapability: w.workflowCapability, workflowKeyId: w.workflowKeyId, workflowKeyIds: w.workflowKeyIds, workflowAudience: w.workflowAudience
           }
         }))
       })
       if ("workers" in doc) await collection(scope, `${name}:assignments`, "workspaceWorker", links, v => workspaceOwner(text(v.workspaceId)))
     }
     else if (name === "pipelines.json") await set("runs", "pipelineRun")
+    else if (name === "workflows.json") await set("runs", "workflowRun")
     // Record which collections were present, including empty ones, without storing their data twice.
     await state(scope, name, JSON.stringify({ rest, fields: Object.keys(doc).filter(key => !(key in rest)), pipelineSecrets }))
   }
@@ -243,7 +277,7 @@ export async function openStorage(directory: string) {
     const doc = { ...saved.rest }
     const get = (field: string, table: Table) => values(scope, `${name}:${field}`, table)
     for (const field of saved.fields) {
-      const table = ({ accounts: "user", workspaces: "workspace", projects: "project", threads: "thread", settings: "settings", workers: "worker", jobs: "workRun", runs: "pipelineRun" } as Record<string, Table>)[field]
+      const table = ({ accounts: "user", workspaces: "workspace", projects: "project", threads: "thread", settings: "settings", workers: "worker", jobs: "workRun", runs: name === "workflows.json" ? "workflowRun" : "pipelineRun" } as Record<string, Table>)[field]
       if (!table) throw new Error(`Unknown Evolu projection ${name}:${field}`)
       doc[field] = field === "settings" ? (await get(field, table))[0] ?? { defaultProvider: "claude", defaultModel: "default", defaultMode: "ask", systemPrompt: "", sendKey: "enter", theme: "system" } : await get(field, table)
     }
@@ -253,6 +287,7 @@ export async function openStorage(directory: string) {
     }
     if (doc.workspaces) {
       const members = await get("members", "workspaceMember"), invitations = await get("invitations", "workspaceInvitation"), pipelines = await get("pipelines", "workspacePipeline")
+      const plugins = await get("plugins", "workspacePlugin"), workflows = await get("workflows", "workspaceWorkflow")
       for (const imported of await importedWorkspaces()) if (!list(doc.workspaces).some(w => object(w).id === imported.id)) {
         list(doc.workspaces).push({ id: imported.id, name: imported.name, kind: "server", pendingSync: true, resources: { mcps: [], skills: [], sources: [], maxMode: "full" } })
       }
@@ -261,7 +296,14 @@ export async function openStorage(directory: string) {
         const value = object(member)
         if (!accounts.some(account => object(account).id === value.accountId)) accounts.push({ id: value.accountId, name: text(value.name, String(value.accountId)) })
       }
-      doc.workspaces = list(doc.workspaces).map(w => ({ ...object(w), members: Object.fromEntries(members.filter(m => object(m).workspaceId === object(w).id).map(m => [object(m).accountId, object(m).role])), invitations: invitations.filter(i => object(i).workspaceId === object(w).id).map(i => object(i).accountId), pipelines: pipelines.filter(p => object(p).workspaceId === object(w).id).map(p => { const { workspaceId: _w, ...pipeline } = object(p); return { ...pipeline, ...(saved.pipelineSecrets?.[String(pipeline.id)] !== undefined ? { secret: saved.pipelineSecrets[String(pipeline.id)] } : {}) } }) }))
+      doc.workspaces = list(doc.workspaces).map(w => ({
+        ...object(w),
+        plugins: plugins.filter(p => object(p).workspaceId === object(w).id).map(p => { const { workspaceId: _w, ...plugin } = object(p); return plugin }),
+        workflows: workflows.filter(p => object(p).workspaceId === object(w).id).map(p => { const { workspaceId: _w, ...workflow } = object(p); return workflow }),
+        members: Object.fromEntries(members.filter(m => object(m).workspaceId === object(w).id).map(m => [object(m).accountId, object(m).role])),
+        invitations: invitations.filter(i => object(i).workspaceId === object(w).id).map(i => object(i).accountId),
+        pipelines: pipelines.filter(p => object(p).workspaceId === object(w).id).map(p => { const { workspaceId: _w, ...pipeline } = object(p); return { ...pipeline, ...(saved.pipelineSecrets?.[String(pipeline.id)] !== undefined ? { secret: saved.pipelineSecrets[String(pipeline.id)] } : {}) } })
+      }))
     }
     if (name === "workers.json" && doc.workers) {
       const links = await rows("workspaceWorker", `${scope}:workers.json:assignments`)
@@ -281,6 +323,10 @@ export async function openStorage(directory: string) {
             capacity: Number(connection.capacity ?? 1), enabled: connection.enabled !== false,
             providers: list(connection.providers) as unknown as WorkerInfo["providers"],
             providerIds: connection.providerIds as WorkerInfo["providerIds"], os: text(connection.os) || undefined,
+            ...(connection.workflowCapability === 1 ? { workflowCapability: 1 } : {}),
+            ...(typeof connection.workflowAudience === "string" ? { workflowAudience: connection.workflowAudience } : {}),
+            ...(typeof connection.workflowKeyId === "string" ? { workflowKeyId: connection.workflowKeyId } : {}),
+            ...(Array.isArray(connection.workflowKeyIds) ? { workflowKeyIds: connection.workflowKeyIds.filter((key): key is string => typeof key === "string") } : {}),
             workspaces: [], configuredWorkspaces: [], approved: [], roots: [], workspaceRoots: {}, lastSeen: 0
           }
           sharedWorkers.set(id, worker)
