@@ -1,6 +1,6 @@
 import type { WorkerInfo } from "../../shared/workspaces.ts"
 import * as E from "@evolu/common"
-import { createHash } from "node:crypto"
+import { storageRecordId as stableId, storageJson as json } from "../../shared/evolu/records.ts"
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
@@ -17,8 +17,6 @@ const object = (value: unknown): ObjectValue => value !== null && typeof value =
 const text = (value: unknown, fallback = "") => typeof value === "string" ? value : fallback
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
 const ownerSecret = (value: unknown) => { const result = E.OwnerSecret.fromUnknown(value); if (!result.ok) throw new Error("Neplatný přístupový klíč workspace."); return result.value }
-const json = (value: unknown) => E.Json.orThrow(JSON.stringify(value))
-const stableId = (table: Table, key: string) => storageSchema[table].id.orThrow(createHash("sha256").update(`${table}:${key}`).digest().subarray(0, 16).toString("base64url"))
 
 // The compatibility boundary accepts old API IDs, while Evolu validates every write.
 // There is no SQL connection or document cache behind it.

@@ -1,5 +1,7 @@
+import { WorkerOutput } from "../../shared/worker-output.ts"
+export { WorkerOutput } from "../../shared/worker-output.ts"
 import { Schema } from "effect"
-import { DecisionBody, HarnessId, Usage } from "../../shared/schema.ts"
+import { HarnessId } from "../../shared/schema.ts"
 
 const Model = Schema.Struct({
   id: Schema.String,
@@ -29,49 +31,6 @@ export const WorkerPoll = Schema.Struct({
   providerHealth: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ available: Schema.Boolean, version: Schema.String, authenticated: Schema.Boolean, models: Schema.optionalKey(Schema.Array(Model)), checkedAt: Schema.Number }))),
   providers: Schema.Array(HarnessDescriptor),
   active: Schema.Array(Schema.String)
-})
-const Tool = Schema.Struct({
-  id: Schema.String,
-  name: Schema.optionalKey(Schema.String),
-  summary: Schema.optionalKey(Schema.String),
-  detail: Schema.optionalKey(Schema.String),
-  output: Schema.optionalKey(Schema.String),
-  status: Schema.optionalKey(Schema.Literals(["running", "done", "error", "denied", "interrupted"]))
-})
-const Event = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("session"), id: Schema.String }),
-  Schema.Struct({
-    type: Schema.Literal("activity"),
-    activity: Schema.Literals(["thinking", "writing", "working"])
-  }),
-  Schema.Struct({ type: Schema.Literal("delta"), block: Schema.String, text: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("tool"), tool: Tool }),
-  Schema.Struct({ type: Schema.Literal("usage"), usage: Usage }),
-  Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("completed") })
-])
-const Question = Schema.Struct({
-  id: Schema.String,
-  question: Schema.String,
-  multiSelect: Schema.Boolean,
-  options: Schema.Array(Schema.Struct({ label: Schema.String, description: Schema.String }))
-})
-const Approval = Schema.Struct({
-  id: Schema.String,
-  request: Schema.Struct({
-    title: Schema.String,
-    detail: Schema.String,
-    canRemember: Schema.Boolean,
-    rememberKey: Schema.optionalKey(Schema.String),
-    questions: Schema.optionalKey(Schema.Array(Question))
-  }),
-  decision: Schema.optionalKey(DecisionBody)
-})
-export const WorkerOutput = Schema.Struct({
-  offset: Schema.Number,
-  events: Schema.Array(Event),
-  approval: Schema.optionalKey(Approval),
-  done: Schema.optionalKey(Schema.Boolean)
 })
 
 /** Commands are persisted on the Hub and deduplicated durably by the worker. */

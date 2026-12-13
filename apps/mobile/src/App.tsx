@@ -1,6 +1,8 @@
+import { forgetWorkerCredentials } from "./worker-vault"
+import { NativeWorker } from "./NativeWorker"
 import * as SecureStore from "expo-secure-store"
 import * as E from "@evolu/common-mobile"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native"
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 import { defaultRelayUrls } from "../../desktop/src/shared/evolu/defaults"
@@ -32,7 +34,11 @@ function Root() {
     {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
     {identity === undefined ? <ActivityIndicator /> : identity
       ? <Hub identity={identity} forget={async () => {
-        try { await SecureStore.deleteItemAsync(identityKey, storageOptions); setIdentity(null) }
+        try {
+          const owner = E.createAppOwner(E.mnemonicToOwnerSecret(E.Mnemonic.orThrow(identity.mnemonic)))
+          await forgetWorkerCredentials(owner.id)
+          await SecureStore.deleteItemAsync(identityKey, storageOptions); setIdentity(null)
+        }
         catch { setError("Identitu se nepodařilo odstranit ze SecureStore.") }
       }} />
       : <Restore onRestore={async value => {
@@ -78,6 +84,7 @@ function Restore({ onRestore }: { onRestore: (identity: Identity) => Promise<voi
 function Hub({ identity, forget }: { identity: Identity; forget: () => Promise<void> }) {
   const palette = usePalette()
   const [view, setView] = useState<ReplicaView>()
+  const replicaRef = useRef<MobileReplica | null>(null)
   const [error, setError] = useState("")
   const [workspaceId, selectWorkspace] = useState<string>()
   const [threadId, selectThread] = useState<string>()
@@ -86,6 +93,7 @@ function Hub({ identity, forget }: { identity: Identity; forget: () => Promise<v
     const start = async () => {
       replica = await openMobileReplica(identity.mnemonic, [identity.relay], createMemorySqliteDriver, lockManager)
       if (stopped) { await replica.close(); return }
+      replicaRef.current = replica
       const refresh = async () => {
         try {
           if (replica!.error()) throw new Error("Evolu nemůže načíst data. Ověř relay a zkus účet znovu otevřít.")
@@ -97,7 +105,7 @@ function Hub({ identity, forget }: { identity: Identity; forget: () => Promise<v
       await refresh()
     }
     void start().catch(() => { if (!stopped) setError("Evolu runtime nelze spustit. Tato verze zařízení ještě nebyla ověřena.") })
-    return () => { stopped = true; clearTimeout(timer); if (replica) void replica.close() }
+    return () => { stopped = true; replicaRef.current = null; clearTimeout(timer); if (replica) void replica.close() }
   }, [identity])
   const workspace = view?.workspaces.find(item => item.id === workspaceId) ?? view?.workspaces[0]
   const scope = workspace?.id === "local" ? "local" : `workspaces/${workspace?.id}`
@@ -116,11 +124,13 @@ function Hub({ identity, forget }: { identity: Identity; forget: () => Promise<v
       {view?.workspaces.map(item => <Button key={item.id} label={`${item.name}${item.kind === "shared" ? " · sdílený" : ""}`} selected={item.id === workspace?.id}
         onPress={() => { selectWorkspace(item.id); selectThread(undefined) }} />)}
       {workspace && <Text style={[styles.heading, { color: palette.text }]}>{workspace.name}</Text>}
+      {workspace && <Button label="Nová konverzace" onPress={() => selectThread(undefined)} />}
       {threads.map(item => <Button key={item.id} label={item.title || "Konverzace"} selected={item.id === thread?.id} onPress={() => selectThread(item.id)} />)}
       {thread && view?.messages.filter(item => item.threadId === thread.id && item.scope === scope).map(item => <View key={item.id} style={[styles.panel, { borderColor: palette.border }]}>
         <Text style={{ color: palette.muted }}>{item.role}</Text><Text selectable style={[styles.body, { color: palette.text }]}>{item.text}</Text>
       </View>)}
-      <Text style={{ color: palette.muted }}>Náhled synchronizovaných dat. Odesílání zpráv, přílohy a spouštění workerů zatím nejsou dostupné.</Text>
+      {workspace && replicaRef.current && <NativeWorker key={workspace.id} replica={replicaRef.current} workspaceId={workspace.id} threadId={threadId} onThread={selectThread} />}
+      <Text style={{ color: palette.muted }}>Data jsou jen v paměti. Přílohy, editace workspace a trvalý offline archiv zatím nejsou dostupné.</Text>
       {!!view?.workers.length && <Text style={{ color: palette.muted }}>Workery účtu: {view.workers.map(item => item.name).join(", ")}</Text>}
     </ScrollView>
   </>

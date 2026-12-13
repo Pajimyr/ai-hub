@@ -1,3 +1,5 @@
+import { authorizeDevice, deviceHash, deviceAction, deviceGrantStillValid, deviceJob, deviceState, isDeviceJob } from "./device-worker.ts"
+import type { DeviceCommand } from "../shared/device-worker.ts"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import { sameToken } from "./guard.ts"
@@ -43,7 +45,7 @@ const workflowVerifiers = workflowPublicKeys.map(key => workflowVerifier(key.tri
 const workflowKeyIds = workflowPublicKeys.map(key => workflowKeyId(key.trim()))
 const verifyWorkflow = workflowVerifiers.length ? (command: WorkerCommand) => workflowVerifiers.some(verify => verify(command)) : undefined
 const workflows = new WorkerWorkflowExecutor(dir)
-const spool = new WorkerDisk<{ jobs: Job[]; workflowAudience?: string; lastCommand?: string; workspaces?: string[]; providerSettings?: Record<string, import("../shared/provider-settings.ts").ProviderSettings> }>(join(dir, "spool.json"), () => ({ jobs: [] }))
+const spool = new WorkerDisk<{ jobs: Job[]; deviceCancelled?: string[]; workflowAudience?: string; lastCommand?: string; workspaces?: string[]; providerSettings?: Record<string, import("../shared/provider-settings.ts").ProviderSettings> }>(join(dir, "spool.json"), () => ({ jobs: [] }))
 spool.value.workflowAudience ??= randomUUID()
 spool.save()
 const workflowAudience = spool.value.workflowAudience
@@ -70,6 +72,7 @@ const start = (job: Job) => {
     })
   }
   const run = async () => {
+    if (isDeviceJob(job) && !deviceGrantStillValid(process.env.AI_HUB_WORKER_DEVICES_FILE, job)) throw new Error("Device authorization was revoked")
     // Materialize only uploaded attachments, never synchronize a project directory.
     const filesDir = join(dir, "files", job.workspaceId, job.threadId)
     mkdirSync(filesDir, { recursive: true, mode: 0o700 })
@@ -80,7 +83,7 @@ const start = (job: Job) => {
       if (originalPath) prompt = prompt.split(originalPath).join(path)
       return { ...file, path }
     })
-    if (!workspaces.includes(job.workspaceId))
+    if (!isDeviceJob(job) && !workspaces.includes(job.workspaceId))
       throw new Error("Workspace není povolen provozovatelem workeru")
     const cwd = workerDirectory(job.request.cwd, workspaceRoots[job.workspaceId] ?? roots)
     if (job.request.project && !existsSync(cwd))
@@ -116,7 +119,7 @@ const start = (job: Job) => {
   void run()
     .catch((error: unknown) => emit({ type: "error", message: String(error) }))
     .finally(() => {
-      job.status = stopping ? "interrupted" : "done"
+      job.status = stopping || (isDeviceJob(job) && job.status === "interrupted") ? "interrupted" : "done"
       spool.save()
       active.delete(job.id)
     })
@@ -135,7 +138,7 @@ const status = async (authorizedWorkflowState = false): Promise<WorkerState> => 
       providers: providers.infos.map(info => ({ ...configuredProviderInfo(info, providerSettings[info.id], providerHealth[info.id]?.models), available: providerHealth[info.id]?.available ?? info.available })),
       active: [...active.keys()]
     },
-    outputs: spool.value.jobs.map(job => ({ id: job.id, offset: 0, events: job.events,
+    outputs: spool.value.jobs.filter(job => !isDeviceJob(job)).map(job => ({ id: job.id, offset: 0, events: job.events,
       ...(job.approval ? { approval: job.approval } : {}), done: job.status === "done" }))
   }
 }
@@ -176,7 +179,7 @@ const apply = async (command: WorkerCommand) => {
   // Each queue durably deduplicates receipts before execution or acknowledgement.
   for (const ack of command.acknowledgements) {
     const job = spool.value.jobs.find(j => j.id === ack.id)
-    if (job && ["done", "interrupted"].includes(job.status) && ack.offset === job.events.length)
+    if (job && !isDeviceJob(job) && ["done", "interrupted"].includes(job.status) && ack.offset === job.events.length)
       spool.value.jobs = spool.value.jobs.filter(j => j.id !== job.id)
   }
   spool.value.jobs.push(...accepted)
@@ -195,6 +198,63 @@ const apply = async (command: WorkerCommand) => {
 // Serialize state/command requests to avoid concurrent duplicate dispatch.
 let handling = Promise.resolve()
 const server = createServer((request, response) => {
+  const deviceRoute = request.url === "/api/worker/device/state" || request.url === "/api/worker/device/command"
+  if (deviceRoute) {
+    if (!process.env.AI_HUB_WORKER_DEVICES_FILE) { response.writeHead(404).end(); return }
+    if (request.headers.origin) { response.writeHead(403).end(); return }
+    const handleDevice = async () => {
+      try {
+        if (stopping) { response.writeHead(503).end(); return }
+        const grant = authorizeDevice(process.env.AI_HUB_WORKER_DEVICES_FILE, request.headers.authorization ?? "")
+        if (!grant) { response.writeHead(401).end(); return }
+        if (request.url === "/api/worker/device/command") {
+          if (request.method !== "POST" || !request.headers["content-type"]?.startsWith("application/json")) { response.writeHead(415).end(); return }
+          const chunks: Buffer[] = []; let size = 0
+          for await (const chunk of request) {
+            size += chunk.length
+            if (size > 256 * 1024) { response.writeHead(413).end(); return }
+            chunks.push(Buffer.from(chunk))
+          }
+          const command = deviceAction(JSON.parse(Buffer.concat(chunks).toString("utf8")) as DeviceCommand)
+          if (command.action === "submit") {
+            const offered = deviceJob(grant, command.turn, workspaceRoots[grant.workspaceId] ?? roots)
+            if (spool.value.deviceCancelled?.includes(offered.id)) { response.writeHead(409).end(); return }
+            const existing = spool.value.jobs.find(job => job.id === offered.id)
+            if (existing) {
+              if (!isDeviceJob(existing) || existing.device.requestHash !== offered.device.requestHash) throw new Error("Device run ID reused with another request")
+            } else {
+              if (active.size + workflows.results().filter(run => ["queued", "running", "suspended"].includes(run.status)).length >= capacity) { response.writeHead(409).end(); return }
+              spool.value.jobs.push(offered)
+              spool.save(); await spool.flush()
+              start(offered)
+            }
+          } else {
+            const job = spool.value.jobs.filter(isDeviceJob).find(candidate => candidate.device.id === grant.id && candidate.device.runId === command.runId && deviceGrantStillValid(process.env.AI_HUB_WORKER_DEVICES_FILE, candidate))
+            if (command.action === "cancel" && (!job || job.status === "running")) {
+              const cancelledId = `device_${deviceHash(`${grant.id}:${command.runId}`).slice(0, 40)}`
+              spool.value.deviceCancelled ??= []
+              if (!spool.value.deviceCancelled.includes(cancelledId)) spool.value.deviceCancelled.push(cancelledId)
+              spool.save(); await spool.flush()
+            }
+            if (!job) {
+              if (command.action === "cancel") { response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(deviceState(grant, spool.value.jobs))); return }
+              response.writeHead(404).end(); return
+            }
+            const running = active.get(job.id)
+            if (command.action === "cancel" && job.status === "running") { job.status = "interrupted"; running?.controller.abort() }
+            else if (command.action === "decision" && running && running.approvalId === command.approvalId) { running.approval?.(command.decision); delete job.approval }
+            spool.save(); await spool.flush()
+          }
+        } else if (request.method !== "GET") { response.writeHead(405).end(); return }
+        await spool.flush()
+        response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(deviceState(grant, spool.value.jobs)))
+      } catch {
+        response.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: "Device request rejected" }))
+      }
+    }
+    handling = handling.then(handleDevice).catch(error => { console.error(String(error)); stop() })
+    return
+  }
   const authorization = request.headers.authorization ?? ""
   if (!sameToken(authorization, `Bearer ${token}`)) {
     response.writeHead(401).end(); return
@@ -245,7 +305,11 @@ await once(server, "listening")
 const address = server.address()
 console.log(`AI Hub worker listening on ${host}:${typeof address === "object" && address ? address.port : port}`)
 // A storage outage must stop agents even while the Hub is disconnected.
-const timer = setInterval(() => { void spool.flush().catch(error => { console.error(String(error)); stop() }) }, 1000)
+const timer = setInterval(() => {
+  for (const job of spool.value.jobs.filter(isDeviceJob)) if (job.status === "running" && !deviceGrantStillValid(process.env.AI_HUB_WORKER_DEVICES_FILE, job)) {
+    job.status = "interrupted"; active.get(job.id)?.controller.abort(); spool.save()
+  }
+  void spool.flush().catch(error => { console.error(String(error)); stop() }) }, 1000)
 try {
   await stopped
   await handling

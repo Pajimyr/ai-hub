@@ -32,7 +32,8 @@
     "test:packaged": "npm run test:packaged --workspace apps/desktop --",
     "test:release-standalone": "npm run test:release-standalone --workspace apps/desktop --",
     "mobile": "npm run start --workspace apps/mobile --",
-    "check:mobile": "npm run check --workspace apps/mobile"
+    "check:mobile": "npm run check --workspace apps/mobile",
+    "worker:device": "npm run worker:device --workspace apps/desktop --"
   },
   "overrides": {
     "@evolu/nodejs": {

@@ -1,3 +1,8 @@
+import { CredentialQueue } from "./src/credential-queue.ts"
+import { spawn, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
+import { deviceHash } from "../desktop/src/server/device-worker.ts"
+import { workerRequest } from "./src/worker-client.ts"
 import { installPolyfills } from "@evolu/common-mobile/polyfills"
 installPolyfills()
 import * as E from "@evolu/common-mobile"
@@ -30,6 +35,17 @@ const driver: E.CreateSqliteDriver = (_name, options) => () => {
     deleteDatabase: close, [Symbol.dispose]: close
   })
 }
+const credentials = new CredentialQueue()
+let storedCredential: string | undefined, enter!: () => void, release!: () => void
+const entered = new Promise<void>(resolve => { enter = resolve })
+const gate = new Promise<void>(resolve => { release = resolve })
+const writing = credentials.save(0, async () => { enter(); await gate; storedCredential = "synthetic-token" })
+await entered
+const forgetting = credentials.forget(async () => { storedCredential = undefined })
+const lateWriteRejected = credentials.save(0, async () => { storedCredential = "late-token" }).then(() => false, () => true)
+release(); await Promise.all([writing, forgetting])
+assert(await lateWriteRejected); assert.equal(storedCredential, undefined)
+console.log("PASS in-flight credential writes cannot undo device sign-out")
 const root = mkdtempSync(join(tmpdir(), "ai-hub-mobile-proof-"))
 const relay = await testRelay(join(root, "relay"))
 const secret = E.createOwnerSecret({ randomBytes: E.createRandomBytes() })
@@ -40,6 +56,7 @@ writeFileSync(join(directory, "identity"), secret, { mode: 0o600 })
 assert.equal(parseRelay(" wss://relay.example.com "), "wss://relay.example.com/")
 for (const input of ["http://relay.example.com", "ws://relay.example.com", "wss://user:pass@relay.example.com", "wss://relay.example.com/?ownerId=foreign", "wss://relay.example.com/#fragment"]) assert.throws(() => parseRelay(input))
 let desktop: Awaited<ReturnType<typeof openStorage>> | undefined
+let executionWorker: ChildProcess | undefined
 let mobile: Awaited<ReturnType<typeof openMobileReplica>> | undefined
 try {
   desktop = await openStorage(directory)
@@ -68,6 +85,46 @@ try {
   assert.equal(view.workspaces.length, 2)
   assert.equal(view.messages.find(row => row.threadId === "team-thread")?.scope, "workspaces/team")
   assert(!JSON.stringify(view).includes("private settings"))
+
+  const nativeTurn = { workspaceId: "team", threadId: "native-thread", runId: "native-run", provider: "claude" as const, model: "demo-fast", cwd: root, mode: "ask" as const, prompt: "Synthetic native worker turn", createdAt: Date.now() }
+  let workspaceDocument = JSON.parse((await desktop.read("local", "workspaces.json"))!)
+  workspaceDocument.workspaces.find((item: { id: string }) => item.id === "team").resources.maxMode = "plan"
+  await desktop.write("local", "workspaces.json", JSON.stringify(workspaceDocument))
+  await wait("workspace permission mode reaches native replica", async () => await mobile!.workspaceMode("team") === "plan")
+  await assert.rejects(mobile.writeTurn(nativeTurn, { text: "", status: "streaming" }), /permission mode/)
+  assert(!(await mobile.rows("thread")).some(row => row.sourceId === "native-thread"))
+  workspaceDocument = JSON.parse((await desktop.read("local", "workspaces.json"))!)
+  workspaceDocument.workspaces.find((item: { id: string }) => item.id === "team").resources.maxMode = "full"
+  await desktop.write("local", "workspaces.json", JSON.stringify(workspaceDocument))
+  await wait("workspace permits scoped native turn", async () => await mobile!.workspaceMode("team") === "full")
+  await mobile.writeTurn(nativeTurn, { text: "", status: "streaming" })
+  await wait("legacy onComplete + visibility → desktop receives native chat mutation", async () => {
+    const document = JSON.parse((await desktop!.read("workspaces/team", "data.json"))!)
+    return document.threads.some((thread: { id: string; messages: { text: string }[] }) => thread.id === "native-thread" && thread.messages.some(message => message.text === nativeTurn.prompt))
+  })
+  const grants = join(root, "devices.json")
+  writeFileSync(grants, JSON.stringify([{ id: "synthetic-device", tokenHash: deviceHash("synthetic-device-token"), accountId: mobile.ownerId, workspaceId: "team", roots: [root], providers: ["claude"], maxMode: "ask" }]), { mode: 0o600 })
+  let workerUrl = "", workerLogs = ""
+  executionWorker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/worker.ts"], { cwd: join(import.meta.dirname, "../desktop"), stdio: ["ignore", "pipe", "pipe"], env: {
+    ...process.env, AI_HUB_WORKER_HOST: "127.0.0.1", AI_HUB_WORKER_PORT: "0", AI_HUB_WORKER_TOKEN: "synthetic-admin-token", AI_HUB_WORKER_DATA: join(root, "execution-worker"), AI_HUB_WORKER_ROOTS: root, AI_HUB_WORKER_DEVICES_FILE: grants
+  } })
+  executionWorker.stdout!.on("data", data => { workerLogs += String(data); const port = /listening on 127\.0\.0\.1:(\d+)/.exec(workerLogs)?.[1]; if (port) workerUrl = `http://127.0.0.1:${port}` })
+  executionWorker.stderr!.on("data", data => { workerLogs += String(data) })
+  await wait("independent worker starts without Electron/Hub", async () => !!workerUrl)
+  const connection = { endpoint: workerUrl, token: "synthetic-device-token" }
+  let workerState = await workerRequest(connection, mobile.ownerId, "team", { action: "submit", turn: { ...nativeTurn, version: 1, accountId: mobile.ownerId, instructions: await mobile.instructions("team", "native-thread") } })
+  await wait("native client invokes scoped worker protocol and receives completed output", async () => {
+    workerState = await workerRequest(connection, mobile!.ownerId, "team")
+    return workerState.runs[0]?.status === "done"
+  })
+  const answer = workerState.runs[0]!.events.flatMap(event => event.type === "delta" ? [event.text] : []).join("")
+  assert(answer.includes(nativeTurn.prompt))
+  await mobile.writeTurn(nativeTurn, { text: answer, status: "done" })
+  await wait("worker answer → native replica → relay → desktop conversation", async () => {
+    const document = JSON.parse((await desktop!.read("workspaces/team", "data.json"))!)
+    return document.threads.some((thread: { id: string; messages: { role: string; text: string }[] }) => thread.id === "native-thread" && thread.messages.some(message => message.role === "assistant" && message.text === answer))
+  })
+  assert.equal((await mobile.rows("settings")).length, 2)
   await desktop.close(); desktop = undefined
   await mobile.close(); mobile = undefined
   mobile = await openMobileReplica(mnemonic, [relay.url], driver, lockManager)
@@ -92,6 +149,9 @@ try {
   console.log("PASS personal conversation remains isolated from invited account")
 
 } finally {
+  if (executionWorker && executionWorker.exitCode === null && executionWorker.signalCode === null) {
+    const exited = once(executionWorker, "exit"); executionWorker.kill("SIGTERM"); await exited
+  }
   await mobile?.close()
   await desktop?.close()
   await relay.close()

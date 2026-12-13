@@ -11,7 +11,7 @@ Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. O
 
 Příkazy se spouštějí z kořene po jednom `npm ci`. Desktop a mobil sdílejí Evolu schema z `apps/desktop/src/shared`.
 
-### Mobilní verze v Expo Go — náhled dat
+### Mobilní verze v Expo Go
 
 Mobil obnovuje existující Evolu účet přímo z mnemonic a `wss://` adresy relaye. Výchozí relay je shodný s desktopem (`wss://free.evoluhq.com/`); pro vlastní relay zadej stejnou adresu jako na desktopu. Electron může zůstat zavřený. Aplikace nepoužívá Electron bridge, párovací kód ani hostovanou WebView.
 
@@ -23,7 +23,9 @@ npm run mobile -- --tunnel
 
 Mnemonic se ukládá přes SecureStore s `WHEN_UNLOCKED_THIS_DEVICE_ONLY`. SQLite běží **pouze v paměti**, s oddělenými connections. Po dalším startu se data znovu načítají z relaye. Mobil používá přesně připnutý pre-core `@evolu/common` 8.23.2; desktop zůstává na 8.30.0. Současný nativní Evolu addon vyžaduje development build a není použitý. Nativní React Native UI zobrazuje profil, vlastní i sdílené workspaces, thready a zprávy; Liquid Glass má fallback podle zařízení a přístupnosti.
 
-**Nedokončeno:** odesílání zpráv, spouštění/schvalování workerů, přílohy, editace a durable offline archiv. Tento milestone je pouze náhled. Skutečné spuštění v iOS Expo Go a obnova ze SecureStore na zařízení dosud nejsou ověřené; iOS export ověřuje sestavení, nikoli nativní běh. Podrobnosti, důkazy a omezení jsou v [mobilní architektuře](docs/mobile-evolu.md).
+Omezený chat podporuje samostatný aktualizovaný worker s explicitním povolením tohoto zařízení. Vytváří konverzace, odesílá text, zobrazuje odpověď, umožňuje jednorázové schválení/odmítnutí a zrušení běhu. Worker používá vlastní durable receipts, nemusí běžet Electron. **Stávající worker potřebuje upgrade a opt-in enrollment**; hlavní worker token do mobilu nezadávej. Aktivační příkaz a omezení jsou v [mobilní architektuře](docs/mobile-evolu.md#aktivace-workeru).
+
+**Nedokončeno:** přílohy, strukturované odpovědi na otázky schvalování, CLI session resume, workflow a pokročilá správa, více připojených workerů na účet a durable offline archiv. Skutečné spuštění v iOS Expo Go a obnova ze SecureStore na zařízení dosud nejsou ověřené; iOS export ověřuje sestavení, nikoli nativní běh. Podrobnosti, důkazy a omezení jsou v [mobilní architektuře](docs/mobile-evolu.md).
 
 ```sh
 npm run check:mobile
