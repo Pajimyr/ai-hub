@@ -103,15 +103,30 @@ jobs:
         run: XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=ai-hub-unavailable xvfb-run -a npm run test:display -- --no-sandbox
 
       - name: Package Linux application before publishing a tag
-        run: npx electron-builder --linux --dir --publish never
+        run: npm run package:desktop
 
       - name: Verify packaged registration outside the source runtime
-        run: xvfb-run -a node scripts/test-packaged-desktop.mjs
+        run: xvfb-run -a npm run test:packaged
 
       # Výsledný build se uloží ke commitu a dá se stáhnout z karty Actions.
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
           name: web-dist-${{ github.sha }}
-          path: dist/
+          path: apps/desktop/dist/
           retention-days: 14
+
+  mobile:
+    name: Expo Go iOS bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: npm run check:mobile

@@ -2,6 +2,38 @@
 
 Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. Frontend používá **Vite, React a TypeScript**, backend používá Node HTTP server a Effect router. Oxlint pro lintování.
 
+## Monorepo
+
+| Balíček | Obsah | Vývoj |
+| --- | --- | --- |
+| `apps/desktop` | Electron, webové rozhraní, aplikační služby a worker | `npm run electron` nebo `npm run dev` |
+| `apps/mobile` | React Native v Expo Go s nativním Liquid Glass na podporovaném iOS | `npm run mobile` |
+
+Příkazy se spouštějí z kořene po jednom `npm ci`. Desktop a mobil sdílejí Evolu schema z `apps/desktop/src/shared`.
+
+### Mobilní verze v Expo Go
+
+Mobil obnovuje existující Evolu účet přímo z mnemonic a `wss://` adresy relaye. Výchozí relay je shodný s desktopem (`wss://free.evoluhq.com/`); pro vlastní relay zadej stejnou adresu jako na desktopu. Electron může zůstat zavřený. Aplikace nepoužívá Electron bridge, párovací kód ani hostovanou WebView.
+
+```sh
+npm run mobile
+# Mimo LAN:
+npm run mobile -- --tunnel
+```
+
+Mnemonic se ukládá přes SecureStore s `WHEN_UNLOCKED_THIS_DEVICE_ONLY`. SQLite běží **pouze v paměti**, s oddělenými connections. Po dalším startu se data znovu načítají z relaye. Mobil používá přesně připnutý pre-core `@evolu/common` 8.23.2; desktop zůstává na 8.30.0. Současný nativní Evolu addon vyžaduje development build a není použitý. Nativní React Native UI zobrazuje profil, vlastní i sdílené workspaces, thready a zprávy; Liquid Glass má fallback podle zařízení a přístupnosti.
+
+Omezený chat podporuje samostatný aktualizovaný worker s explicitním povolením tohoto zařízení. Vytváří konverzace, odesílá text, zobrazuje odpověď, umožňuje jednorázové schválení/odmítnutí a zrušení běhu. Worker používá vlastní durable receipts, nemusí běžet Electron. **Stávající worker potřebuje upgrade a opt-in enrollment**; hlavní worker token do mobilu nezadávej. Aktivační příkaz a omezení jsou v [mobilní architektuře](docs/mobile-evolu.md#aktivace-workeru).
+
+**Nedokončeno:** přílohy, strukturované odpovědi na otázky schvalování, CLI session resume, workflow a pokročilá správa, více připojených workerů na účet a durable offline archiv. Skutečné spuštění v iOS Expo Go a obnova ze SecureStore na zařízení dosud nejsou ověřené; iOS export ověřuje sestavení, nikoli nativní běh. Podrobnosti, důkazy a omezení jsou v [mobilní architektuře](docs/mobile-evolu.md).
+
+```sh
+npm run check:mobile
+npm run proof --workspace apps/mobile
+```
+
+Druhý příkaz testuje skutečný dočasný relay, syntetické identity, desktop 8.30.0 a mobilní runtime 8.23.2 nad stock `node:sqlite` v paměti. Nepoužívá ani nečte uživatelskou mnemonic.
+
 ## Spuštění
 
 Potřebuje Node 24.20+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
@@ -26,7 +58,7 @@ npm run build
 npm start
 ```
 
-Build vytváří samostatný Node server v `dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
+Build vytváří samostatný Node server v `apps/desktop/dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node apps/desktop/dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
 
 ### Self-hosted instalace
 
@@ -97,6 +129,8 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 ```
 
 ### Struktura a ověření
+
+Níže uvedené cesty jsou relativní k `apps/desktop`.
 
 - `src/web/main.tsx`: vstup React aplikace, HTML dokument je v `index.html`.
 - `src/web`: původní komponenty, hooky a nezměněné CSS.
