@@ -35,6 +35,24 @@ const driver: E.CreateSqliteDriver = (_name, options) => () => {
     deleteDatabase: close, [Symbol.dispose]: close
   })
 }
+// Multiple subscribed owners can project the same workspace/source ID.
+const display = await readReplicaView({
+  refreshOwners: async () => {},
+  rows: async (table: string) => table === "workspace" ? [
+    { sourceId: "local", name: "Personal", kind: "local" },
+    { sourceId: "local", name: "Personal", kind: "local" },
+    { sourceId: null, name: "Incomplete", kind: "local" },
+  ] : table === "thread" ? [
+    { sourceId: "same", title: "Personal", scope: "local:data.json:threads" },
+    { sourceId: "same", title: "Personal", scope: "local:data.json:threads" },
+    { sourceId: "same", title: "Team", scope: "workspaces/team:data.json:threads" },
+  ] : [],
+} as unknown as Awaited<ReturnType<typeof openMobileReplica>>)
+assert.equal(display.workspaces.length, 1)
+assert.equal(display.threads.length, 2)
+assert.deepEqual(display.threads.map(t => t.scope), ["local", "workspaces/team"])
+console.log("PASS library deduplicates subscribed sources without merging workspace scopes")
+
 const credentials = new CredentialQueue()
 let storedCredential: string | undefined, enter!: () => void, release!: () => void
 const entered = new Promise<void>(resolve => { enter = resolve })
