@@ -82,7 +82,7 @@ Mobil ukládá connection token a poslední pending run ID pouze do per-device S
 ## Přesná omezení
 
 - Skutečný iOS Expo Go/Hermes, Keychain restore na zařízení, uspání procesu i fyzický Liquid Glass zůstávají neověřené: tento Linux host nemá iOS zařízení/simulátor. Export bundlu a hostový proof nejsou náhradou.
-- Jedna uložená worker connection na účet; žádné automatické převzetí starých broad worker tokens z relaye. Další workspace potřebuje vlastní grant a ruční připojení.
+- Device connections jsou uložené odděleně podle workspace. Původní account-wide SecureStore položka se čte beze ztráty tokenu a receipt; při dalším zápisu se atomicky rozšíří na mapu verze 2 ve stejném klíči. Přepnutí workspace nepřenáší grant ani credentials do jiného workspace. Broad coordinator tokens se z relaye nikdy nepřebírají.
 - Textový chat, nové/existující thready, průběžný text, allow once/deny a cancel. Strukturované otázky lze zatím jen odmítnout. Tool eventy jsou v durable receipt workeru, ale kompletní tool/usage UI není implementované.
 - Bez CLI session resume; předchozí textový kontext se předává omezeně (posledních 30 zpráv, nejvýše 32k znaků) spolu se system promptem z příslušného privátního settings shardu. Přílohy, workflow a pokročilé desktopové funkce nejsou implementované.
 - Bez durable offline archivu/draftů. `onComplete` garantuje lokální viditelnost v memory DB, nikoli relay acknowledgement. Přijatý worker běh má durable receipt na workeru; neodeslaná data mohou po ukončení procesu zmizet, nejsou-li na relayi. Poslední receipt lze z workeru rekonstruovat, nenahrazuje zálohu celé historie.
@@ -107,3 +107,26 @@ xvfb-run -a node scripts/electron.mjs --no-sandbox scripts/test-desktop-local.cj
 Ověření výsledného toku: `npm run check` (41 souborů / 248 testů, lint, typy, produkční build a iOS export), následný relay/worker proof, finální `npm run check:mobile`, `expo install --check` a relocated `npm run test:standalone` prošly. Kompletní build/check byl spuštěný na Node 24.20.0. Proof zahrnuje také odmítnutí vyššího workspace režimu a pořadí pending credential write → sign-out → odmítnutí pozdního zápisu; nejde o test skutečného Keychainu.
 
 Browser E2E nebylo uzavřené zeleně: první běh skončil 20/22 s HTTP 404/startup problémem, další pokusy narazily na uzavřený Node ReadableStream a startup timeout. Podle aktuální priority se další screenshotové E2E nerozšiřovalo. Pro fyzický iPhone stále platí výše uvedená mezera v ověření.
+
+## Worker discovery a stav HP (2026-12-13)
+
+Mobil čte zapnuté osobní workery a přiřazení `workspaceWorker` z Evolu. Osobní workery přiřazené jinému workspace vyloučí; nezařazené osobní workery nabídne. Přiřazený hlavní worker má přednost. Do UI promítá pouze ID, jméno a validní HTTPS origin; `connection.token` ani tokeny z payloadu se nepřenášejí. Existující SecureStore grant pro aktuální workspace se automaticky ověří serverem. Nalezený worker bez device grantu není prezentován jako chybějící registrace. HTTP 401/403 a neodpovídající grant znamenají chybějící/neplatné povolení, HTTP 404 chybějící device route; síťová chyba znamená nedostupnost. Vypnutá nebo nesouvisející známá registrace nepovolí odeslání přes dříve uložené připojení.
+
+Read-only kontrola lokálního HP Pavilionu: `ai-hub-worker.service` je aktivní, běží z `/home/tomas/.local/lib/ai-hub-worker`, naslouchá HTTP na `0.0.0.0:4319`, operator root je `/home/tomas`. Běžící zdroj má pouze coordinator routes `/api/worker/state` a `/api/worker/command`; device route v něm není. `AI_HUB_WORKER_DEVICES_FILE` není nastaven. Neautorizovaný požadavek na device cestu vrací 401 ze společného coordinator auth handleru, což nedokazuje podporu zařízení. Přímé HTTPS na portu 4319 selže. Tailscale HTTPS na `tomas-hp-pavilion-gaming-desktop-690-00xx-1.tailf2759a.ts.net` směruje na frontend port 3773 a pro device cestu vrací HTML, nikoli device API. Použitelný worker TLS origin tedy nebyl potvrzen.
+
+Přesný postup pro aktuální iPhone, až provozovatel schválí aktualizaci/restart a TLS routing:
+
+1. V mobilním panelu workeru zkopírovat `Účet` a `Workspace`. Zvolit konkrétní projektový adresář pod `/home/tomas`, provider `claude` nebo `codex` a nejvýše potřebný režim `ask`/`plan`.
+2. Z checkoutu PR #86 s Node 24.20+ spustit následující příkaz s těmito hodnotami (příkaz vytvoří nový grant, proto se při této opravě nespouštěl):
+
+```sh
+npm run worker:device -- \
+  --file /home/tomas/.local/share/ai-hub-worker/devices.json \
+  --account '<Účet z iPhonu>' --workspace '<Workspace z iPhonu>' \
+  --root '<schválený projektový adresář>' --provider '<claude nebo codex>' --max-mode ask
+```
+
+3. Provozovatel musí aktualizovat samostatnou instalaci workeru na tuto verzi, zachovat jeho stávající data a konfiguraci, nastavit `AI_HUB_WORKER_DEVICES_FILE=/home/tomas/.local/share/ai-hub-worker/devices.json`, zpřístupnit validní HTTPS origin směrující na worker a restartovat službu. Nesahat na nesouvisející `/home/tomas/projects/ai-hub` checkout.
+4. Na iPhonu použít existující worker, jeho HTTPS origin a jednorázový **device token** z příkazu. Token se předává soukromě; hlavní coordinator token se nepoužívá. Existující device grant/token zůstává použitelný a nevyžaduje novou registraci workeru. Pokud má provozovatel pouze hash dřívějšího tokenu a iPhone jej nemá v SecureStore, původní plaintext nelze obnovit.
+
+Během opravy nebyl živý worker změněn, restartován ani autorizován. Identifikátory aktuálního iPhonu a schválený projekt/provider nejsou součástí syntetických fixtures; bez těchto vstupů nelze vyplnit jeho konkrétní grant.

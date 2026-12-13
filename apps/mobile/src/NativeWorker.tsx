@@ -1,25 +1,24 @@
 import { useEffect, useRef, useState } from "react"
 import { Text, TextInput, View } from "react-native"
-import * as SecureStore from "expo-secure-store"
+import { registeredWorkerEndpoints, registeredConnectionBlocked, relevantWorkers, type RelevantWorker } from "./worker-discovery"
+import type { StoredConnection } from "./connection-store"
 import { writeDraft } from "./drafts"
 import { randomUUID } from "expo-crypto"
 import type { DeviceWorkerState } from "../../desktop/src/shared/device-worker"
 import type { MobileReplica } from "./evolu-runtime"
 import {
+  WorkerAuthorizationError,
   workerEndpoint,
   workerRequest,
-  type WorkerConnection,
 } from "./worker-client"
 import { Button, Glass, IconButton, Sheet, styles, usePalette } from "./ui"
 
 import {
   forgetWorkerCredentials,
   saveWorkerCredentials,
-  workerStorageKey,
-  workerStorageOptions,
+  loadWorkerCredentials,
   workerVaultGeneration,
 } from "./worker-vault"
-type StoredConnection = WorkerConnection & { workspaceId: string }
 
 export function NativeWorker({
   replica,
@@ -35,7 +34,14 @@ export function NativeWorker({
   onThread: (id: string) => void
 }) {
   const palette = usePalette()
+  const [discovered, setDiscovered] = useState(false)
+  const [registeredEndpoints, setRegisteredEndpoints] = useState<string[]>([])
+  const [workers, setWorkers] = useState<RelevantWorker[]>([])
   const [connection, setConnection] = useState<StoredConnection | null>()
+  const [authorizationMissing, setAuthorizationMissing] = useState(false)
+  const blocked = !!connection && registeredConnectionBlocked(
+    connection.endpoint, registeredEndpoints, workers,
+  )
   const [state, setState] = useState<DeviceWorkerState>()
   const [endpoint, setEndpoint] = useState("")
   const [token, setToken] = useState("")
@@ -75,15 +81,8 @@ export function NativeWorker({
   }
   useEffect(() => {
     let stopped = false
-    void SecureStore.getItemAsync(
-      workerStorageKey(replica.ownerId),
-      workerStorageOptions,
-    )
-      .then((value) => {
-        const saved = value ? (JSON.parse(value) as StoredConnection) : null
-        if (!stopped)
-          setConnection(saved?.workspaceId === workspaceId ? saved : null)
-      })
+    void loadWorkerCredentials(replica.ownerId, workspaceId)
+      .then(saved => { if (!stopped) setConnection(saved) })
       .catch(() => {
         if (!stopped) {
           setConnection(null)
@@ -94,6 +93,25 @@ export function NativeWorker({
       stopped = true
     }
   }, [replica.ownerId, workspaceId])
+  useEffect(() => {
+    let stopped = false
+    const discover = async () => {
+      const [personal, assignments, workspaces] = await Promise.all([replica.rows("worker", true), replica.rows("workspaceWorker", true), replica.rows("workspace")])
+      const workspace = workspaces.find(row => row.sourceId === workspaceId || row.id === workspaceId)
+      const preferred = workspace && "mainWorkerId" in workspace ? String(workspace.mainWorkerId ?? "") : undefined
+      const found = relevantWorkers(personal, assignments, workspaceId, replica.ownerId, preferred, String(workspace?.ownerId ?? ""))
+      if (!stopped) {
+        setWorkers(found)
+        setRegisteredEndpoints(registeredWorkerEndpoints(personal, assignments, replica.ownerId))
+        setDiscovered(true)
+      }
+    }
+    void discover().catch(() => {})
+    const timer = setInterval(() => { void discover().catch(() => {}) }, 2000)
+    return () => { stopped = true; clearInterval(timer) }
+  }, [replica, workspaceId])
+  const preferredEndpoint = workers.find(worker => worker.endpoint)?.endpoint ?? ""
+  useEffect(() => { setEndpoint(preferredEndpoint) }, [preferredEndpoint])
   const ingest = (next: DeviceWorkerState, saved: StoredConnection) => {
     const task = ingestion.current.then(async () => {
       const receipt = saved.receipt
@@ -149,7 +167,7 @@ export function NativeWorker({
     return task
   }
   useEffect(() => {
-    if (!connection) return
+    if (!connection || !discovered || blocked) { setState(undefined); return }
     let stopped = false,
       timer: ReturnType<typeof setTimeout> | undefined
     const poll = async () => {
@@ -163,13 +181,17 @@ export function NativeWorker({
         await ingest(next, connection)
         if (!stopped) {
           setState(next)
+          setAuthorizationMissing(false)
           setError("")
         }
       } catch (cause) {
-        if (!stopped)
+        if (!stopped) {
+          setState(undefined)
+          setAuthorizationMissing(cause instanceof WorkerAuthorizationError)
           setError(
             cause instanceof Error ? cause.message : "Worker není dostupný.",
           )
+        }
       }
       if (!stopped)
         timer = setTimeout(() => {
@@ -181,7 +203,7 @@ export function NativeWorker({
       stopped = true
       clearTimeout(timer)
     }
-  }, [connection, replica, workspaceId])
+  }, [connection, replica, workspaceId, discovered, blocked])
   const connect = async () => {
     setPending(true)
     setError("")
@@ -191,6 +213,8 @@ export function NativeWorker({
         token: token.trim(),
         workspaceId,
       }
+      if (registeredConnectionBlocked(saved.endpoint, registeredEndpoints, workers))
+        throw new Error("Worker je vypnutý nebo nepatří tomuto workspace.")
       const next = await workerRequest(saved, replica.ownerId, workspaceId)
       const last = next.runs.at(-1)
       await save(
@@ -216,7 +240,7 @@ export function NativeWorker({
     }
   }
   const send = async () => {
-    if (!connection || !state) return
+    if (!connection || !state || blocked) return
     setPending(true)
     setError("")
     try {
@@ -275,7 +299,7 @@ export function NativeWorker({
     }
   }
   const action = async (decision?: "allow" | "deny") => {
-    if (!connection?.receipt) return
+    if (!connection?.receipt || blocked) return
     setPending(true)
     try {
       const run = state?.runs.find(
@@ -318,6 +342,14 @@ export function NativeWorker({
     styles.input,
     { color: palette.text, borderColor: palette.border },
   ]
+  const connectionLabel = (() => {
+    if (blocked) return "Uložený worker je vypnutý nebo nepatří tomuto workspace"
+    if (connection === undefined || !discovered) return "Načítám připojení…"
+    if (connection) return authorizationMissing
+      ? "Worker nalezen · chybí povolení zařízení" : "Worker je nedostupný"
+    return workers.length ? "Worker nalezen · chybí povolení zařízení"
+      : "Pro tento workspace nebyl nalezen zapnutý worker"
+  })()
   return (
     <>
       {visible && (
@@ -332,6 +364,7 @@ export function NativeWorker({
             },
           ]}
         >
+          {!!workers.length && <Text style={{ color: palette.muted }}>{workers.map(worker => worker.name).join(", ")}</Text>}
           {!!error && (
             <Text
               accessibilityRole="alert"
@@ -366,14 +399,10 @@ export function NativeWorker({
               />
             </View>
           )}
-          {!connection || !state ? (
+          {!connection || !state || blocked ? (
             <View style={[styles.row, { justifyContent: "space-between" }]}>
               <Text style={{ color: palette.muted }}>
-                {connection === undefined
-                  ? "Načítám připojení…"
-                  : connection
-                    ? "Worker je nedostupný"
-                    : "Připoj worker a začni tvořit"}
+                {connectionLabel}
               </Text>
               <Button label="Nastavit worker" onPress={() => setConfig(true)} />
             </View>
@@ -452,10 +481,10 @@ export function NativeWorker({
         visible={config}
         close={() => setConfig(false)}
       >
-        {connection ? (
+        {connection && !authorizationMissing ? (
           <>
             <Text style={[styles.heading, { color: palette.text }]}>
-              Připojený worker
+              {workers.find(worker => worker.endpoint === connection.endpoint)?.name ?? "Připojený worker"}
             </Text>
             <Text selectable style={{ color: palette.muted }}>
               {connection.endpoint}
@@ -477,7 +506,7 @@ export function NativeWorker({
                 label="Zapomenout worker"
                 disabled={pending}
                 onPress={() => {
-                  void forgetWorkerCredentials(replica.ownerId).then(
+                  void forgetWorkerCredentials(replica.ownerId, workspaceId).then(
                     () => {
                       vaultGeneration.current = workerVaultGeneration()
                       setConnection(null)
@@ -491,7 +520,8 @@ export function NativeWorker({
           </>
         ) : (
           <>
-            <Text style={[styles.body, { color: palette.muted }]}>
+            {workers.map(worker => <Button key={worker.id} label={`${worker.name}${worker.endpoint ? "" : " · HTTPS adresa chybí"}`} disabled={!worker.endpoint} onPress={() => setEndpoint(worker.endpoint!)} />)}
+            <Text style={[styles.body, { color: palette.muted }]} >
               Připoj zařízení pomocí samostatného povolení pro tento účet a
               workspace. Hlavní token workeru zde nefunguje.
             </Text>

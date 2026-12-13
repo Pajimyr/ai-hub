@@ -1,10 +1,12 @@
+import { registeredWorkerEndpoints, registeredConnectionBlocked, relevantWorkers } from "./src/worker-discovery.ts"
+import { parseConnections } from "./src/connection-store.ts"
 import { libraryRows, plainPreview, threadActivity } from "./src/library.ts"
 import { writeDraft } from "./src/drafts.ts"
 import { CredentialQueue } from "./src/credential-queue.ts"
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
 import { deviceHash } from "../desktop/src/server/device-worker.ts"
-import { workerRequest } from "./src/worker-client.ts"
+import { WorkerAuthorizationError, workerRequest } from "./src/worker-client.ts"
 import { installPolyfills } from "@evolu/common-mobile/polyfills"
 installPolyfills()
 import * as E from "@evolu/common-mobile"
@@ -84,6 +86,37 @@ assert.equal(drafts.get(undefined), "new conversation")
 assert.equal(drafts.get("thread-a") ?? "", "")
 console.log("PASS drafts and asynchronous clearing are isolated by thread, including new compose")
 
+// Synthetic desktop registration payloads, including deliberately broad credentials.
+const registered = [
+  { id: "stable-hp", backendId: "hp", ownerId: "account", name: "HP", enabled: 1, endpoint: "https://hp.example.com", payload: JSON.stringify({ workspaces: ["team"], token: "broad-secret" }) },
+  { id: "personal", ownerId: "account", name: "Personal", enabled: 1, endpoint: "http://localhost:4318" },
+  { id: "disabled", ownerId: "account", name: "Disabled", enabled: 0 },
+  { id: "foreign", ownerId: "other", name: "Unrelated", enabled: 1 },
+]
+const assignments = [{ workerId: "stable-hp", workspaceId: "stable-team", name: "HP", payload: JSON.stringify({ workspaceId: "team", workerId: "hp" }), connection: JSON.stringify({ enabled: true, endpoint: "https://hp.example.com", token: "broad-secret" }) }]
+assert.deepEqual(relevantWorkers(registered, assignments, "team", "account"), [
+  { id: "hp", name: "HP", endpoint: "https://hp.example.com" }, { id: "personal", name: "Personal", endpoint: undefined },
+])
+assert.deepEqual(relevantWorkers(registered, assignments, "different", "account").map(w => w.name), ["Personal"])
+assert(!JSON.stringify(relevantWorkers(registered, assignments, "team", "account")).includes("secret"))
+assert.equal(relevantWorkers([], assignments, "team", "account")[0]?.name, "HP")
+assert.equal(relevantWorkers([{ ...registered[0], enabled: 0 }], assignments, "team", "account").length, 0)
+assert(registeredConnectionBlocked("https://hp.example.com", ["https://hp.example.com"], relevantWorkers(registered, assignments, "different", "account")))
+assert(!registeredConnectionBlocked("https://legacy.example.com", ["https://hp.example.com"], []))
+assert.equal(relevantWorkers([], [{ ...assignments[0], ownerId: "unrelated-owner" }], "team", "account", undefined, "team-owner").length, 0)
+const disabledShared = [{ ...assignments[0], connection: JSON.stringify({ enabled: false, endpoint: "https://shared.example.com" }) }]
+assert(registeredConnectionBlocked("https://shared.example.com", registeredWorkerEndpoints([], disabledShared, "account"), relevantWorkers([], disabledShared, "team", "account")))
+assert.equal(relevantWorkers(registered, [{ workerId: "stable-hp", workspaceId: "team" }], "team", "account").filter(worker => worker.name === "HP").length, 1)
+const legacy = { endpoint: "https://hp.example.com", token: "device-only", workspaceId: "team", receipt: { runId: "pending", threadId: "thread", createdAt: 123 } }
+assert.throws(() => parseConnections('{"version":3}'))
+assert.throws(() => parseConnections(JSON.stringify({ version: 2, connections: { other: legacy } })))
+const migrated = parseConnections(JSON.stringify(legacy))
+migrated.connections.other = { endpoint: "https://other.example.com", token: "other-device", workspaceId: "other" }
+assert.deepEqual(parseConnections(JSON.stringify(migrated)).connections.team, legacy)
+delete migrated.connections.other
+assert.deepEqual(parseConnections(JSON.stringify(migrated)).connections.team?.receipt, legacy.receipt)
+console.log("PASS scoped worker discovery excludes unrelated/disabled workers and broad credentials; legacy vault migration preserves grants and receipts across workspaces")
+
 const credentials = new CredentialQueue()
 let storedCredential: string | undefined, enter!: () => void, release!: () => void
 const entered = new Promise<void>(resolve => { enter = resolve })
@@ -113,6 +146,10 @@ try {
   await desktop.write("local", "workspaces.json", JSON.stringify({ accounts: [{ id: E.createAppOwner(secret).id, name: "Synthetic", firstName: "Test", lastName: "Account", nickname: "Synthetic" }], workspaces: ["local", "team"].map(id => ({ id, name: `Synthetic ${id}`, kind: id === "local" ? "local" : "server", members: { [E.createAppOwner(secret).id]: "owner" }, invitations: [], resources: { mcps: [], skills: [], sources: [], maxMode: "full" }, pipelines: [] })), actors: {} }))
   await desktop.write("local", "data.json", JSON.stringify({ projects: [], threads: [{ id: "synthetic-thread", title: "Relay proof", messages: [{ id: "synthetic-message", role: "user", text: "Encrypted conversation" }] }], settings: { theme: "dark", sendKey: "enter", systemPrompt: "private settings" } }))
   await desktop.write("workspaces/team", "data.json", JSON.stringify({ projects: [], threads: [{ id: "team-thread", title: "Shared conversation", messages: [{ id: "team-message", role: "user", text: "Shared encrypted conversation" }] }], settings: { theme: "dark", sendKey: "enter", systemPrompt: "team private settings" } }))
+  await desktop.write("local", "workers.json", JSON.stringify({ workers: [
+    { id: "registered-hp", ownerId: E.createAppOwner(secret).id, name: "Registered HP", enabled: true, local: false, endpoint: "https://registered-hp.example.com", token: "synthetic-coordinator-never-import", workspaces: ["team"], approved: ["team"], roots: [root], providers: ["claude"], capacity: 1 },
+    { id: "other-workspace", ownerId: E.createAppOwner(secret).id, name: "Other workspace", enabled: true, local: false, workspaces: ["unrelated"], roots: [], providers: [], capacity: 1 },
+  ], jobs: [] }))
   const invitation = await desktop.exportInvitation("team", "Synthetic team")
   mobile = await openMobileReplica(mnemonic, [relay.url], driver, lockManager)
   const wait = async (label: string, predicate: () => Promise<boolean>) => {
@@ -128,6 +165,10 @@ try {
   await wait("shared workspace and derived settings shards", async () => {
     await mobile!.refreshOwners()
     return (await mobile!.rows("message")).some(row => "text" in row && row.text === "Shared encrypted conversation") && (await mobile!.rows("settings")).length === 2
+  })
+  await wait("desktop worker registration and workspace assignment → mobile discovery without coordinator credentials", async () => {
+    const found = relevantWorkers(await mobile!.rows("worker"), await mobile!.rows("workspaceWorker"), "team", mobile!.ownerId)
+    return found.some(worker => worker.name === "Registered HP" && worker.endpoint === "https://registered-hp.example.com") && !found.some(worker => worker.name === "Other workspace") && !JSON.stringify(found).includes("coordinator")
   })
   const view = await readReplicaView(mobile)
   assert.equal(view.profile?.nickname, "Synthetic")
@@ -161,6 +202,9 @@ try {
   executionWorker.stderr!.on("data", data => { workerLogs += String(data) })
   await wait("independent worker starts without Electron/Hub", async () => !!workerUrl)
   const connection = { endpoint: workerUrl, token: "synthetic-device-token" }
+  await assert.rejects(workerRequest({ ...connection, token: "synthetic-admin-token" }, mobile.ownerId, "team"), WorkerAuthorizationError)
+  await assert.rejects(workerRequest(connection, mobile.ownerId, "different"), WorkerAuthorizationError)
+  console.log("PASS mobile distinguishes device authorization from missing worker and refuses coordinator tokens or other workspace grants")
   let workerState = await workerRequest(connection, mobile.ownerId, "team", { action: "submit", turn: { ...nativeTurn, version: 1, accountId: mobile.ownerId, instructions: await mobile.instructions("team", "native-thread") } })
   await wait("native client invokes scoped worker protocol and receives completed output", async () => {
     workerState = await workerRequest(connection, mobile!.ownerId, "team")
