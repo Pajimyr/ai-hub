@@ -2,6 +2,46 @@
 
 Lokální webové rozhraní pro **Claude Code** a **Codex** na jednom místě. Obě CLI běží jako plnohodnotní agenti: spouštějí příkazy, čtou a upravují soubory, používají tvoje nastavení, MCP servery, `CLAUDE.md` / `AGENTS.md` a přihlášení. Frontend používá **Vite, React a TypeScript**, backend používá Node HTTP server a Effect router. Oxlint pro lintování.
 
+## Monorepo
+
+| Balíček | Obsah | Vývoj |
+| --- | --- | --- |
+| `apps/desktop` | Electron, webové rozhraní, aplikační služby a worker | `npm run electron` nebo `npm run dev` |
+| `apps/mobile` | React Native v Expo Go s nativním Liquid Glass na podporovaném iOS | `npm run mobile` |
+
+Příkazy se spouštějí z kořene po jednom `npm ci`. Desktopové API a mobil sdílejí typy a reducer pro stream událostí z `apps/desktop/src/shared`.
+
+### Mobilní verze v Expo Go
+
+Mobil se páruje s běžícím Electronem přes HTTPS a pracuje se stejným účtem, úložištěm Evolu a workery. Nativně umí vybírat workspaces a workery, vyhledávat a používat thready, přidávat přílohy a zpracovávat průběžné odpovědi a schvalování. **Všechny funkce** otevře uvnitř aplikace stávající rozhraní pro správu projektů, workspace, rolí, pozvánek, workerů, workflow, relays a nástroje threadu. Registraci, obnovu účtu a správu samotné instalace Electronu prováděj na počítači.
+
+1. Na počítači nastav HTTPS přístup k `127.0.0.1:4319` přes reverzní proxy. Použij adresu, na kterou dosáhne i telefon, například hostname na soukromé síti. Proxy musí zachovat původní hlavičku `Host` a průběžně předávat stream událostí.
+2. Spusť Electron s tou adresou a otevři v něm svůj účet.
+
+   ```sh
+   AI_HUB_MOBILE_ORIGIN=https://hub.example.com npm run electron
+   ```
+
+3. V druhém terminálu spusť Metro a otevři QR kód v Expo Go. Pokud telefon na Metro přes LAN nedosáhne, použij `npm run mobile -- --tunnel`. Tunel Metro přenáší vývojový bundle. Připojení k Electronu používá HTTPS adresu z předchozího kroku.
+
+   ```sh
+   npm run mobile
+   ```
+
+4. V aplikaci zadej HTTPS adresu a párovací kód vypsaný Electronem. Nový start Electronu vytvoří nový kód.
+
+Například Caddy na počítači s Electronem může předávat požadavky takto.
+
+```caddyfile
+hub.example.com {
+    reverse_proxy 127.0.0.1:4319 {
+        flush_interval -1
+    }
+}
+```
+
+Párovací kód uděluje telefonu přístup k účtu a funkcím jeho workerů. Mobilní listener se spouští pouze s nastaveným `AI_HUB_MOBILE_ORIGIN` a naslouchá na loopbacku. Kontrola mobilu a produkční iOS bundle se spouští příkazem `npm run check:mobile`.
+
 ## Spuštění
 
 Potřebuje Node 24.20+ a přihlášené `claude` nebo `codex`. Bez nich jde UI vyzkoušet s providerem **Demo** (zpráva `/tool` ukáže schvalování).
@@ -26,7 +66,7 @@ npm run build
 npm start
 ```
 
-Build vytváří samostatný Node server v `dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
+Build vytváří samostatný Node server v `apps/desktop/dist/web`, včetně backendu, statických assetů a jeho závislostí. Pro spuštění mimo repozitář použij `HOSTNAME=127.0.0.1 PORT=4317 node apps/desktop/dist/web/server.js`. `npm run dev:web` je alias pro `npm run dev`. Kontrola: `npm run check`.
 
 ### Self-hosted instalace
 
@@ -97,6 +137,8 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 ```
 
 ### Struktura a ověření
+
+Níže uvedené cesty jsou relativní k `apps/desktop`.
 
 - `src/web/main.tsx`: vstup React aplikace, HTML dokument je v `index.html`.
 - `src/web`: původní komponenty, hooky a nezměněné CSS.

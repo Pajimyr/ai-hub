@@ -5,7 +5,9 @@ data/
 .env.*
 *.log
 release/
-public/generated/
+**/public/generated/
 *.tsbuildinfo
 playwright-report/
 test-results/
+
+.expo/
