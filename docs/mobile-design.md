@@ -10,6 +10,8 @@ References inspected before implementation:
 
 The restore screen keeps the mnemonic secure and the relay behind an advanced
 control. The library separates search and workspace selection from conversations.
+Compact library rows use one scoped message index and real activity timestamps when available. Previews strip Markdown syntax; the floating compose action stays clear of the last row. Drafts are held independently per thread, including the new-thread draft.
+
 A thread fills the screen, with edge-swipe/back navigation, selectable native
 Markdown, horizontally scrolling code, and a pinned expanding composer. Reading
 older messages suppresses automatic scrolling; the latest-message control restores

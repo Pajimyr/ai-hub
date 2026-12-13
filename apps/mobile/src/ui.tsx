@@ -127,6 +127,7 @@ export function Button({
         style={{
           color: primary ? palette.background : palette.accent,
           fontWeight: "600",
+          textAlign: "center",
         }}
       >
         {label}
@@ -159,6 +160,7 @@ export const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
     justifyContent: "center",
+    alignItems: "center",
   },
   input: {
     padding: 12,
@@ -260,6 +262,7 @@ export function Sheet({
           />
         </View>
         <ScrollView
+          style={{ flex: 1 }}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
           contentContainerStyle={[styles.content, { paddingBottom: 44 }]}

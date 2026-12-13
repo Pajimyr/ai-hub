@@ -1,3 +1,5 @@
+import { libraryRows, plainPreview, threadActivity } from "./src/library.ts"
+import { writeDraft } from "./src/drafts.ts"
 import { CredentialQueue } from "./src/credential-queue.ts"
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
@@ -52,6 +54,35 @@ assert.equal(display.workspaces.length, 1)
 assert.equal(display.threads.length, 2)
 assert.deepEqual(display.threads.map(t => t.scope), ["local", "workspaces/team"])
 console.log("PASS library deduplicates subscribed sources without merging workspace scopes")
+
+assert.equal(plainPreview("## **Odpověď**\n```ts\nconst answer = 42\n```\n[Dokumentace](https://example.com)"), "Odpověď const answer = 42 Dokumentace")
+assert.equal(threadActivity('{"updatedAt":200,"createdAt":100,"token":"excluded"}'), 200)
+assert.equal(threadActivity('{"createdAt":100}'), 100)
+assert.equal(threadActivity("incomplete"), undefined)
+const library = libraryRows({ threads: [
+  { id: "old", title: "Older", scope: "local", updatedAt: 10 },
+  { id: "same", title: "Recent", scope: "local", updatedAt: 20 },
+  { id: "unknown", title: "No timestamp", scope: "local" },
+  { id: "same", title: "Other workspace", scope: "workspaces/team", updatedAt: 30 },
+], messages: [
+  { id: "a", threadId: "same", scope: "local", text: "**Latest**", position: 2, role: "assistant" },
+  { id: "b", threadId: "same", scope: "local", text: "Older", position: 1, role: "user" },
+  { id: "c", threadId: "same", scope: "workspaces/team", text: "Must stay scoped", position: 99, role: "assistant" },
+]}, "local")
+assert.deepEqual(library.map(row => row.id), ["same", "old", "unknown"])
+assert.equal(library[0]?.preview, "Latest")
+console.log("PASS library previews strip Markdown, stay scoped and sort by real activity")
+let drafts: ReadonlyMap<string | undefined, string> = new Map()
+drafts = writeDraft(drafts, undefined, "new conversation")
+drafts = writeDraft(drafts, "thread-a", "first draft")
+assert.equal(drafts.get("thread-b") ?? "", "")
+drafts = writeDraft(drafts, "thread-b", "second draft")
+// A send completing after navigation clears only the key captured by that send.
+drafts = writeDraft(drafts, "thread-a", "")
+assert.equal(drafts.get("thread-b"), "second draft")
+assert.equal(drafts.get(undefined), "new conversation")
+assert.equal(drafts.get("thread-a") ?? "", "")
+console.log("PASS drafts and asynchronous clearing are isolated by thread, including new compose")
 
 const credentials = new CredentialQueue()
 let storedCredential: string | undefined, enter!: () => void, release!: () => void

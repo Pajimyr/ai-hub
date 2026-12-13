@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Text, TextInput, View } from "react-native"
 import * as SecureStore from "expo-secure-store"
+import { writeDraft } from "./drafts"
 import { randomUUID } from "expo-crypto"
 import type { DeviceWorkerState } from "../../desktop/src/shared/device-worker"
 import type { MobileReplica } from "./evolu-runtime"
@@ -38,7 +39,13 @@ export function NativeWorker({
   const [state, setState] = useState<DeviceWorkerState>()
   const [endpoint, setEndpoint] = useState("")
   const [token, setToken] = useState("")
-  const [prompt, setPrompt] = useState("")
+  const [drafts, setDrafts] = useState<ReadonlyMap<string | undefined, string>>(
+    () => new Map(),
+  )
+  const prompt = drafts.get(threadId) ?? ""
+  // Each render captures its thread key, including asynchronous send completion.
+  const setPrompt = (text: string) =>
+    setDrafts((current) => writeDraft(current, threadId, text))
   const [model, setModel] = useState("default")
   const [root, setRoot] = useState<string>()
   const [provider, setProvider] = useState<"claude" | "codex">()

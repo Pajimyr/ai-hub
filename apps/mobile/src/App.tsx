@@ -33,6 +33,7 @@ import {
   styles,
   usePalette,
 } from "./ui"
+import { libraryRows } from "./library"
 import { Markdown } from "./Markdown"
 import { parseRelay } from "./identity"
 
@@ -157,6 +158,7 @@ function Restore({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={[
           styles.content,
           { flexGrow: 1, justifyContent: "center" },
@@ -182,10 +184,10 @@ function Restore({
           AI HUB
         </Text>
         <Text style={[styles.title, { color: palette.text }]}>
-          Tvůj prostor.\nTvoje myšlenky.
+          Obnovit účet
         </Text>
         <Text style={[styles.body, { color: palette.muted }]}>
-          Vrať se ke svým konverzacím. Zadej obnovovací frázi svého Evolu účtu.
+          Zadej obnovovací frázi svého Evolu účtu.
         </Text>
         <TextInput
           accessibilityLabel="Mnemonic"
@@ -220,20 +222,16 @@ function Restore({
           />
         )}
         <Text style={{ color: palette.muted }}>
-          Identita zůstává v SecureStore tohoto zařízení. Konverzace se při
-          každém spuštění znovu načítají z relaye; offline archiv zatím není
-          dostupný.
+          Identita zůstává v zabezpečeném úložišti tohoto zařízení.
         </Text>
-        <Glass style={styles.glass}>
-          <Button
-            primary
-            label={pending ? "Otevírám…" : "Obnovit účet"}
-            disabled={pending || !mnemonic.trim()}
-            onPress={() => {
-              void restore()
-            }}
-          />
-        </Glass>
+        <Button
+          primary
+          label={pending ? "Otevírám…" : "Obnovit účet"}
+          disabled={pending || !mnemonic.trim()}
+          onPress={() => {
+            void restore()
+          }}
+        />
         {!!error && (
           <Text accessibilityRole="alert" style={{ color: palette.danger }}>
             {error}
@@ -354,7 +352,10 @@ function Hub({
     setShowLatest(false)
     setScreen("thread")
   }
-  const filtered = threads.filter((item) =>
+  const filtered = libraryRows(
+    view ?? { threads: [], messages: [] },
+    scope,
+  ).filter((item) =>
     item.title.toLocaleLowerCase("cs").includes(query.toLocaleLowerCase("cs")),
   )
   return (
@@ -396,7 +397,7 @@ function Hub({
           accessibilityRole="button"
           accessibilityLabel="Vybrat workspace"
           onPress={() => setSheet("workspace")}
-          style={{ flex: 1, padding: 12 }}
+          style={{ flex: 1, minWidth: 0, padding: 12 }}
         >
           <Text
             numberOfLines={1}
@@ -466,8 +467,13 @@ function Hub({
             </View>
           </View>
           <ScrollView
-            contentContainerStyle={styles.content}
+            style={{ flex: 1 }}
+            contentContainerStyle={[
+              styles.content,
+              { gap: 0, paddingTop: 14, paddingBottom: 96 },
+            ]}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
           >
             {!view ? (
               <>
@@ -499,25 +505,23 @@ function Hub({
                     fontSize: 12,
                     fontWeight: "600",
                     letterSpacing: 1.5,
+                    marginBottom: 8,
                   }}
                 >
                   VŠECHNY KONVERZACE · {filtered.length}
                 </Text>
                 {filtered.map((item) => {
-                  const history = view.messages.filter(
-                    (m) => m.threadId === item.id && m.scope === scope,
-                  )
                   return (
                     <Pressable
                       key={item.id}
                       accessibilityRole="button"
                       onPress={() => open(item.id)}
                       style={({ pressed }) => ({
-                        paddingVertical: 17,
+                        paddingVertical: 12,
                         borderBottomWidth: 0.5,
                         borderColor: palette.border,
                         opacity: pressed ? 0.5 : 1,
-                        gap: 7,
+                        gap: 4,
                       })}
                     >
                       <View style={[styles.row, { flexWrap: "nowrap" }]}>
@@ -527,7 +531,7 @@ function Hub({
                           color={palette.muted}
                         />
                         <Text
-                          numberOfLines={2}
+                          numberOfLines={1}
                           style={{
                             flex: 1,
                             color: palette.text,
@@ -547,16 +551,7 @@ function Hub({
                           lineHeight: 20,
                         }}
                       >
-                        {history.at(-1)?.text || "Zatím bez zpráv"}
-                      </Text>
-                      <Text
-                        style={{
-                          color: palette.muted,
-                          marginLeft: 30,
-                          fontSize: 12,
-                        }}
-                      >
-                        {history.length} zpráv · {workspace?.name}
+                        {item.preview || "Zatím bez zpráv"}
                       </Text>
                     </Pressable>
                   )
@@ -565,14 +560,40 @@ function Hub({
             )}
           </ScrollView>
           <Glass
-            style={[styles.glass, { marginHorizontal: 22, marginBottom: 12 }]}
+            style={{
+              position: "absolute",
+              right: 22,
+              bottom: 16,
+              width: 52,
+              height: 52,
+              borderRadius: 26,
+              borderWidth: 0.5,
+              borderColor: palette.border,
+              shadowColor: "#000",
+              shadowOpacity: 0.12,
+              shadowRadius: 12,
+              shadowOffset: { width: 0, height: 4 },
+            }}
           >
-            <Button
-              primary
-              label="Nová konverzace"
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Nová konverzace"
+              accessibilityState={{ disabled: !workspace }}
               disabled={!workspace}
               onPress={() => open()}
-            />
+              style={({ pressed }) => ({
+                flex: 1,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: !workspace || pressed ? 0.5 : 1,
+              })}
+            >
+              <Icon
+                name="square.and.pencil"
+                fallback="✎"
+                color={palette.accent}
+              />
+            </Pressable>
           </Glass>
         </>
       ) : (
@@ -589,6 +610,7 @@ function Hub({
             </Text>
           </View>
           <ScrollView
+            style={{ flex: 1 }}
             key={threadId ?? "new"}
             ref={scroll}
             keyboardDismissMode="interactive"

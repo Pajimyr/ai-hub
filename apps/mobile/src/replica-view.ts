@@ -1,9 +1,10 @@
+import { threadActivity } from "./library"
 import type { MobileReplica } from "./evolu-runtime"
 
 export type ReplicaView = {
   profile?: { firstName: string; lastName: string; nickname: string }
   workspaces: { id: string; name: string; kind: string }[]
-  threads: { id: string; title: string; scope: string }[]
+  threads: { id: string; title: string; scope: string; updatedAt?: number }[]
   messages: {
     id: string
     threadId: string
@@ -68,6 +69,7 @@ export async function readReplicaView(
               {
                 id: text(row.sourceId),
                 title: text(row.title),
+                updatedAt: threadActivity(row.payload),
                 scope: text(row.scope).replace(/:data\.json:threads$/, ""),
               },
             ]
