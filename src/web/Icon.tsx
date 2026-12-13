@@ -1,5 +1,13 @@
 // Lucide icons, drawn inline so the app needs no icon package. Stroke 1.75 comes from the CSS.
 const paths = {
+  workflow: <><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /><path d="M6.5 10v4a3.5 3.5 0 0 0 3.5 3.5h4" /></>,
+  webhook: <><path d="M8.8 8a4 4 0 1 1 7.1-1M11 6l-5 9m-3-2a4 4 0 1 0 7 3h7m-2.5 3.5A4 4 0 1 0 17 12l-3.5-6" /><path d="M12 5h.01M6 16h.01M18 16h.01" /></>,
+  tool: <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-7.2 7.2a2.1 2.1 0 0 1-3-3l7.2-7.2a6 6 0 0 1 7.9-7.9Z" />,
+  code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" />,
+  output: <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5m-6-5h11" />,
+  expand: <path d="M15 4h5v5M4 15v5h5M20 4l-6 6M4 20l6-6" />,
+  fit: <><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3" /><rect x="8" y="9" width="8" height="6" rx="1" /></>,
+  minus: <path d="M5 12h14" />,
   loader: <path d="M12 2a10 10 0 1 0 10 10" />,
   checks: <><path d="m18 6-7 7-3-3M22 10l-7 7-3-3M2 12l5 5 3-3" /></>,
   monitor: <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></>,

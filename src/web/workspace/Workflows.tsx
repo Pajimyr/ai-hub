@@ -338,6 +338,12 @@ function EditorPane(props: EditorProps) {
     card.classList.add("wf-arrived")
     setTimeout(() => card.classList.remove("wf-arrived"), 1800)
   }, [view])
+  const viewSwitch = (
+    <div className="wfc-switch" role="group" aria-label="Zobrazení workflow">
+      <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}><Icon name="workflow" size="s" />Canvas</button>
+      <button type="button" aria-pressed={view === "form"} onClick={() => setView("form")}><Icon name="sliders" size="s" />Formulář</button>
+    </div>
+  )
   return (
     <>
       <Hero
@@ -346,14 +352,7 @@ function EditorPane(props: EditorProps) {
         badges={<><Badge tone={draft.enabled ? "ok" : "off"}>{draft.enabled ? "Zapnuto" : "Vypnuto"}</Badge>{dirty && <Badge tone="warn">Neuložené změny</Badge>}</>}
       />
       <div className="wk-scroll">
-        <div className="wfc-switch-row">
-          <div className="wfc-switch" role="group" aria-label="Zobrazení workflow">
-            <button type="button" aria-pressed={view === "canvas"} onClick={() => setView("canvas")}>Canvas</button>
-            <button type="button" aria-pressed={view === "form"} onClick={() => setView("form")}>Formulář</button>
-          </div>
-          <span className="wfc-switch-hint">{view === "canvas" ? "Přehled aktuální rozpracované definice. Úpravy se dělají ve formuláři." : "Canvas ukazuje stejnou rozpracovanou definici jako graf."}</span>
-        </div>
-        {view === "canvas" && <WorkflowCanvas draft={draft} issues={issues} manager={manager} onEdit={edit}
+        {view === "form" ? viewSwitch : <WorkflowCanvas key={definition?.id} viewSwitch={viewSwitch} draft={draft} issues={issues} manager={manager} onEdit={edit}
           lastRun={latest ? { label: runLabel[latest.status] ?? latest.status, tone: runTone(latest.status), at: when(latest.createdAt), revision: latest.definition.revision } : undefined} />}
         {definition && <RunPanel definition={definition} dirty={dirty} ready={Boolean(state.mainWorkerId)} busy={busy} path={path} run={run} load={load} onSetup={onSetup} />}
         {!manager && <Callout>Úpravy workflow provádí správce workspace. Uložené workflow můžeš spustit.</Callout>}

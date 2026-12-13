@@ -343,6 +343,15 @@ it("moves focus between canvas nodes with arrow keys", async () => {
     items[1]!.focus()
     await act(async () => items[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })))
     expect(document.activeElement).toBe(items[2])
+    await press(ui.host, "Krok 1: first")
+    await act(async () => items[2]!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })))
+    expect(items[3]!.getAttribute("aria-pressed")).toBe("true")
+    await press(ui.host, "Přejít na krok first")
+    expect(items[2]!.getAttribute("aria-pressed")).toBe("true")
+    expect(ui.host.querySelector(".wfc-detail")!.textContent).toContain("sample/echo")
+    await press(ui.host, "Zavřít detail")
+    expect(document.activeElement).toBe(items[2])
+    expect(items[2]!.getAttribute("aria-pressed")).toBe("false")
   } finally { await ui.close() }
 })
 
