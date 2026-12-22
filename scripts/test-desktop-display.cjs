@@ -19,7 +19,10 @@ app.on("browser-window-created", (_event, window) => {
       assert.equal(app.commandLine.getSwitchValue("ozone-platform"), "x11")
       assert.equal(window.webContents.getLastWebPreferences().sandbox, true)
       for (let attempt = 0; attempt < 100; attempt++) {
-        if (await window.webContents.executeJavaScript('document.querySelector("h1")?.textContent === "Vítej v AI Hubu"')) {
+        // The registration step of the onboarding: heading, profile fields and the register action.
+        if (await window.webContents.executeJavaScript(`document.querySelector("h1")?.textContent === "Vítej v AI Hubu"
+          && ["given-name", "family-name", "nickname"].every(name => document.querySelectorAll("input[autocomplete=" + name + "]").length === 1)
+          && Array.from(document.querySelectorAll("button")).some(button => button.textContent.trim() === "Registrovat nový účet")`)) {
           await new Promise(done => setTimeout(done, 1000))
           assert.equal(window.isDestroyed(), false)
           completed = true
