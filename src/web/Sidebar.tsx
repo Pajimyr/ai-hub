@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject, type ReactNode } from "react"
 import type { Activity, Approval, ProjectInfo, Thread, UpdateThreadBody } from "../shared/schema.ts"
-import { badgeOf, groupThreads, sectionOf, type Badge, type Section } from "../shared/threads.ts"
+import { badgeOf, groupThreads, isRunning, sectionOf, type Badge, type Section } from "../shared/threads.ts"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { DuchIcon } from "./DuchIcon.tsx"
 import { Icon } from "./Icon.tsx"
@@ -35,7 +35,6 @@ interface Props {
   readonly onSelect: (id: string) => void
   readonly onNewThread: (anchor: Anchor) => void
   readonly onOrganize: Organize
-  readonly onHide: () => void
   readonly onSettings: () => void
   /** Leaves the open thread and shows the workspace dashboard. */
   readonly onDashboard: () => void
@@ -52,6 +51,8 @@ interface RowProps {
   readonly profile: string | undefined
   readonly now: number
   readonly selected: boolean
+  /** One line instead of two: pinned, snoozed and settled rows of the boosted sidebar. */
+  readonly compact: boolean
   readonly menuOpen: boolean
   readonly dragging: boolean
   readonly marked: boolean
@@ -76,6 +77,7 @@ function ThreadRow({
   profile,
   now,
   selected,
+  compact,
   menuOpen,
   dragging,
   marked,
@@ -104,7 +106,7 @@ function ThreadRow({
   }
   return (
     <div
-      className={["row", needs && "attn", menuOpen && "menuopen", dragging && "drag", marked && "ins"].filter(Boolean).join(" ")}
+      className={["row", compact && "compact", needs && "attn", menuOpen && "menuopen", dragging && "drag", marked && "ins"].filter(Boolean).join(" ")}
       data-thread-id={thread.id}
       role="button"
       tabIndex={0}
@@ -134,6 +136,19 @@ function ThreadRow({
       onDragOver={() => section === "pinned" && onDragOverRow()}
       onDrop={onDropBefore}
     >
+      {compact ? (
+        <div className="main">
+          {section === "pinned" && (
+            <span className={`thread-state ${state}`}>
+              <Icon name={state === "working" ? "loader" : state === "done" ? "check" : state === "failed" || state === "approval" ? "warn" : state === "idle" ? "circle-check" : "bell"} size="x" />
+            </span>
+          )}
+          <span className="t">{thread.title}</span>
+          {section === "pinned" && <span className="thread-pj">{project}</span>}
+          <time className="thread-age">{section === "snoozed" && thread.snoozedUntil ? when(thread.snoozedUntil) : age}</time>
+          {snippet && <span className="snippet">{snippet}</span>}
+        </div>
+      ) : (
       <div className="main">
         <div className="thread-title-line">
           <span className="t">{thread.title}</span>
@@ -151,6 +166,7 @@ function ThreadRow({
         </div>
         {snippet && <span className="snippet">{snippet}</span>}
       </div>
+      )}
       <div className="slot">
         <span className="acts">
           {section === "settled" ? (
@@ -242,7 +258,6 @@ export function Sidebar({
   onSelect,
   onNewThread,
   onOrganize,
-  onHide,
   onSettings,
   onDashboard
 }: Props) {
@@ -347,7 +362,7 @@ export function Sidebar({
   const dragged = drag ? threads.find((t) => t.id === drag) : undefined
   const draggedFrom = dragged ? sectionOf(dragged, now) : undefined
 
-  const rows = (list: ReadonlyArray<Thread>, section: Section) =>
+  const rows = (list: ReadonlyArray<Thread>, section: Section, compact = false) =>
     list.map((thread) => (
       <ThreadRow
         key={thread.id}
@@ -362,6 +377,7 @@ export function Sidebar({
           return { worker: name, localWorker: local, profile }
         })()}
         selected={thread.id === selectedId}
+        compact={compact}
         menuOpen={menu?.thread.id === thread.id}
         dragging={drag === thread.id}
         marked={section === "pinned" && drag !== undefined && before === thread.id && drag !== thread.id}
@@ -400,7 +416,7 @@ export function Sidebar({
     const verb = over === section && draggedFrom ? verbFor(draggedFrom, section) : undefined
     const inner = (
       <>
-        {shelf && <Icon name={shelf === "working" ? "loader" : shelf === "snoozed" ? "clock" : "checks"} size="s" className={shelf === "working" ? "working-spinner" : undefined} />}
+        {shelf && <Icon name={shelf === "working" ? "loader" : shelf === "snoozed" ? "clock" : shelf === "pinned" ? "pin" : "checks"} size="s" className={shelf === "working" ? "working-spinner" : undefined} />}
         <span>{title}</span>
         {verb && <span className="verb">{verb}</span>}
         {count !== undefined && <span className="n">{count}</span>}
@@ -416,9 +432,10 @@ export function Sidebar({
     )
   }
 
-  const shelf = (key: "working" | "snoozed" | "settled", title: string, list: ReadonlyArray<Thread>, section: Section) => {
-    if (list.length === 0) return null
-    const open = searching || (shelves[key] ?? key !== "settled")
+  const shelf = (key: "pinned" | "working" | "snoozed" | "settled", title: string, list: ReadonlyArray<Thread>, section: Section) => {
+    const dropping = key === "pinned" && list.length === 0 && drag !== undefined
+    if (list.length === 0 && !dropping) return null
+    const open = searching || dropping || (shelves[key] ?? key !== "settled")
     const cut = key === "settled" && !moreSettled && !searching && list.length > SETTLED_SHOWN
     const shown = cut ? list.slice(0, SETTLED_SHOWN) : list
     return (
@@ -429,7 +446,8 @@ export function Sidebar({
         {head(section, title, list.length, key)}
         {open && (
           <div className="rows">
-            {rows(shown, section)}
+            {dropping && <div className="drop-ph">Přetáhni sem pro připnutí</div>}
+            {rows(shown, section, key !== "working")}
             {cut && (
               <button type="button" className="more" onClick={() => setMoreSettled(true)}>
                 Zobrazit další ({list.length - SETTLED_SHOWN})
@@ -441,45 +459,37 @@ export function Sidebar({
     )
   }
 
-  const nothing = sections.pinned.length + sections.active.length + sections.working.length + sections.snoozed.length + sections.settled.length === 0
+  // The boosted sidebar has no Active list: what runs is under Working (also while it waits for the user),
+  // the rest is pinned, snoozed or settled, and everything else is reached by search or the dashboard.
+  const results = searching ? sections.active.filter((t) => !isRunning(t)) : []
+  const working = [...sections.working, ...sections.active.filter(isRunning)]
+  const nothing = sections.pinned.length + results.length + working.length + sections.snoozed.length + sections.settled.length === 0
 
   return (
     <aside ref={sidebarRef} className="sidebar" aria-label="Thready">
       <div className="sb-head">
         {workspaceFooter ?? <div className="brand"><DuchIcon fast={false} size={22} />AI Hub</div>}
-        <button type="button" className="icon-btn" title="Zavřít sidebar (Esc)" aria-label="Zavřít sidebar" onClick={onHide}>
-          <Icon name="panel-close" />
-        </button>
+        <div className="sb-search-row">
+          <label className="search">
+            <Icon name="search" size="s" />
+            <input
+              ref={searchRef}
+              type="search"
+              aria-label="Hledat v threadech"
+              placeholder="Hledat thready"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return
+                event.stopPropagation()
+                setQuery("")
+              }}
+            />
+          </label>
+          <button type="button" className="icon-btn sb-new" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}><Icon name="edit" size="s" /></button>
+        </div>
       </div>
-      <button
-        type="button"
-        className="sb-nav"
-        aria-current={selectedId === undefined ? "page" : undefined}
-        title="Zpět na dashboard"
-        onClick={onDashboard}
-      >
-        <Icon name="grid" size="s" />
-        Dashboard
-      </button>
-      <div className="sb-search-row"><label className="search">
-        <Icon name="search" size="s" />
-        <input
-          ref={searchRef}
-          type="search"
-          aria-label="Hledat v threadech"
-          placeholder="Hledat thready"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return
-            event.stopPropagation()
-            setQuery("")
-          }}
-        />
-      </label>
-        <button type="button" className="icon-btn" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}><Icon name="edit" /></button>
-      </div>
-      <nav className="scroll" aria-label="Pinned a Active">
+      <nav className="scroll" aria-label="Thready workspace">
         {total === 0 ? (
           <p className="empty centered">
             Zatím žádné thready.
@@ -488,39 +498,36 @@ export function Sidebar({
           </p>
         ) : (
           <>
-            {(sections.pinned.length > 0 || searching === false) && (
-              <section
-                className={["sec", droppable("pinned") ? "can" : "", over === "pinned" ? "over" : "", sections.pinned.length === 0 && drag === undefined ? "hidden" : ""].filter(Boolean).join(" ")}
-                {...dropProps("pinned")}
-              >
-                {head("pinned", "Připnuté")}
-                <div className="rows">
-                  {sections.pinned.length === 0 && drag !== undefined && <div className="drop-ph">Přetáhni sem pro připnutí</div>}
-                  {rows(sections.pinned, "pinned")}
-                </div>
+            {shelf("pinned", "Připnuté", sections.pinned, "pinned")}
+            {results.length > 0 && (
+              <section className="sec shelf shelf-results">
+                <div className="sec-h"><Icon name="search" size="s" /><span>Výsledky</span><span className="n">{results.length}</span></div>
+                <div className="rows">{rows(results, "active")}</div>
               </section>
             )}
-            <section
-              className={["sec", droppable("active") ? "can" : "", over === "active" ? "over" : ""].filter(Boolean).join(" ")}
-              {...dropProps("active")}
-            >
-              {head("active", "Aktivní", sections.active.length)}
-              <div className="rows">
-                {rows(sections.active, "active")}
-              </div>
-            </section>
+            <div className="dock">
+              {shelf("working", "Working", working, "active")}
+              {shelf("snoozed", "Snoozed", sections.snoozed, "snoozed")}
+              {shelf("settled", "Settled", sections.settled, "settled")}
+            </div>
             {searching && nothing && <p className="empty">Nic nenalezeno pro „{query}“.</p>}
+            {!searching && nothing && <p className="empty">Nic neběží ani není připnuté. Ostatní thready najdeš na dashboardu nebo přes <kbd>Ctrl K</kbd>.</p>}
           </>
         )}
       </nav>
-      <div className="dock">
-        {shelf("working", "Working", sections.working, "active")}
-        {shelf("snoozed", "Snoozed", sections.snoozed, "snoozed")}
-        {shelf("settled", "Settled", sections.settled, "settled")}
-      </div>
       <div className="sb-account">
         <button type="button" className="account-profile" title={ui?.view.account.name ?? "Profil"} aria-label="Profil a nastavení účtu" onClick={onSettings}><Icon name="user" size="s" /></button>
-        <button type="button" className="icon-btn" aria-label="Nastavení" onClick={onSettings}><Icon name="settings" size="s" /></button>
+        <button
+          type="button"
+          className="sb-dashboard"
+          aria-current={selectedId === undefined ? "page" : undefined}
+          title="Zpět na dashboard"
+          onClick={onDashboard}
+        >
+          <Icon name="grid" size="s" />
+          Dashboard
+        </button>
+        <button type="button" className="icon-btn sb-settings" aria-label="Nastavení" onClick={onSettings}><Icon name="settings" size="s" /></button>
       </div>
       {menu?.kind === "snooze" && (
         <SnoozeMenu

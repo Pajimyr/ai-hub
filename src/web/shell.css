@@ -44,14 +44,69 @@ button.sb-chip:hover { background:var(--hover); color:var(--fg); }
   .sb-workspace-name { max-width:120px; }
 }
 
-/* The floating sidebar: 320px wide, 720px high at most, 6px from the left edge and from the status bar. */
-.sidebar-float { position:fixed; left:6px; bottom:34px; z-index:40; display:flex; width:min(320px, calc(100vw - 12px)); height:min(720px, calc(100dvh - 40px)); overflow:hidden; border:1px solid var(--input); border-radius:6px; background:var(--sidebar); box-shadow:var(--float-shadow); visibility:hidden; opacity:0; transform:translateY(8px); transition:opacity .14s ease, transform .14s ease, visibility 0s linear .14s; }
+/* The floating sidebar: 320px wide, as high as its content up to 720px, 6px from the left edge and from the status bar. */
+.sidebar-float { position:fixed; left:6px; bottom:34px; z-index:40; display:flex; flex-direction:column; width:min(320px, calc(100vw - 12px)); max-height:min(720px, calc(100dvh - 40px)); overflow:hidden; border:1px solid var(--input); border-radius:6px; background:var(--sidebar); box-shadow:var(--float-shadow); visibility:hidden; opacity:0; transform:translateY(8px); transition:opacity .14s ease, transform .14s ease, visibility 0s linear .14s; }
 .sidebar-float[data-open="true"] { visibility:visible; opacity:1; transform:none; transition:opacity .14s ease, transform .14s ease, visibility 0s; }
 @media (prefers-reduced-motion:reduce) { .sidebar-float, .sidebar-float[data-open="true"] { transition:none; transform:none; } }
-.sidebar-float > .sidebar { flex:1; width:100%; height:100%; background:none; border:0; }
+.sidebar-float > .sidebar { flex:0 1 auto; width:100%; min-height:0; background:none; border:0; }
 .sidebar .row[aria-current="true"] { background:light-dark(#e4e4e7, #242424); }
 .sidebar .thread-state.working, .sidebar .shelf-working .sec-h > svg:first-child { color:var(--state-work); }
 .sidebar .thread-state.done { color:var(--state-done); }
+
+/* Boosted sidebar (pen.dev "K Sidebar · Kompaktní"): one compact header, Pinned / Working / Snoozed / Settled
+   shelves in a single scroll, and the Dashboard link next to the account. */
+.sidebar .sb-head { flex:none; height:auto; min-height:0; flex-direction:column; align-items:stretch; gap:6px; padding:8px 10px; border-bottom:1px solid var(--border); }
+.sidebar .sb-head .brand { height:28px; padding:0 4px; font-size:13px; }
+.sb-head .workspace-bar { flex:none; height:28px; }
+.sb-head .workspace-trigger { height:28px; gap:8px; padding:0 4px; border-radius:4px; }
+.sb-head .workspace-trigger::before { display:block; border-radius:3px; }
+.sb-head .workspace-trigger .duch { display:none; }
+.sb-head .workspace-copy { flex-direction:row; align-items:baseline; gap:8px; }
+.sb-head .workspace-trigger-name { flex:none; max-width:60%; font-size:13px; font-weight:600; color:var(--fg); }
+.sb-head .ws-type { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:10.5px var(--font-mono); color:var(--icon-muted); }
+.sidebar .sb-search-row { gap:6px; padding:0; }
+.sidebar .sb-search-row .search { height:28px; padding:0 8px; gap:6px; border:1px solid var(--border); border-radius:4px; background:var(--card); color:var(--icon-muted); }
+.sidebar .sb-search-row .search input { font-size:12px; }
+.sb-new.icon-btn { flex:none; width:28px; height:28px; border-radius:4px; background:var(--raised); color:var(--soft); }
+.sb-new.icon-btn:hover { color:var(--fg); }
+
+.sidebar .scroll { flex:0 1 auto; min-height:0; overflow-y:auto; padding:8px 0; }
+.sidebar .dock { max-height:none; overflow:visible; padding:0; border-top:0; }
+.sidebar .dock:empty { display:none; }
+.sidebar .shelf-pinned + .dock, .sidebar .shelf-results + .dock { margin-top:6px; padding-top:8px; border-top:1px solid var(--border); }
+.sidebar .sec, .sidebar .sec.shelf { margin-top:0; }
+.sidebar .shelf .sec-h { height:26px; padding:0 14px; gap:10px; color:var(--soft); font-size:13px; }
+.sidebar .shelf .sec-h > svg:first-child { color:var(--muted); }
+.sidebar .shelf-pinned .sec-h > svg:first-child { color:var(--soft); }
+.sidebar .shelf .sec-h .n { color:var(--muted); font:11px var(--font-mono); }
+.sidebar .shelf .rows { padding:2px 10px 6px; }
+.sidebar .sec.over { background:var(--hover); }
+.sidebar .empty { margin:6px 14px; color:var(--muted); font-size:12px; line-height:1.5; }
+
+/* One-line rows: pinned (state, title, project, age) and snoozed / settled (title, when). */
+.sidebar .row.compact { min-height:30px; padding:0 8px; }
+.sidebar .row.compact .main { flex-direction:row; align-items:center; gap:8px; }
+.sidebar .row.compact .thread-state { height:auto; color:var(--icon-muted); }
+.sidebar .row.compact .thread-state.working { color:var(--state-work); }
+.sidebar .row.compact .thread-state.done { color:var(--state-done); }
+.sidebar .row.compact .thread-state.failed, .sidebar .row.compact .thread-state.approval { color:var(--red); }
+.sidebar .row.compact .thread-state.question, .sidebar .row.compact .thread-state.woke { color:var(--amber); }
+.sidebar .row.compact .t { font-weight:500; }
+.sidebar .row.compact .thread-pj { flex:none; max-width:30%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:11px; }
+.sidebar .row.compact .thread-age { flex:none; color:var(--icon-muted); font:10.5px var(--font-mono); }
+.sidebar .row.compact .slot { top:50%; transform:translateY(-50%); }
+.sidebar .row.compact:hover .thread-age, .sidebar .row.compact.menuopen .thread-age, .sidebar .row.compact:focus-visible .thread-age { visibility:hidden; }
+.sidebar .row.compact .snippet { display:none; }
+.sidebar .shelf-snoozed .row.compact, .sidebar .shelf-settled .row.compact { min-height:24px; padding:0 22px 0 29px; }
+.sidebar .shelf-snoozed .row.compact .t, .sidebar .shelf-settled .row.compact .t { font-size:12px; font-weight:400; color:var(--muted); }
+.sidebar .shelf-snoozed .row.compact:hover .t, .sidebar .shelf-settled .row.compact:hover .t, .sidebar .row.compact[aria-current="true"] .t { color:var(--fg); }
+.sidebar .shelf-snoozed .row.compact .thread-age, .sidebar .shelf-settled .row.compact .thread-age { font-size:10px; }
+
+.sidebar .sb-account { flex:none; justify-content:flex-start; gap:8px; min-height:36px; }
+.sb-dashboard { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 8px; border-radius:4px; background:var(--raised); color:var(--soft); font-size:12.5px; font-weight:500; }
+.sb-dashboard:hover, .sb-dashboard[aria-current="page"] { color:var(--fg); }
+.sb-dashboard[aria-current="page"] { box-shadow:inset 0 0 0 1px var(--input); }
+.sb-settings { margin-left:auto; }
 
 /* Dashboard */
 .dashboard { flex:1; min-height:0; overflow-y:auto; display:flex; justify-content:center; padding:36px 24px 28px; }

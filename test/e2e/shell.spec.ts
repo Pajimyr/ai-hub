@@ -64,13 +64,15 @@ test("slides the sidebar up from the workspace chip on hover and leaves it on mo
   await expect(panel).toHaveAttribute("data-open", "true")
   const viewport = page.viewportSize()!
   // The panel slides in over 140ms: wait for it to settle at 6px from the left and 6px above the status bar.
+  // The boosted sidebar is only as high as its content, 720px at most.
   await expect.poll(async () => {
     const box = (await panel.boundingBox())!
-    return [box.x, box.width, Math.round(box.height), Math.round(box.y + box.height)]
-  }).toEqual([6, 320, Math.min(720, viewport.height - 40), viewport.height - 34])
+    return [box.x, box.width, Math.round(box.y + box.height)]
+  }).toEqual([6, 320, viewport.height - 34])
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(Math.min(720, viewport.height - 40))
   await expect(panel).toHaveCSS("border-radius", "6px")
   await expect(page.getByRole("searchbox", { name: "Hledat v threadech" })).toBeVisible()
-  await expect(panel.locator(".row").getByText("Původní konverzace")).toBeVisible()
+  await expect(panel.getByRole("button", { name: "Dashboard" })).toBeVisible()
   await page.mouse.move(700, 300)
   await expect(panel).toHaveAttribute("data-open", "false", { timeout: 3000 })
 })
@@ -89,6 +91,7 @@ test("keeps the sidebar open after a click and closes it with Escape", async ({ 
   // Selecting a thread from the panel opens it and hides the panel.
   await page.goto("/")
   await sidebarChip(page).click()
+  await page.getByRole("searchbox", { name: "Hledat v threadech" }).fill("puvodni")
   await sidebarPanel(page).locator("[data-thread-id=thread-1]").click()
   await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
   await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")

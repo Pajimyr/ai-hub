@@ -485,10 +485,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onSelect={select}
           onNewThread={setNewMenu}
           onOrganize={organize}
-          onHide={() => {
-            panel.hide()
-            panel.focusTrigger()
-          }}
           onSettings={() => {
             panel.hide()
             setSettingsOpen(true)
