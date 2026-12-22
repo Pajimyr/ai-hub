@@ -73,6 +73,7 @@ test("slides the sidebar up from the workspace chip on hover and leaves it on mo
   await expect(panel).toHaveCSS("border-radius", "6px")
   await expect(page.getByRole("searchbox", { name: "Hledat v threadech" })).toBeVisible()
   await expect(panel.getByRole("button", { name: "Dashboard" })).toBeVisible()
+  await expect(panel.locator(".shelf-done .row").getByText("Původní konverzace")).toBeVisible()
   await page.mouse.move(700, 300)
   await expect(panel).toHaveAttribute("data-open", "false", { timeout: 3000 })
 })
@@ -91,7 +92,6 @@ test("keeps the sidebar open after a click and closes it with Escape", async ({ 
   // Selecting a thread from the panel opens it and hides the panel.
   await page.goto("/")
   await sidebarChip(page).click()
-  await page.getByRole("searchbox", { name: "Hledat v threadech" }).fill("puvodni")
   await sidebarPanel(page).locator("[data-thread-id=thread-1]").click()
   await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
   await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")

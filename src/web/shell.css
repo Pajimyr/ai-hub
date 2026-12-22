@@ -73,11 +73,12 @@ button.sb-chip:hover { background:var(--hover); color:var(--fg); }
 .sidebar .scroll { flex:0 1 auto; min-height:0; overflow-y:auto; padding:8px 0; }
 .sidebar .dock { max-height:none; overflow:visible; padding:0; border-top:0; }
 .sidebar .dock:empty { display:none; }
-.sidebar .shelf-pinned + .dock, .sidebar .shelf-results + .dock { margin-top:6px; padding-top:8px; border-top:1px solid var(--border); }
+.sidebar .shelf-pinned + .dock { margin-top:6px; padding-top:8px; border-top:1px solid var(--border); }
 .sidebar .sec, .sidebar .sec.shelf { margin-top:0; }
 .sidebar .shelf .sec-h { height:26px; padding:0 14px; gap:10px; color:var(--soft); font-size:13px; }
 .sidebar .shelf .sec-h > svg:first-child { color:var(--muted); }
 .sidebar .shelf-pinned .sec-h > svg:first-child { color:var(--soft); }
+.sidebar .shelf-done .sec-h > svg:first-child { color:var(--state-done); }
 .sidebar .shelf .sec-h .n { color:var(--muted); font:11px var(--font-mono); }
 .sidebar .shelf .rows { padding:2px 10px 6px; }
 .sidebar .sec.over { background:var(--hover); }
