@@ -15,11 +15,11 @@ První verzi s updaterem musí uživatel stáhnout ručně. Existující starš�
 
 ## Balení a server
 
-Desktop spouští server vlastním Electron/Node runtime a přibaleným `tsx`. Nepotřebuje systémový Node. CLI agenti, Git a ostatní nástroje musí zůstat dostupné v prostředí uživatele.
+Desktop spouští backend v samostatném Node worker vlákně vlastního Electron runtime. Hlavní proces obsluhuje okno a protokol `ai-hub://app`; databázové čekání, synchronizace workerů a API běží mimo něj. Odpovědi se přenášejí jako streamy včetně rušení požadavků. Nepotřebuje systémový Node. CLI agenti, Git a ostatní nástroje musí zůstat dostupné v prostředí uživatele.
 
-Balení používá skutečné soubory místo ASAR, aby server v podprocesu načetl TypeScript, závislosti a statický web ze stejné verze aplikace. `tsx` je produkční závislost. Uživatelský datový adresář se nebalí.
+Balení používá skutečné soubory místo ASAR, aby backend a jeho databázový worker načetly závislosti ze stejné verze aplikace. `tsx` je produkční závislost. Uživatelský datový adresář se nebalí.
 
-Zabalená aplikace nepřebírá server, který už na jejím portu spustil jiný proces. Takový server nejprve ukonči. Tím se zabrání tomu, aby po aktualizaci desktop zobrazoval staré UI nebo současně běžely dva servery nad stejnými daty. Vývojové spuštění může stávající server dále používat.
+Desktop používá lokální protokol bez HTTP portu. Backend i databázový worker se při ukončení aplikace zavřou; při aktualizaci se spouštějí ze stejného balíčku jako UI.
 
 ## Vydání
 
