@@ -47,7 +47,7 @@ for (const reduced of [false, true]) it(`moves a running chat from Working to Pi
   } finally { await act(async () => root.unmount()) }
 })
 
-it("keeps a running chat that waits for approval under Working and leaves finished ones to search", async () => {
+it("keeps a running chat that waits for approval under Working and lists finished ones under Done", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   vi.stubGlobal("matchMedia", () => ({ matches: true }))
   const host = document.createElement("div")
@@ -58,13 +58,14 @@ it("keeps a running chat that waits for approval under Working and leaves finish
   try {
     await act(async () => root.render(<Sidebar threads={[thread, done]} projects={[]} activity={{}} approvals={{ moving: [approval] }} selectedId={undefined} searchRef={createRef()} onSelect={vi.fn()} onNewThread={vi.fn()} onOrganize={vi.fn()} onSettings={vi.fn()} onDashboard={vi.fn()} />))
     expect(host.querySelector(".shelf-working [data-thread-id=moving] .thread-state.approval")).not.toBeNull()
-    expect(host.querySelector("[data-thread-id=done]")).toBeNull()
+    expect(host.querySelector(".shelf-done [data-thread-id=done] .thread-provider")?.textContent).toBe("Codex")
     const input = host.querySelector<HTMLInputElement>("input[type=search]")!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "hotový")
       input.dispatchEvent(new Event("input", { bubbles: true }))
     })
-    expect(host.querySelector(".shelf-results [data-thread-id=done]")).not.toBeNull()
+    expect(host.querySelector(".shelf-done [data-thread-id=done]")).not.toBeNull()
+    expect(host.querySelector("[data-thread-id=moving]")).toBeNull()
   } finally { await act(async () => root.unmount()) }
 })
 

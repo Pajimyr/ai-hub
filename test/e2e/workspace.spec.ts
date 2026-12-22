@@ -127,9 +127,7 @@ test("keeps search, settling and undo", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Zpět", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Zpět", exact: true }).click()
   await openSidebar(page)
-  await expect(page.locator(".shelf-settled .row").getByText("Původní konverzace")).toHaveCount(0)
-  await page.getByRole("searchbox", { name: "Hledat v threadech" }).fill("puvodni")
-  await expect(page.locator(".shelf-results .row").getByText("Původní konverzace")).toBeVisible()
+  await expect(page.locator(".shelf-done .row").getByText("Původní konverzace")).toBeVisible()
 })
 
 test("keeps the narrow layout and sidebar controls", async ({ page }) => {

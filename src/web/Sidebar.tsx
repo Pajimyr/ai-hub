@@ -416,7 +416,7 @@ export function Sidebar({
     const verb = over === section && draggedFrom ? verbFor(draggedFrom, section) : undefined
     const inner = (
       <>
-        {shelf && <Icon name={shelf === "working" ? "loader" : shelf === "snoozed" ? "clock" : shelf === "pinned" ? "pin" : "checks"} size="s" className={shelf === "working" ? "working-spinner" : undefined} />}
+        {shelf && <Icon name={shelf === "working" ? "loader" : shelf === "snoozed" ? "clock" : shelf === "pinned" ? "pin" : shelf === "done" ? "circle-check" : "checks"} size="s" className={shelf === "working" ? "working-spinner" : undefined} />}
         <span>{title}</span>
         {verb && <span className="verb">{verb}</span>}
         {count !== undefined && <span className="n">{count}</span>}
@@ -432,7 +432,7 @@ export function Sidebar({
     )
   }
 
-  const shelf = (key: "pinned" | "working" | "snoozed" | "settled", title: string, list: ReadonlyArray<Thread>, section: Section) => {
+  const shelf = (key: "pinned" | "working" | "done" | "snoozed" | "settled", title: string, list: ReadonlyArray<Thread>, section: Section) => {
     const dropping = key === "pinned" && list.length === 0 && drag !== undefined
     if (list.length === 0 && !dropping) return null
     const open = searching || dropping || (shelves[key] ?? key !== "settled")
@@ -447,7 +447,7 @@ export function Sidebar({
         {open && (
           <div className="rows">
             {dropping && <div className="drop-ph">Přetáhni sem pro připnutí</div>}
-            {rows(shown, section, key !== "working")}
+            {rows(shown, section, key !== "working" && key !== "done")}
             {cut && (
               <button type="button" className="more" onClick={() => setMoreSettled(true)}>
                 Zobrazit další ({list.length - SETTLED_SHOWN})
@@ -459,11 +459,10 @@ export function Sidebar({
     )
   }
 
-  // The boosted sidebar has no Active list: what runs is under Working (also while it waits for the user),
-  // the rest is pinned, snoozed or settled, and everything else is reached by search or the dashboard.
-  const results = searching ? sections.active.filter((t) => !isRunning(t)) : []
+  // Active threads split by whether the agent runs: Working (also while it waits for the user) and Done.
   const working = [...sections.working, ...sections.active.filter(isRunning)]
-  const nothing = sections.pinned.length + results.length + working.length + sections.snoozed.length + sections.settled.length === 0
+  const done = sections.active.filter((t) => !isRunning(t))
+  const nothing = sections.pinned.length + done.length + working.length + sections.snoozed.length + sections.settled.length === 0
 
   return (
     <aside ref={sidebarRef} className="sidebar" aria-label="Thready">
@@ -499,19 +498,13 @@ export function Sidebar({
         ) : (
           <>
             {shelf("pinned", "Připnuté", sections.pinned, "pinned")}
-            {results.length > 0 && (
-              <section className="sec shelf shelf-results">
-                <div className="sec-h"><Icon name="search" size="s" /><span>Výsledky</span><span className="n">{results.length}</span></div>
-                <div className="rows">{rows(results, "active")}</div>
-              </section>
-            )}
             <div className="dock">
               {shelf("working", "Working", working, "active")}
+              {shelf("done", "Done", done, "active")}
               {shelf("snoozed", "Snoozed", sections.snoozed, "snoozed")}
               {shelf("settled", "Settled", sections.settled, "settled")}
             </div>
             {searching && nothing && <p className="empty">Nic nenalezeno pro „{query}“.</p>}
-            {!searching && nothing && <p className="empty">Nic neběží ani není připnuté. Ostatní thready najdeš na dashboardu nebo přes <kbd>Ctrl K</kbd>.</p>}
           </>
         )}
       </nav>
