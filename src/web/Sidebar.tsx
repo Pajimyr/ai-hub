@@ -37,6 +37,8 @@ interface Props {
   readonly onOrganize: Organize
   readonly onHide: () => void
   readonly onSettings: () => void
+  /** Leaves the open thread and shows the workspace dashboard. */
+  readonly onDashboard: () => void
 }
 
 interface RowProps {
@@ -241,7 +243,8 @@ export function Sidebar({
   onNewThread,
   onOrganize,
   onHide,
-  onSettings
+  onSettings,
+  onDashboard
 }: Props) {
   const ui = useContext(WorkspaceContext)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -448,6 +451,16 @@ export function Sidebar({
           <Icon name="panel-close" />
         </button>
       </div>
+      <button
+        type="button"
+        className="sb-nav"
+        aria-current={selectedId === undefined ? "page" : undefined}
+        title="Zpět na dashboard"
+        onClick={onDashboard}
+      >
+        <Icon name="grid" size="s" />
+        Dashboard
+      </button>
       <div className="sb-search-row"><label className="search">
         <Icon name="search" size="s" />
         <input

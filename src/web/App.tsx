@@ -493,6 +493,10 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
             panel.hide()
             setSettingsOpen(true)
           }}
+          onDashboard={() => {
+            panel.hide()
+            select(undefined)
+          }}
         />
       </WorkspaceStatusBar>
       {newMenu && (
