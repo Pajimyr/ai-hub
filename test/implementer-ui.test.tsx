@@ -65,3 +65,27 @@ it("saves the chosen palette without changing theme or other settings", async ()
     expect(save).toHaveBeenCalledWith({ ...settings, palette: "C" })
   } finally { await act(async () => root.unmount()) }
 })
+
+it("shows the custom-instructions prefix, hint and count, flushes with Ctrl+Enter and keeps the breadcrumb on Nastavení", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function (this: HTMLDialogElement) { this.open = true } })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const save = vi.fn()
+  await act(async () => root.render(<SettingsModal settings={settings} projects={[]} threads={[]} approvals={{}} harnesses={[]} initial="general" onSave={save} onClose={() => {}} onError={() => {}} />))
+  try {
+    expect(host.querySelector(".instr .glyph")?.textContent).toBe(">")
+    expect(host.querySelector(".instr .foot")?.textContent).toContain("0 znaků")
+    expect(host.querySelector(".s-head .crumb")?.textContent).toContain("Nastavení")
+    const field = host.querySelector<HTMLTextAreaElement>(".instr textarea")!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Odpovídej česky")
+      field.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(host.querySelector(".instr .count")?.textContent).toBe("15 znaků")
+    expect(save).not.toHaveBeenCalled()
+    await act(async () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })))
+    expect(save).toHaveBeenCalledWith({ ...settings, systemPrompt: "Odpovídej česky" })
+  } finally { await act(async () => root.unmount()) }
+})

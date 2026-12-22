@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import type { PermissionMode, HarnessId } from "../../shared/schema.ts"
 import type { Pipeline, PipelineInput, Step } from "../../shared/workspaces.ts"
 import { ConfirmDialog } from "../ConfirmDialog.tsx"
+import { CopyButton } from "../CopyButton.tsx"
+import { Icon } from "../Icon.tsx"
 import { httpFields, insertVariable, newStep, serializeHttp, validateVariablePath } from "./model.ts"
 import { Empty, errorText, Heading, Item, ListAdd, Split, useWorkspaceControls } from "./shared.tsx"
 
@@ -371,10 +373,6 @@ function PipelineEditor({
           <div className="ws-fields ws-scroll">
             {page === "settings" ? (
               <>
-                <label>
-                  Název
-                  <input value={draft.name} onChange={(event) => update({ name: event.target.value })} required />
-                </label>
                 <label className="ws-check">
                   <input
                     type="checkbox"
@@ -411,14 +409,6 @@ function PipelineEditor({
                   ID existujícího threadu, volitelné
                   <input value={draft.threadId} onChange={(event) => update({ threadId: event.target.value })} />
                 </label>
-                <label>
-                  Klíč threadu z události
-                  <input
-                    placeholder="issue.id"
-                    value={draft.keyPath}
-                    onChange={(event) => update({ keyPath: event.target.value })}
-                  />
-                </label>
                 <div className="ws-two">
                   <label>
                     Filtr, cesta
@@ -432,26 +422,44 @@ function PipelineEditor({
                     />
                   </label>
                 </div>
-                {pipeline && (
-                  <label>
-                    URL webhooku
-                    <input
-                      readOnly
-                      value={`${location.origin}/api/webhooks/${workspace.id}/${pipeline.id}`}
-                      onFocus={(event) => event.target.select()}
-                    />
-                  </label>
-                )}
               </>
             ) : (
               <>
-                {!pipeline && (
+                <div className="ws-two">
                   <label>
-                    Název pipeline
+                    Název
                     <input value={draft.name} onChange={(event) => update({ name: event.target.value })} required />
                   </label>
+                  <label>
+                    Klíč threadu z události
+                    <input
+                      className="mono"
+                      placeholder="issue.id"
+                      value={draft.keyPath}
+                      onChange={(event) => update({ keyPath: event.target.value })}
+                    />
+                  </label>
+                </div>
+                {pipeline && (
+                  <section className="ws-block">
+                    <h3>URL webhooku</h3>
+                    <div className="ws-box ws-url">
+                      <input
+                        readOnly
+                        aria-label="URL webhooku"
+                        className="mono"
+                        value={`${location.origin}/api/webhooks/${workspace.id}/${pipeline.id}`}
+                        onFocus={(event) => event.target.select()}
+                      />
+                      <CopyButton text={() => `${location.origin}/api/webhooks/${workspace.id}/${pipeline.id}`} />
+                    </div>
+                  </section>
                 )}
-                <p>Kroky se provedou postupně. Každý může použít původní událost a výstupy předchozích kroků.</p>
+                <section className="ws-block">
+                  <h3>Kroky</h3>
+                  <p className="ws-hint">
+                    Kroky se provedou postupně. Každý může použít původní událost a výstupy předchozích kroků.
+                  </p>
                 <ol className="ws-step-list">
                   {draft.steps.map((item, index) => (
                     <li key={index}>
@@ -461,6 +469,7 @@ function PipelineEditor({
                           <strong>{kinds[item.kind]}</strong>
                           <small>{item.value || "Vyplnit krok"}</small>
                         </span>
+                        <Icon name="chev-r" size="s" />
                       </button>
                       <div className="ws-step-actions">
                         <button
@@ -520,6 +529,7 @@ function PipelineEditor({
                     </button>
                   ))}
                 </div>
+                </section>
               </>
             )}
           </div>

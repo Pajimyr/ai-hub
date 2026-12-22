@@ -12,7 +12,6 @@
   --r-card: 2px;
   --r-panel: 3px;
   --col: 780px;
-  --sbw: 248px;
   --k-bg: #0a0a0a; --k-side: #000; --k-panel: #121212; --k-raised: #1d1d1d;
   --k-line: #1c1c1c; --k-line2: #333; --k-fg: #f2f2f2; --k-soft: #bdbdbd;
   --k-muted: #8a8a8a; --k-faint: #5c5c5c; --k-sel: #ffffff12;
@@ -48,9 +47,7 @@
 #root { height:100%; }
 .layout > main { background:linear-gradient(135deg, light-dark(#fcfcfc,var(--k-g0)), light-dark(#fafafa,var(--k-g1)) 50%, light-dark(#f7f7f7,var(--k-g2))); }
 .btn, .sel, .tx, .ta { border-radius:2px; }
-.top { height:44px; padding:0 18px 0 10px; gap:12px; background:var(--sidebar); font-size:12px; }
-.top > .icon-btn { display:none; }
-.collapsed .top > .icon-btn { display:grid; }
+.top { height:44px; padding:0 24px; gap:12px; background:var(--sidebar); font-size:12px; }
 .top > .top-agent { display:grid; margin-left:auto; }
 .sidebar { border:0; font-size:13px; }
 .sb-head { height:52px; padding:0 12px 0 14px; gap:10px; }
@@ -234,11 +231,9 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
   .new-thread { padding-top:90px; }
 }
 @media (max-width:860px) {
-  .top > .icon-btn { display:grid; }
-  .top { gap:6px; padding:0 10px; }
+  .top { gap:6px; padding:0 14px; }
   .top .crumb { flex:1; }
   .top .crumb .ttl { font-size:11px; }
-  .sidebar { width:248px; }
   .new-thread { padding:70px 20px 24px; }
   .composer-keys { gap:10px; flex-wrap:wrap; padding:8px 14px; font-size:9px; }
   .composer-keys > span:nth-of-type(n+3) { display:none; }
@@ -369,7 +364,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .composer-hints { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; min-height:36px; padding:6px 18px; color:var(--muted); font:10.5px var(--font-mono); }
 .composer-hints span { white-space:nowrap; }
 .start-composer textarea { resize:none; }
-.sidebar { border-right:1px solid var(--border); }
 .sidebar .dock > .sec:first-child { border-top:1px solid var(--border); }
 .sb-foot { border-top:1px solid var(--border); }
 .brand .duch { filter:grayscale(1) brightness(5); }
@@ -527,7 +521,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 }
 
 /* Workspace and two-line chat rows from the Working / Done sidebar. */
-:root { --sbw:320px; }
 .sidebar .sb-head { height:72px; min-height:72px; padding:10px 14px; gap:8px; }
 .sb-head .workspace-bar { flex:1; min-width:0; min-height:0; height:44px; padding:0; flex-direction:row; align-items:center; }
 .sb-head .workspace-trigger { flex:1; min-width:0; height:44px; gap:10px; text-align:left; }
@@ -579,7 +572,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .account-profile { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--input); color:var(--soft); }
 @keyframes sidebar-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .thread-state.working > svg, .working-spinner { animation:none; } }
-@media (max-width:720px) { .layout .sidebar { width:min(320px,90vw); } }
 .sb-head .ws-type { padding:0; border:0; border-radius:0; line-height:1.2; }
 .sb-head .duch { filter:grayscale(1) brightness(5); flex:none; }
 .sidebar .sec-h svg.chev { opacity:1; }

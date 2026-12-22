@@ -1,4 +1,5 @@
 import { loginBrowser } from "./fixtures/onboarding.ts"
+import { openSettings } from "./fixtures/shell.ts"
 import { expect, test } from "@playwright/test"
 import { spawn, execFileSync, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
@@ -62,7 +63,7 @@ test("installs a trusted Git plugin, selects main worker and executes native com
     page.on("pageerror", error => errors.push(error.message))
     await loginBrowser(page)
     await page.goto(`/${query}`)
-    await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+    await openSettings(page)
     const dialog = page.getByRole("dialog")
     await dialog.getByRole("button", { name: "Automatizace", exact: true }).click()
     await dialog.getByRole("tab", { name: "Workflows", exact: true }).click()

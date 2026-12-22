@@ -5,7 +5,7 @@ import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
 
 import { NewThread } from "./NewThread.tsx"
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../shared/limits.ts"
 import type { Attachment, IssueRef, Thread, UpdateThreadBody } from "../shared/schema.ts"
 import { badgeOf, organizing, sectionOf, isDraft as isDraftThread } from "../shared/threads.ts"
@@ -13,6 +13,7 @@ import { api } from "./api.ts"
 import { InlineApprovals, QuestionBanner } from "./Approvals.tsx"
 import { Composer } from "./Composer.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
+import { Dashboard } from "./Dashboard.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
 import { Messages } from "./Messages.tsx"
 import { ModeChip, ModelChips, confirmFull } from "./Pickers.tsx"
@@ -20,9 +21,12 @@ import type { Anchor } from "./Popover.tsx"
 import { ProjectMenu } from "./ProjectMenu.tsx"
 import { SettingsModal } from "./SettingsModal.tsx"
 import { Sidebar } from "./Sidebar.tsx"
+import { useSidebarPanel } from "./sidebarPanel.ts"
 import { isRunning, useServerState } from "./state.ts"
+import { WorkspaceStatusBar } from "./StatusBar.tsx"
 import { Topbar } from "./Topbar.tsx"
 import { mentioned } from "./triggers.ts"
+import { WorkspaceContext } from "./workspace-context.ts"
 
 type ByThread<A> = Readonly<Record<string, A | undefined>>
 
@@ -38,24 +42,6 @@ interface Toast {
   readonly undo: () => void
 }
 
-const NARROW = "(max-width: 860px)"
-const SIDEBAR_KEY = "ai-hub.sidebar"
-const MIN_WIDTH = 208
-const MAX_WIDTH = 448
-
-const readSidebar = (): { collapsed: boolean; width: number } => {
-  const narrow = matchMedia(NARROW).matches
-  try {
-    const saved = JSON.parse(localStorage.getItem(SIDEBAR_KEY) ?? "{}") as { collapsed?: boolean; width?: number }
-    return {
-      collapsed: narrow || saved.collapsed === true,
-      width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, saved.width ?? 320))
-    }
-  } catch {
-    return { collapsed: narrow, width: 320 }
-  }
-}
-
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)
 
@@ -68,7 +54,9 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   const [queued, setQueued] = useState<ByThread<Outgoing>>({})
   /** Issues picked with "#" for each draft. */
   const [picked, setPicked] = useState<ByThread<ReadonlyArray<IssueRef>>>({})
-  const [sidebar, setSidebar] = useState(readSidebar)
+  const panel = useSidebarPanel()
+  const hidePanel = panel.hide
+  const ui = useContext(WorkspaceContext)
   const [harnessThreadId, setHarnessThreadId] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [folder, setFolder] = useState<"add" | "find">()
@@ -102,17 +90,9 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     setSelectedId(id)
     setError(undefined)
     history.replaceState(null, "", id ? `#${id}` : location.pathname + location.search)
-    if (id && matchMedia(NARROW).matches) setSidebar((s) => ({ ...s, collapsed: true }))
-  }, [])
-
-  const updateSidebar = useCallback((next: { collapsed: boolean; width: number }) => {
-    setSidebar(next)
-    try {
-      localStorage.setItem(SIDEBAR_KEY, JSON.stringify(next))
-    } catch {
-      // Private mode: the layout just resets next time.
-    }
-  }, [])
+    // Choosing a thread is what the floating sidebar was opened for.
+    hidePanel()
+  }, [hidePanel])
 
   const defaults = () => {
     if (!settings) return undefined
@@ -296,6 +276,13 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       if (event.key === "Escape") {
         // An open dialog (settings, folder, preview) takes Esc for itself.
         if (document.querySelector("dialog[open]")) return
+        // A sidebar that was opened on purpose, or holds focus, closes before Esc stops a running answer.
+        if (panel.open && (panel.pinned || panel.containsFocus())) {
+          event.preventDefault()
+          panel.hide()
+          panel.focusTrigger()
+          return
+        }
         if (thread && running) {
           event.preventDefault()
           stop(thread.id)
@@ -305,11 +292,10 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       if (!mod) return
       if (key === "b") {
         event.preventDefault()
-        updateSidebar({ ...sidebar, collapsed: !sidebar.collapsed })
+        panel.toggle()
       } else if (key === "k") {
         event.preventDefault()
-        updateSidebar({ ...sidebar, collapsed: false })
-        setTimeout(() => search.current?.select(), 0)
+        panel.show(() => search.current?.select())
       } else if (key === "n") {
         event.preventDefault()
         newThread(event.altKey ? undefined : defaultProject())
@@ -346,7 +332,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     : permissionRequests.length > 0
     ? "Napiš zprávu pro zamítnutí a přesměrování agenta…"
     : "Napiš zprávu…"
-  const narrow = matchMedia(NARROW).matches
 
   const chips = thread && (
     <>
@@ -433,36 +418,16 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     </div>
   )
 
+  const workspaceName = ui?.workspace?.name ?? "AI Hub"
+  const threads = Object.values(state.threads)
+
   return (
-    <div className={`layout${sidebar.collapsed ? " collapsed" : ""}`} style={{ "--sbw": `${sidebar.width}px` } as React.CSSProperties}>
-      <Sidebar
-        workspaceFooter={workspaceFooter}
-        threads={Object.values(state.threads)}
-        projects={projects}
-        activity={state.activity}
-        approvals={state.approvals}
-        selectedId={thread?.id}
-        searchRef={search}
-        onSelect={select}
-        onNewThread={setNewMenu}
-        onOrganize={organize}
-        onHide={() => updateSidebar({ ...sidebar, collapsed: true })}
-        onSettings={() => setSettingsOpen(true)}
-        onResize={(x) => updateSidebar({ ...sidebar, width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, x)) })}
-      />
-      {narrow && !sidebar.collapsed && (
-        <button
-          type="button"
-          aria-label="Zavřít sidebar"
-          style={{ position: "fixed", inset: 0, zIndex: 25, background: "var(--scrim)" }}
-          onClick={() => updateSidebar({ ...sidebar, collapsed: true })}
-        />
-      )}
+    <div className="layout">
       <main className={!thread || isDraft ? "new-thread-main" : "thread-main"}>
         <Topbar
           onHarness={thread ? () => setHarnessThreadId(thread.id) : undefined}
           thread={isDraft ? undefined : thread}
-          onToggleSidebar={() => updateSidebar({ ...sidebar, collapsed: !sidebar.collapsed })}
+          heading={thread ? undefined : "Projekty"}
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}
           onOrganize={organize}
           onDelete={setDeleting}
@@ -477,16 +442,17 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           </p>
         )}
         {!thread && (
-          <NewThread threads={Object.values(state.threads)} projects={projects} approvals={state.approvals} sendKey={settings.sendKey} onSelect={select} onStart={(text, projectId) => {
-            const chosen = defaults()
-            if (!chosen) { report(new Error("Nejdřív přiřaď workspace zapnutý worker v Nastavení → Workery.")); return }
-            api.createThread(projectId, chosen.provider, chosen.model).then(created => {
-              select(created.id)
-              deliver(created.id, { text, attachments: [], issues: [] })
-            }, report)
-          }} />
+          <Dashboard
+            workspace={workspaceName}
+            threads={threads}
+            projects={projects}
+            approvals={state.approvals}
+            onSelect={select}
+            onNewThread={setNewMenu}
+            onAddProject={() => setFolder("add")}
+          />
         )}
-        {thread && isDraft && <NewThread threads={Object.values(state.threads)} projects={projects} approvals={state.approvals} sendKey={settings.sendKey} onSelect={select} composer={composer} />}
+        {thread && isDraft && <NewThread threads={threads} projects={projects} approvals={state.approvals} sendKey={settings.sendKey} onSelect={select} composer={composer} />}
         {thread && !isDraft && (
           <Messages
             key={`messages:${thread.id}`}
@@ -507,6 +473,28 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       </main>
       {thread && browser.state?.open && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state} error={browser.error} action={browser.action} />}
       {browser.error && !browser.state?.open && <div className="toast" role="alert">{browser.error}</div>}
+      <WorkspaceStatusBar workspace={workspaceName} threads={threads} approvals={state.approvals} thread={thread} panel={panel}>
+        <Sidebar
+          workspaceFooter={workspaceFooter}
+          threads={threads}
+          projects={projects}
+          activity={state.activity}
+          approvals={state.approvals}
+          selectedId={thread?.id}
+          searchRef={search}
+          onSelect={select}
+          onNewThread={setNewMenu}
+          onOrganize={organize}
+          onHide={() => {
+            panel.hide()
+            panel.focusTrigger()
+          }}
+          onSettings={() => {
+            panel.hide()
+            setSettingsOpen(true)
+          }}
+        />
+      </WorkspaceStatusBar>
       {newMenu && (
         <ProjectMenu
           anchor={newMenu}

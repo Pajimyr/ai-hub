@@ -15,8 +15,10 @@ export async function loginBrowser(page: Page) {
   await page.getByLabel("Jméno", { exact: true }).fill("Browser")
   await page.getByLabel("Příjmení", { exact: true }).fill("Test")
   await page.getByLabel("Nickname", { exact: true }).fill("browser-test")
+  // Fixture identities stay offline: remove the default relay chip from the relay picker.
+  await page.getByRole("button", { name: "Odebrat relay free.evoluhq.com", exact: true }).click()
   await page.getByRole("button", { name: "Registrovat nový účet", exact: true }).click()
-  await page.getByRole("checkbox", { name: "Obnovovací frázi mám bezpečně uloženou", exact: true }).check()
-  await page.getByRole("button", { name: "Dokončit registraci", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Nastavení", exact: true })).toBeVisible()
+  await page.getByRole("checkbox", { name: "Frázi jsem si bezpečně uložil(a)", exact: true }).check()
+  await page.getByRole("button", { name: "Pokračovat", exact: true }).click()
+  await expect(page.getByRole("contentinfo", { name: "Stavový řádek" })).toBeVisible()
 }

@@ -22,7 +22,7 @@ for (const reduced of [false, true]) it(`moves a completed chat from Working to 
   document.body.append(host)
   const root = createRoot(host)
   const select = vi.fn()
-  const render = (threads: Thread[]) => root.render(<Sidebar threads={threads} projects={[]} activity={{}} approvals={{}} selectedId="moving" searchRef={createRef()} onSelect={select} onNewThread={vi.fn()} onOrganize={vi.fn()} onHide={vi.fn()} onSettings={vi.fn()} onResize={vi.fn()} />)
+  const render = (threads: Thread[]) => root.render(<Sidebar threads={threads} projects={[]} activity={{}} approvals={{}} selectedId="moving" searchRef={createRef()} onSelect={select} onNewThread={vi.fn()} onOrganize={vi.fn()} onHide={vi.fn()} onSettings={vi.fn()} />)
   try {
     await act(async () => render([thread]))
     const working = host.querySelector<HTMLButtonElement>(".shelf-working .sec-h")!

@@ -1,4 +1,5 @@
 import { loginBrowser } from "./fixtures/onboarding.ts"
+import { appReady, openSettings, openSidebar, sidebarChip, sidebarPanel } from "./fixtures/shell.ts"
 import { expect, test } from "@playwright/test"
 import type { APIRequestContext, Page } from "@playwright/test"
 import type { ServerEvent, Thread } from "../../src/shared/schema.ts"
@@ -28,7 +29,7 @@ test.beforeEach(async ({ request, page }) => {
   page.on("pageerror", (error) => browserErrors.push(error.message))
   await request.get("/api/login?token=fixture")
   await loginBrowser(page)
-  await expect(page.getByRole("button", { name: "Nastavení", exact: true })).toBeVisible()
+  await appReady(page)
   const snapshot = await readSnapshot()
   for (const thread of snapshot.threads) if (thread.id !== "thread-1") {
     expect((await request.delete(`/api/threads/${thread.id}`, { headers: { "content-type": "application/json" } })).ok()).toBe(true)
@@ -39,16 +40,23 @@ test.beforeEach(async ({ request, page }) => {
 
 test.afterEach(() => { expect(browserErrors).toEqual([]) })
 
-test("keeps the existing thread hash, markdown, layout and sidebar persistence", async ({ page }) => {
+test("keeps the existing thread hash and markdown with a full-width app and a floating sidebar", async ({ page }) => {
   await page.goto("/?view=thread#thread-1")
   await expect(page.getByText("Původní vzhled", { exact: true })).toBeVisible()
   await expect(page.locator(".markdown pre")).toHaveText("const ready = true")
-  await expect(page.locator(".sidebar")).toHaveCSS("width", "320px")
+  // There is no permanent sidebar: the app spans the whole window and the panel starts hidden.
+  await expect(page.locator("main.thread-main")).toHaveCSS("width", `${page.viewportSize()!.width}px`)
+  await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
   await page.keyboard.press("Control+b")
-  await expect(page.locator(".layout")).toHaveClass(/collapsed/)
+  await expect(sidebarPanel(page)).toHaveAttribute("data-open", "true")
+  const box = (await sidebarPanel(page).boundingBox())!
+  expect(box.x).toBe(6)
+  expect(box.width).toBe(320)
+  await page.keyboard.press("Control+b")
+  await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
   await page.reload()
   await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
-  await expect(page.locator(".layout")).toHaveClass(/collapsed/)
+  await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
 })
 
 test("creates a thread by keyboard, completes slash commands and receives an SSE reply", async ({ page }) => {
@@ -89,7 +97,7 @@ test("keeps issue mentions, file uploads, text previews and sending", async ({ p
 })
 
 test("keeps theme persistence and configures providers only on workers", async ({ page }) => {
-  await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+  await openSettings(page)
   const dialog = page.getByRole("dialog")
   await dialog.getByRole("button", { name: "Vzhled", exact: true }).click()
   await dialog.getByRole("button", { name: /Světlý/ }).click()
@@ -97,7 +105,7 @@ test("keeps theme persistence and configures providers only on workers", async (
   await page.keyboard.press("Escape")
   await page.reload()
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light")
-  await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+  await openSettings(page)
   await expect(page.getByRole("dialog").getByText("Výchozí AI pro nový thread")).toHaveCount(0)
   await page.getByRole("dialog").getByRole("button", { name: "Workery", exact: true }).click()
   await page.getByRole("dialog").getByRole("button", { name: /Lokální worker.*lokální/ }).click()
@@ -107,6 +115,7 @@ test("keeps theme persistence and configures providers only on workers", async (
 
 test("keeps search, settling and undo", async ({ page }) => {
   await page.keyboard.press("Control+k")
+  await expect(sidebarPanel(page)).toHaveAttribute("data-open", "true")
   const search = page.getByRole("searchbox", { name: "Hledat v threadech" })
   await expect(search).toBeFocused()
   await search.fill("puvodni")
@@ -117,6 +126,7 @@ test("keeps search, settling and undo", async ({ page }) => {
   await page.keyboard.press("Control+Shift+s")
   await expect(page.getByRole("button", { name: "Zpět", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Zpět", exact: true }).click()
+  await openSidebar(page)
   await expect(page.locator(".scroll .row").getByText("Původní konverzace")).toBeVisible()
 })
 
@@ -124,11 +134,14 @@ test("keeps the narrow layout and sidebar controls", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto("/?view=thread#thread-1")
   await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
-  await expect(page.locator(".layout")).toHaveClass(/collapsed/)
-  await page.getByRole("button", { name: "Sidebar", exact: true }).click()
+  await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
+  await sidebarChip(page).click()
   await expect(page.getByRole("button", { name: "Nastavení", exact: true })).toBeVisible()
-  await page.getByRole("button", { name: "Zavřít sidebar", exact: true }).click({ position: { x: 380, y: 400 } })
-  await expect(page.locator(".layout")).toHaveClass(/collapsed/)
+  const box = (await sidebarPanel(page).boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(390)
+  await page.getByRole("button", { name: "Zavřít sidebar", exact: true }).click()
+  await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -178,9 +191,9 @@ test("assigns an existing worker to a new workspace from settings and executes t
   const created = await (await request.post("/api/workspaces", { data: { name: "Assigned workspace", kind: "local" } })).json()
   try {
     await page.goto(`/?workspace=${created.id}`)
-    await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+    await openSettings(page)
     await page.getByRole("dialog").getByRole("button", { name: "Přiřazení workerů", exact: true }).click()
-    await expect(page.getByText("Workspace nemá přiřazený worker.", { exact: false })).toBeVisible()
+    await expect(page.getByRole("dialog").getByText("Workspace nemá přiřazený worker.", { exact: false })).toBeVisible()
     await page.getByRole("button", { name: "Přiřadit", exact: true }).click()
     await expect(page.getByText("Worker přiřazen", { exact: true })).toBeVisible()
     const next = await (await request.get("/api/workspaces")).json()
@@ -213,7 +226,7 @@ for (const theme of ["dark", "light"] as const) {
       await page.clock.setFixedTime(seed.updatedAt + 1000)
       await page.goto("/?view=thread#thread-1")
       await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
-      if (scene === "settings") await page.getByRole("button", { name: "Nastavení", exact: true }).click()
+      if (scene === "settings") await openSettings(page)
       if (scene === "model") await page.getByRole("button", { name: /^Model:/ }).click()
       // SMIL animation has a different frame on every capture; keep testing its
       // asset separately and compare the rest against the reviewed UI.
