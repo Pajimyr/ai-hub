@@ -2,6 +2,9 @@
 .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; color: var(--soft); }
 .sb-head { height: 40px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 10px; }
 .brand { flex: 1; font-weight: 500; color: var(--soft); display: flex; align-items: center; gap: 7px; }
+.sb-nav { display: flex; align-items: center; gap: 8px; height: 28px; margin: 0 8px 6px; padding: 0 8px; border-radius: var(--radius); color: var(--soft); font-size: var(--fs-s); text-align: left; flex: none; }
+.sb-nav:hover { background: var(--hover); color: var(--fg); }
+.sb-nav[aria-current="page"] { background: var(--hover); color: var(--fg); font-weight: 500; }
 .search { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 8px 4px; padding: 0 8px; border-radius: var(--radius); background: var(--hover); color: var(--muted); flex: none; }
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font-size: var(--fs-s); }
 .search input::-webkit-search-cancel-button { display: none; }

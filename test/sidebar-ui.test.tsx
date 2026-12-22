@@ -22,7 +22,7 @@ for (const reduced of [false, true]) it(`moves a completed chat from Working to 
   document.body.append(host)
   const root = createRoot(host)
   const select = vi.fn()
-  const render = (threads: Thread[]) => root.render(<Sidebar threads={threads} projects={[]} activity={{}} approvals={{}} selectedId="moving" searchRef={createRef()} onSelect={select} onNewThread={vi.fn()} onOrganize={vi.fn()} onHide={vi.fn()} onSettings={vi.fn()} />)
+  const render = (threads: Thread[]) => root.render(<Sidebar threads={threads} projects={[]} activity={{}} approvals={{}} selectedId="moving" searchRef={createRef()} onSelect={select} onNewThread={vi.fn()} onOrganize={vi.fn()} onHide={vi.fn()} onSettings={vi.fn()} onDashboard={vi.fn()} />)
   try {
     await act(async () => render([thread]))
     const working = host.querySelector<HTMLButtonElement>(".shelf-working .sec-h")!
@@ -45,5 +45,24 @@ for (const reduced of [false, true]) it(`moves a completed chat from Working to 
     }
     await act(async () => host.querySelector<HTMLElement>("[data-thread-id=moving]")!.click())
     expect(select).toHaveBeenCalledWith("moving")
+  } finally { await act(async () => root.unmount()) }
+})
+
+it("offers a way back to the dashboard from an open thread", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal("matchMedia", () => ({ matches: true }))
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const dashboard = vi.fn()
+  const render = (selectedId: string | undefined) => root.render(<Sidebar threads={[thread]} projects={[]} activity={{}} approvals={{}} selectedId={selectedId} searchRef={createRef()} onSelect={vi.fn()} onNewThread={vi.fn()} onOrganize={vi.fn()} onHide={vi.fn()} onSettings={vi.fn()} onDashboard={dashboard} />)
+  try {
+    await act(async () => render("moving"))
+    const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Dashboard")!
+    expect(button.getAttribute("aria-current")).toBeNull()
+    await act(async () => button.click())
+    expect(dashboard).toHaveBeenCalledOnce()
+    await act(async () => render(undefined))
+    expect(button.getAttribute("aria-current")).toBe("page")
   } finally { await act(async () => root.unmount()) }
 })
