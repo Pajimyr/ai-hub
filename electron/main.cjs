@@ -1,4 +1,4 @@
-// Desktop shell for the web UI and backend, running in the same process.
+// Desktop shell for the web UI, with the backend isolated in a Node worker.
 const { access } = require("node:fs/promises")
 const { constants } = require("node:fs")
 const { dirname, join, resolve } = require("node:path")

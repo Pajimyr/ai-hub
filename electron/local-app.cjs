@@ -1,6 +1,7 @@
-const { join, resolve, sep } = require("node:path")
+const { resolve, sep } = require("node:path")
 const { pathToFileURL } = require("node:url")
 const { net, protocol } = require("electron")
+const { openDesktopBackend } = require("./backend.cjs")
 
 exports.registerLocalScheme = () => protocol.registerSchemesAsPrivileged([{
   scheme: "ai-hub", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true }
@@ -9,8 +10,7 @@ exports.isLocalApp = value => {
   try { const url = new URL(value); return url.protocol === "ai-hub:" && url.hostname === "app" } catch { return false }
 }
 exports.openLocalApp = async (root, directory, options = {}) => {
-  const { createDesktopApplication } = await import(pathToFileURL(join(root, "dist", "web", "desktop-application.js")).href)
-  const application = await createDesktopApplication(directory)
+  const application = await openDesktopBackend(root, directory)
   const publicRoot = resolve(root, "dist", "web", "public")
   const protocols = new Set()
   const handle = async request => {
