@@ -8,14 +8,15 @@ import { SnoozeMenu, when } from "./SnoozeMenu.tsx"
 interface Props {
   /** Absent in a new thread that is still a draft. */
   readonly thread: Thread | undefined
-  readonly onToggleSidebar: () => void
+  /** What the bar says when no thread is open; a draft keeps "Nový thread". */
+  readonly heading?: string
   readonly onRename: (title: string) => void
   readonly onOrganize: (thread: Thread, patch: UpdateThreadBody, label: string) => void
   readonly onHarness?: () => void
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete, onHarness }: Props) {
+export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarness }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -34,13 +35,10 @@ export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete
 
   return (
     <header className="top">
-      <button type="button" className="icon-btn" title="Sidebar (Ctrl+B)" aria-label="Sidebar" onClick={onToggleSidebar}>
-        <Icon name="panel" />
-      </button>
       <div className="crumb">
         {!thread ? (
           <span className="ttl">
-            <span style={{ color: "var(--muted)" }}>Nový thread</span>
+            <span className={heading ? undefined : "muted"}>{heading ?? "Nový thread"}</span>
           </span>
         ) : renaming ? (
           <input

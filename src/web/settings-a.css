@@ -1,0 +1,370 @@
+/* Settings modal, Carbon A. Dimensions follow the pen.dev screens "Dark A – Nastavení – …".
+   Everything uses the theme tokens, so the light and system themes keep working. */
+dialog.settings {
+  --field: light-dark(#f4f4f5, var(--k-paper2));
+  --lift: 0 3px 14px light-dark(#0000001a, #000000a0);
+  --sink: inset 0 2px 8px light-dark(#00000014, #000000d0);
+  --red-fill: color-mix(in srgb, var(--red) 10%, transparent);
+  --red-btn: color-mix(in srgb, var(--red) 13%, transparent);
+  --green-btn: color-mix(in srgb, var(--green) 13%, transparent);
+  --amber-btn: color-mix(in srgb, var(--amber) 13%, transparent);
+}
+
+/* Navigation and header details */
+dialog.settings .s-nav { background: var(--sidebar); }
+dialog.settings .s-nav .search { gap: 8px; color: var(--icon-muted); }
+dialog.settings .s-nav .search input { font-size: 12.5px; }
+dialog.settings .s-nav .search::after,
+dialog.settings .s-head > kbd {
+  padding: 1px 5px;
+  background: var(--raised);
+  border: 0;
+  border-radius: 2px;
+  color: var(--muted);
+  font: 10px/13px var(--font-mono);
+}
+dialog.settings .s-nav .search::after { margin-left: auto; }
+dialog.settings .s-head > kbd { margin: 0 8px 0 0; }
+dialog.settings .s-head .crumb { gap: 8px; }
+dialog.settings .s-head .crumb > span:last-child { font: 500 13.5px var(--font-sans); color: var(--fg); }
+dialog.settings .s-head .crumb .sep { color: var(--icon-muted); }
+dialog.settings .s-nav-label { font-weight: 500; color: var(--muted); }
+dialog.settings .s-nav .item { color: var(--soft); }
+dialog.settings .s-nav .item[aria-current="page"] { color: var(--fg); font-weight: 500; }
+dialog.settings .s-nav .item kbd { font-family: var(--font-mono); }
+dialog.settings .s-nav .item[aria-current="page"] kbd { color: light-dark(var(--muted), #a0a0a0); }
+dialog.settings .s-workspace-switch { gap: 6px; color: var(--soft); font-weight: 500; padding: 18px 14px 2px; }
+dialog.settings .s-workspace-switch svg { width: 12px; height: 12px; color: var(--muted); }
+dialog.settings .s-nav-sublabel { font-size: 9.5px; letter-spacing: 0.06em; }
+
+/* Vertical pages */
+dialog.settings .s-sec > h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--fg); }
+dialog.settings .s-sec > h3:has(+ .s-description) { margin-bottom: 2px; }
+dialog.settings .s-description { margin: 0 0 10px; font-size: 12px; line-height: 16px; }
+dialog.settings .s-card { background: var(--sidebar); border-radius: 2px; box-shadow: var(--lift); }
+dialog.settings .s-foot { margin-top: 26px; font-size: 11px; line-height: 14px; }
+dialog.settings .s-sec:has(> .s-card) > .s-foot { margin-top: 26px; }
+dialog.settings .srow { min-height: 52px; padding: 0 14px; gap: 12px; }
+dialog.settings .srow .txt { padding: 9px 0; }
+dialog.settings .srow .t { font-size: 13px; font-weight: 500; line-height: 17px; }
+dialog.settings .srow .d { margin-top: 1px; font-size: 12px; line-height: 16px; }
+dialog.settings .srow.col { padding: 14px; gap: 8px; }
+dialog.settings .srow.col .txt { padding: 0; }
+dialog.settings .seg { border-radius: 2px; background: var(--raised); }
+dialog.settings .seg button { height: 26px; padding: 0 12px; font-size: 12px; color: var(--muted); }
+dialog.settings .seg button[aria-pressed="true"] { background: var(--fg); color: var(--on-accent); font-weight: 500; }
+dialog.settings .seg.cap { height: 28px; background: var(--field); box-shadow: var(--sink); }
+dialog.settings .seg.cap button { height: 28px; padding: 0 11px; }
+dialog.settings .seg.cap button[aria-pressed="true"] { background: var(--raised); color: var(--fg); }
+dialog.settings .seg.cap button.risk { color: var(--red); }
+dialog.settings .seg.cap button.risk[aria-pressed="true"] { background: var(--raised); color: var(--red); }
+
+/* Custom instructions: terminal-style field with the save hint and the length */
+dialog.settings .instr { position: relative; display: flex; flex-direction: column; min-height: 104px; padding: 13px 14px 10px; background: var(--field); border-radius: 2px; box-shadow: var(--sink); }
+dialog.settings .instr .entry { display: flex; flex: 1; gap: 10px; align-items: flex-start; }
+dialog.settings .instr .glyph { flex: none; font: 600 14px/18px var(--font-mono); color: var(--muted); }
+dialog.settings .instr textarea { flex: 1; min-height: 60px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; resize: none; color: var(--fg); font: 13.5px/18px var(--font-sans); outline: 0; }
+dialog.settings .instr textarea::placeholder { color: var(--icon-muted); }
+dialog.settings .instr:focus-within { outline: 1px solid var(--input); }
+dialog.settings .instr .foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; font: 10.5px/14px var(--font-mono); color: var(--icon-muted); }
+dialog.settings .instr .foot kbd { padding: 1px 5px; border: 0; border-radius: 2px; background: var(--raised); color: var(--muted); font: 10px/13px var(--font-mono); }
+dialog.settings .instr .foot .count { margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* Appearance */
+dialog.settings .s-sec .themes { margin-top: 0; }
+dialog.settings .theme .mini { border-radius: 2px; }
+dialog.settings .s-description + .s-card:has(.themes) { margin-top: 0; }
+
+/* Permissions */
+dialog.settings .perms .perm { height: 40px; padding: 0 14px 0 12px; }
+dialog.settings .perm .pt { font-weight: 500; }
+dialog.settings .perm kbd { padding: 1px 5px; border-radius: 2px; color: var(--muted); font: 10px/13px var(--font-mono); }
+dialog.settings .perm[aria-pressed="true"] { background: var(--selected); }
+dialog.settings .perm[aria-pressed="true"] .perm-radio { background: none; border-color: var(--fg); box-shadow: inset 0 0 0 3px var(--sidebar), inset 0 0 0 6px var(--fg); }
+dialog.settings .perm:disabled { cursor: default; }
+dialog.settings .perm:disabled .pt { opacity: 0.55; }
+dialog.settings .perm:disabled .pd { opacity: 0.4; }
+dialog.settings .perm:disabled .perm-radio { opacity: 0.4; }
+dialog.settings .perm-capped { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 2px; background: var(--raised); color: var(--muted); font: 10px/13px var(--font-mono); }
+
+/* Projects: list and detail */
+dialog.settings .p-split { grid-template-columns: 230px minmax(0, 1fr); }
+dialog.settings .p-list { padding: 0; background: none; border: 0; }
+dialog.settings .p-list .gl { padding: 12px 16px 5px; font-size: 11.5px; font-weight: 500; }
+dialog.settings .p-list .li { height: 40px; padding: 0 14px 0 12px; gap: 8px; align-items: center; color: var(--soft); }
+dialog.settings .p-list .li .nm { flex: 1; min-width: 0; font-size: 13px; font-weight: 400; }
+dialog.settings .p-list .li .sub { font: 10.5px var(--font-mono); color: var(--icon-muted); }
+dialog.settings .p-list .li[aria-current="true"] { color: var(--fg); }
+dialog.settings .p-list .li[aria-current="true"] .nm { font-weight: 500; }
+dialog.settings .p-list .li[aria-current="true"] .sub { color: light-dark(var(--muted), #a0a0a0); }
+dialog.settings .p-list .add { padding: 0 0 8px; }
+dialog.settings .p-list .add button { height: 34px; padding: 0 14px; gap: 8px; color: var(--soft); font-size: 12.5px; }
+dialog.settings .p-list .add button svg { width: 13px; height: 13px; color: var(--muted); }
+dialog.settings .p-detail { display: flex; flex-direction: column; gap: 20px; padding: 24px 28px; }
+dialog.settings .p-detail > .s-in { display: contents; }
+dialog.settings .p-hero { margin: 0; display: block; }
+dialog.settings .p-hero h1 { margin: 0 0 3px; font-size: 18px; font-weight: 500; letter-spacing: -0.3px; line-height: 23px; }
+dialog.settings .p-hero .pa { font: 11.5px/15px var(--font-mono); color: var(--muted); }
+dialog.settings .p-detail .s-sec { margin: 0; }
+dialog.settings .p-detail .srow { min-height: 56px; }
+dialog.settings .p-detail .srow .txt { padding: 11px 0; }
+dialog.settings .p-detail .srow .d { margin-top: 1px; }
+dialog.settings .p-name { display: flex; align-items: center; gap: 3px; width: 176px; padding: 0 12px; background: var(--field); border-radius: 2px; box-shadow: var(--sink); }
+dialog.settings .p-name .tx { flex: 1; min-width: 0; height: 34px; padding: 0; border: 0; background: none; box-shadow: none; font-size: 13.5px; }
+dialog.settings .p-name small { font: 10.5px var(--font-mono); color: var(--icon-muted); }
+dialog.settings .toggle { flex: none; width: 32px; height: 18px; padding: 2px; border-radius: 2px; background: var(--raised); }
+dialog.settings .toggle::after { content: ""; display: block; width: 12px; height: 12px; margin-top: 1px; background: var(--muted); transition: transform 0.12s; }
+dialog.settings .toggle[aria-checked="true"]::after { background: var(--fg); transform: translateX(14px); }
+dialog.settings .toggle > * { display: none; }
+dialog.settings .p-danger,
+dialog.settings .ws-danger-row { display: flex; align-items: center; gap: 12px; padding: 0 14px; min-height: 56px; background: var(--red-fill); border-radius: 2px; }
+dialog.settings .p-danger .t,
+dialog.settings .ws-danger-row h3 { margin: 0; color: var(--red); font-size: 13px; font-weight: 500; line-height: 17px; }
+dialog.settings .p-danger .d,
+dialog.settings .ws-danger-row p { margin: 1px 0 0; color: var(--muted); font-size: 12px; line-height: 16px; }
+dialog.settings .p-danger .txt { flex: 1; min-width: 0; padding: 11px 0; }
+dialog.settings .p-empty { padding: 40px 28px; }
+
+/* Buttons */
+dialog.settings .btn,
+dialog.settings .ws-footer .btn,
+dialog.settings .wk-bar .btn,
+dialog.settings .ws-detail-toolbar .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 28px; min-height: 28px; padding: 0 12px;
+  border: 0; border-radius: 2px; background: var(--raised);
+  color: var(--soft); font-size: 12.5px; font-weight: 400; box-shadow: none;
+}
+dialog.settings .btn:hover:not(:disabled) { color: var(--fg); }
+dialog.settings .btn:disabled { opacity: 0.45; }
+dialog.settings .btn.pri,
+dialog.settings .ws-footer .btn.pri { color: var(--fg); font-weight: 500; box-shadow: var(--lift); border: 0; background: var(--raised); }
+dialog.settings .btn.danger,
+dialog.settings .ws-footer .btn.danger { background: var(--red-btn); color: var(--red); border: 0; }
+dialog.settings .btn.danger:hover:not(:disabled) { color: var(--red); }
+dialog.settings .btn svg { width: 13px; height: 13px; }
+
+/* Split pages: list column and inspector */
+dialog.settings .ws-split,
+dialog.settings .ws-split.ws-workers { grid-template-columns: 240px minmax(0, 1fr); }
+dialog.settings .ws-list { gap: 0; padding: 18px 0 0; background: none; border: 0; }
+dialog.settings .ws-list-head { padding: 0 16px 8px; font-size: 11.5px; font-weight: 500; line-height: 15px; color: var(--muted); }
+dialog.settings .ws-item { min-height: 46px; padding: 0 16px 0 14px; gap: 1px; justify-content: center; border-radius: 0; color: var(--soft); }
+dialog.settings .ws-item strong { font-size: 13px; font-weight: 400; line-height: 17px; }
+dialog.settings .ws-item small { font: 10.5px/14px var(--font-mono); color: var(--icon-muted); }
+dialog.settings .ws-item[aria-current="true"] { color: var(--fg); }
+dialog.settings .ws-item[aria-current="true"] strong { font-weight: 500; }
+dialog.settings .ws-item[aria-current="true"] small { color: light-dark(var(--muted), #a0a0a0); }
+dialog.settings .ws-list-add { margin-top: auto; width: 100%; height: 34px; min-height: 34px; padding: 0 16px; justify-content: flex-start; gap: 8px; background: none; color: var(--soft); border-radius: 0; box-shadow: none; }
+dialog.settings .ws-list-add svg { color: var(--muted); }
+dialog.settings .ws-list-add[aria-current="true"] { background: var(--selection-gradient); color: var(--fg); }
+dialog.settings .ws-list { padding-bottom: 8px; }
+dialog.settings .ws-inspector { overflow-y: auto; }
+dialog.settings .ws-detail-head { padding: 24px 32px 0; }
+dialog.settings .ws-detail-head h2 { font-size: 18px; font-weight: 500; letter-spacing: -0.3px; line-height: 23px; }
+dialog.settings .ws-detail-head p { margin: 3px 0 0; font-size: 12.5px; line-height: 16px; color: var(--muted); }
+dialog.settings .ws-fields { display: flex; flex-direction: column; gap: 14px; padding: 20px 32px 24px; }
+dialog.settings .ws-fields > * { margin-bottom: 0; }
+dialog.settings .ws-fields > p { margin: 0; font-size: 12px; line-height: 16px; }
+dialog.settings .ws-general > .ws-fields { max-width: none; }
+dialog.settings .workspace-settings label { margin: 0; gap: 6px; color: var(--muted); font-size: 11.5px; font-weight: 500; line-height: 15px; }
+dialog.settings .workspace-settings input:not([type="checkbox"]),
+dialog.settings .workspace-settings select,
+dialog.settings .workspace-settings textarea { min-height: 36px; padding: 0 14px; border: 0; border-radius: 0; background: var(--raised); box-shadow: 0 2px 8px light-dark(#00000014, #000000a0); color: var(--fg); font-size: 13px; }
+dialog.settings .workspace-settings textarea { padding: 10px 14px; }
+dialog.settings .workspace-settings input.mono { font: 12px var(--font-mono); }
+dialog.settings .workspace-settings select { padding-right: 10px; }
+dialog.settings .ws-footer { padding: 0 32px 20px; border: 0; background: none; gap: 8px; }
+dialog.settings .ws-editor > .ws-footer { padding: 0 32px 20px; }
+dialog.settings .ws-editor { overflow-y: auto; }
+
+/* Fact cards, name and role rows */
+dialog.settings .ws-facts-card { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 0 14px; margin: 0; padding: 0 16px; background: var(--sidebar); border-radius: 2px; box-shadow: var(--lift); }
+dialog.settings .ws-facts-card dt,
+dialog.settings .ws-facts-card dd { display: flex; align-items: center; min-height: 38px; font-size: 12.5px; }
+dialog.settings .ws-facts-card dt { color: var(--muted); }
+dialog.settings .ws-facts-card dd { color: var(--fg); font-size: 13px; }
+dialog.settings .ws-facts-card code { font: 12px var(--font-mono); }
+dialog.settings .ws-name-row,
+dialog.settings .ws-mode-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--sidebar); border-radius: 2px; box-shadow: var(--lift); }
+dialog.settings .ws-setting-copy { flex: 1; min-width: 0; }
+dialog.settings .ws-setting-copy label { margin: 0; color: var(--fg); font-size: 13px; font-weight: 500; line-height: 17px; }
+dialog.settings .ws-setting-copy p { margin: 2px 0 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+dialog.settings .ws-name-row > input { width: 190px; }
+dialog.settings .ws-general .ws-facts:not(.ws-facts-card) { margin-bottom: 4px; }
+dialog.settings .ws-facts dd { color: var(--soft); }
+dialog.settings .ws-facts dd code { color: var(--soft); }
+dialog.settings .ws-member-actions { display: flex; gap: 8px; }
+dialog.settings .ws-member-actions + .ws-danger-row { margin-top: 0; }
+dialog.settings .ws-danger-row { margin-top: 0; padding-top: 12px; padding-bottom: 12px; min-height: 59px; }
+
+/* Worker pages */
+dialog.settings .wk-hero { gap: 12px; align-items: flex-start; padding: 24px 32px 0; border: 0; background: none; }
+dialog.settings .wk-hero h2 { font-size: 18px; font-weight: 500; letter-spacing: -0.3px; line-height: 23px; }
+dialog.settings .wk-hero p { margin-top: 3px; font-size: 12.5px; line-height: 16px; }
+dialog.settings .wk-scroll { gap: 20px; padding: 20px 32px 24px; }
+dialog.settings .wk-panel { background: none; border: 0; border-radius: 0; }
+dialog.settings .wk-panel > header { padding: 0 0 8px; border: 0; }
+dialog.settings .wk-panel > header h3 { margin: 0; font-size: 11.5px; font-weight: 500; line-height: 15px; color: var(--muted); }
+dialog.settings .wk-panel > header p { margin-top: 2px; font-size: 12px; color: var(--icon-muted); }
+dialog.settings .wk-panel-body,
+dialog.settings .wk-panel-flush { background: var(--sidebar); border-radius: 2px; box-shadow: var(--lift); }
+dialog.settings .wk-panel-body { padding: 0; gap: 0; }
+dialog.settings .wk-panel-actions .btn { height: 24px; min-height: 24px; padding: 0 9px; font-size: 12px; }
+dialog.settings .wk-steps { display: block; }
+dialog.settings .wk-step { display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 0 16px; }
+dialog.settings .wk-step::before { display: none; }
+dialog.settings .wk-step-mark { width: 6px; height: 6px; border: 0; border-radius: 0; background: var(--green); }
+dialog.settings .wk-step.wait .wk-step-mark { background: var(--amber); }
+dialog.settings .wk-step.bad .wk-step-mark { background: var(--red); }
+dialog.settings .wk-step-mark svg { display: none; }
+dialog.settings .wk-step > div { flex: 1; min-width: 0; }
+dialog.settings .wk-step-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+dialog.settings .wk-step strong { font-size: 13px; font-weight: 400; color: var(--fg); }
+dialog.settings .wk-step-heading span { font: 10.5px var(--font-mono); color: var(--green); }
+dialog.settings .wk-step.wait .wk-step-heading span { color: var(--amber); }
+dialog.settings .wk-step.bad .wk-step-heading span { color: var(--red); }
+dialog.settings .wk-step-body { padding: 0 0 8px; font-size: 12px; }
+dialog.settings .wk-assigned { display: flex; flex-direction: column; gap: 8px; }
+dialog.settings .wk-assigned h3 { margin: 0; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+dialog.settings .wk-assigned p { margin: 0; }
+dialog.settings .wk-hint { font-size: 11.5px; color: var(--icon-muted); }
+dialog.settings .wk-ws-chip { height: 24px; font-size: 12px; border-radius: 0; }
+dialog.settings .wk-paths li { min-height: 34px; padding: 0 16px; }
+dialog.settings .wk-paths.editable li { padding: 0 16px; }
+dialog.settings .wk-paths code { font: 12px var(--font-mono); color: var(--soft); }
+dialog.settings .wk-paths li > svg:first-child { display: none; }
+dialog.settings .wk-paths.editable input,
+dialog.settings .workspace-settings .wk .wk-paths input { min-height: 24px; height: 24px; padding: 0; background: none; box-shadow: none; font: 12px var(--font-mono); color: var(--soft); }
+dialog.settings .wk-paths .icon-btn { color: var(--icon-muted); }
+dialog.settings .wk-capacity { display: flex; align-items: center; gap: 6px; min-height: 59px; padding: 0 16px; }
+dialog.settings .wk-capacity > span:last-child { order: -1; flex: 1; margin: 0; font-size: 13px; font-weight: 500; color: var(--fg); }
+dialog.settings .wk-capacity .icon-btn { width: 33px; height: 30px; border: 0; border-radius: 2px; background: var(--raised); color: var(--soft); font-size: 12.5px; }
+dialog.settings .workspace-settings .wk .wk-capacity input { width: 56px; height: 30px; min-height: 30px; padding: 0 6px; background: none; box-shadow: none; text-align: center; font-size: 13px; }
+dialog.settings .wk-provider { min-height: 59px; padding: 12px 16px; }
+dialog.settings .wk-provider-copy > strong { font-weight: 500; }
+dialog.settings .wk-bar { padding: 10px 32px; background: var(--card); border-top: 1px solid var(--border); }
+dialog.settings .wk-bar-state { font: 11px var(--font-mono); }
+dialog.settings .wk-switch-track { width: 32px; height: 18px; border-radius: 2px; background: var(--raised); }
+dialog.settings .wk-switch-track::after { top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 0; background: var(--muted); box-shadow: none; }
+dialog.settings .wk-switch input:checked + .wk-switch-track { background: var(--raised); }
+dialog.settings .wk-switch input:checked + .wk-switch-track::after { background: var(--green); transform: translateX(14px); }
+dialog.settings .ws-badge { display: inline-flex; align-items: center; height: auto; padding: 2px 7px; border-radius: 2px; background: var(--raised); color: var(--muted); font: 10px/13px var(--font-mono); letter-spacing: 0; text-transform: uppercase; }
+dialog.settings .ws-badge.ok { background: var(--green-btn); color: var(--green); }
+dialog.settings .ws-badge.warn { background: var(--amber-btn); color: var(--amber); }
+dialog.settings .ws-badge.bad { background: var(--red-btn); color: var(--red); }
+
+/* Worker assignments */
+dialog.settings .ws-assignments .ws-detail-head { padding: 22px 32px 0; }
+dialog.settings .ws-assignments .ws-detail-head h2 { font-size: 13px; font-weight: 600; letter-spacing: 0; line-height: 17px; }
+dialog.settings .ws-assignments .ws-detail-head p { margin-top: 2px; font-size: 12px; }
+dialog.settings .ws-assignments .ws-fields { padding-top: 10px; gap: 18px; }
+dialog.settings .ws-assign-list { margin: 0; background: var(--sidebar); border-radius: 2px; box-shadow: var(--lift); }
+dialog.settings .ws-assign-list .wk-provider { min-height: 59px; padding: 0 16px; }
+dialog.settings .ws-assign-list .wk-provider-actions { gap: 12px; }
+dialog.settings .ws-assignments .btn:not(.pri) { background: var(--raised); color: var(--soft); }
+dialog.settings .ws-assignments .btn.pri { color: var(--fg); font-weight: 500; box-shadow: var(--lift); }
+dialog.settings .ws-assign-hint { min-height: 36px; padding: 0 14px; border: 1px solid var(--border); background: none; font-size: 12px; }
+dialog.settings .ws-assign-hint svg { width: 13px; height: 13px; color: var(--muted); }
+
+/* Skills, automation: tab strips */
+dialog.settings .ws-collection,
+dialog.settings .ws-tabs { display: flex; flex: none; align-items: center; gap: 18px; height: 36px; margin: 16px 0 10px; padding: 0 32px; border: 0; }
+dialog.settings .ws-collection button,
+dialog.settings .ws-tabs button { display: inline-flex; align-items: center; gap: 7px; height: 28px; margin: 0; padding: 0 10px; border: 0; border-radius: 0; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+dialog.settings .ws-collection button[aria-pressed="true"],
+dialog.settings .ws-tabs button[aria-selected="true"] { background: var(--selection-gradient); color: var(--fg); font-weight: 500; }
+dialog.settings .ws-collection small { margin: 0; font: 10px var(--font-mono); color: var(--icon-muted); }
+dialog.settings .ws-collection button[aria-pressed="true"] small { color: light-dark(var(--muted), #a0a0a0); }
+dialog.settings .ws-tab-badge { padding: 1px 6px; border-radius: 2px; background: var(--amber-btn); color: var(--amber); font: 10px/13px var(--font-mono); }
+dialog.settings .ws-tabbed { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+dialog.settings .ws-tab-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+dialog.settings .ws-skills > .ws-split, dialog.settings .ws-tab-panel > .ws-split { flex: 1; min-height: 0; }
+dialog.settings .ws-skills .ws-list, dialog.settings .ws-tab-panel .ws-list { padding-top: 8px; }
+
+/* Sectioned detail blocks (skill update and copy, and similar) */
+dialog.settings .ws-block { display: flex; flex-direction: column; gap: 8px; }
+dialog.settings .ws-block > h3 { margin: 0; font-size: 11.5px; font-weight: 500; line-height: 15px; color: var(--muted); }
+dialog.settings .ws-box { background: var(--sidebar); border-radius: 2px; box-shadow: var(--lift); }
+dialog.settings .ws-row { display: flex; align-items: center; gap: 12px; min-height: 59px; padding: 12px 16px; }
+dialog.settings .ws-row .txt { flex: 1; min-width: 0; }
+dialog.settings .ws-row .t { font-size: 13px; font-weight: 500; line-height: 17px; color: var(--fg); }
+dialog.settings .ws-row .d { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--muted); }
+dialog.settings .ws-row label { margin: 0; }
+dialog.settings .ws-row select { width: 180px; min-height: 30px; height: 30px; font-size: 12.5px; }
+dialog.settings .ws-box .ws-update { margin: 0; padding: 0 16px 14px; }
+dialog.settings .ws-instructions { background: var(--sidebar); border: 0; border-radius: 2px; box-shadow: var(--lift); font: 11.5px/1.6 var(--font-mono); color: var(--soft); }
+
+/* Pipelines and runs */
+dialog.settings .ws-detail-toolbar { padding: 0 32px; gap: 6px; }
+dialog.settings .ws-detail-toolbar .btn[aria-pressed="true"] { background: var(--selection-gradient); color: var(--fg); }
+dialog.settings .ws-step-list { margin: 0; padding: 0; background: var(--sidebar); border-radius: 2px; box-shadow: var(--lift); }
+dialog.settings .ws-step-list li { gap: 8px; min-height: 36px; padding: 0 12px 0 16px; border: 0; }
+dialog.settings .ws-step-open { gap: 12px; }
+dialog.settings .ws-step-number { width: auto; height: auto; background: none; border: 0; color: var(--icon-muted); font: 11px var(--font-mono); }
+dialog.settings .ws-step-open strong { font-size: 13px; font-weight: 400; color: var(--fg); }
+dialog.settings .ws-step-open small { max-width: 240px; font-size: 12px; }
+dialog.settings .ws-step-open > span:last-child { display: flex; align-items: baseline; gap: 12px; }
+dialog.settings .ws-step-actions .icon-btn { color: var(--icon-muted); }
+dialog.settings .ws-line { gap: 8px; margin: 0; }
+dialog.settings .ws-placeholder { color: var(--muted); font-size: 12px; }
+
+@media (max-width: 720px) {
+  dialog.settings .ws-split, dialog.settings .ws-split.ws-workers, dialog.settings .p-split { grid-template-columns: minmax(0, 1fr); }
+  dialog.settings .ws-detail-head, dialog.settings .ws-fields, dialog.settings .wk-hero, dialog.settings .wk-scroll, dialog.settings .ws-detail-toolbar,
+  dialog.settings .ws-collection, dialog.settings .ws-tabs, dialog.settings .ws-footer, dialog.settings .wk-bar { padding-left: 16px; padding-right: 16px; }
+  dialog.settings .p-detail { padding: 20px 16px; }
+  dialog.settings .ws-name-row, dialog.settings .ws-mode-row { flex-wrap: wrap; }
+  dialog.settings .ws-name-row > input { width: 100%; }
+}
+
+/* polish round 2 */
+dialog.settings .s-sec > h3 { line-height: 17px; }
+dialog.settings .srow.col .txt .d { margin-top: 8px; }
+dialog.settings .ws-editor > .ws-fields > label { margin-bottom: 0; }
+dialog.settings .perm:disabled .pt { opacity: 0.6; }
+dialog.settings .perm:disabled .pd { opacity: 0.55; }
+dialog.settings .ws-hint { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+dialog.settings .ws-two { display: flex; gap: 14px; }
+dialog.settings .ws-two > label { flex: 1; min-width: 0; }
+dialog.settings .ws-url { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px 0 0; }
+dialog.settings .ws-url input { flex: 1; min-width: 0; background: transparent; box-shadow: none; }
+dialog.settings .ws-url .copy { width: 24px; height: 24px; flex: none; color: var(--muted); background: transparent; border: 0; }
+dialog.settings .ws-step-open .i { margin-left: auto; color: var(--icon-muted); flex: none; }
+dialog.settings .ws-detail-toolbar { padding-top: 12px; padding-bottom: 4px; }
+dialog.settings .ws-fields > * { flex-shrink: 0; }
+dialog.settings .ws-step-open small { display: inline; }
+dialog.settings .ws-step-open > span:last-of-type { flex: 1; min-width: 0; }
+dialog.settings .ws-step-open strong { white-space: nowrap; }
+dialog.settings .ws-step-list li { padding-top: 0; padding-bottom: 0; }
+dialog.settings .ws-step-open { min-height: 36px; }
+dialog.settings .ws-step-list .icon-btn { width: 22px; height: 22px; }
+dialog.settings .ws-two > label > input { width: 100%; }
+dialog.settings .ws-step-open > span:last-of-type { display: flex; align-items: baseline; gap: 12px; }
+dialog.settings .ws-step-open strong { min-width: 124px; }
+dialog.settings .s-card:has(> .themes) { background: none; box-shadow: none; }
+dialog.settings .wk-hero { flex-wrap: wrap; }
+dialog.settings .wk-hero-copy { flex: 1 1 100%; }
+dialog.settings .wk-hero-actions { display: flex; gap: 6px; margin-top: 4px; }
+
+/* Workspace switch menu (Settings · Menu workspace) */
+.pop.workspace-menu { width: 204px; padding: 6px 0; border: 0; border-radius: 2px; background: var(--card); box-shadow: 0 16px 40px #000000f0; }
+.workspace-menu .workspace-choice { border-radius: 0; background: none; }
+.workspace-menu .workspace-choice.current { background: var(--selection-gradient); }
+.workspace-menu .workspace-option { min-height: 28px; height: 28px; padding: 0 14px; gap: 8px; border-radius: 0; background: none; font-size: 12.5px; color: var(--soft); }
+.workspace-menu .workspace-option::before { display: block; content: ""; width: 6px; height: 6px; flex: none; background: var(--icon-muted); }
+.workspace-menu .workspace-option[aria-checked="true"] { color: var(--fg); background: none; }
+.workspace-menu .workspace-option[aria-checked="true"]::before { background: var(--green); }
+.workspace-menu .workspace-option > .i:first-child { display: none; }
+.workspace-menu .workspace-option > .i:last-child { display: block; width: 12px; height: 12px; color: var(--muted); }
+.workspace-menu .workspace-option-name { font-size: 12.5px; font-weight: 400; }
+.workspace-menu .workspace-option[aria-checked="true"] .workspace-option-name { font-weight: 500; }
+.workspace-menu .workspace-option-settings { width: 22px; height: 22px; margin-right: 8px; }
+.workspace-menu hr { margin: 0; border: 0; height: 1px; background: var(--border); opacity: 1; }
+.workspace-menu .workspace-create { min-height: 28px; height: 28px; padding: 0 14px; gap: 8px; color: var(--soft); font-size: 12.5px; }
+.workspace-menu .workspace-create > .i { width: 12px; height: 12px; color: var(--muted); }
+.workspace-menu .workspace-join { border-top: 1px solid var(--border); }
+.workspace-menu .workspace-join summary { display: flex; align-items: center; min-height: 28px; padding: 0 14px 0 34px; list-style: none; cursor: pointer; color: var(--soft); font-size: 12.5px; }
+.workspace-menu .workspace-join summary::-webkit-details-marker { display: none; }
+.workspace-menu .workspace-join summary:hover { background: var(--hover); color: var(--fg); }
+.workspace-menu .workspace-join .ws-fields { padding: 8px 14px 12px; gap: 8px; }

@@ -128,7 +128,7 @@ export function Workspaces() {
             <hr />
             <button type="button" role="menuitem" className="mi workspace-create" onClick={() => manage(true)}>
               <Icon name="plus" size="s" />
-              Nový workspace
+              Přidat workspace
             </button>
             <JoinWorkspace />
           </Popover>

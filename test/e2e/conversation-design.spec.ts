@@ -51,7 +51,6 @@ test("Pen variant C opens tool details and keeps a 48px Browser rail", async ({ 
   await browser.getByRole("button", { name: /^Zobrazit stránku:/ }).click()
   await expect(browser).toHaveCSS("width", `${expandedWidth}px`)
   await expect(browser.getByRole("textbox", { name: "Adresa browseru" })).toHaveValue("https://example.test/unsent")
-  await page.getByRole("button", { name: "Skrýt sidebar", exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   // At phone width the inspector is modal; close it before interacting with the browser behind it.
   await inspector.getByRole("button", { name: "Zavřít detail volání" }).click()

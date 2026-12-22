@@ -1,8 +1,5 @@
 /* Sidebar: narrow rows in the calm style. Colour appears only where a thread waits for the user. */
 .sidebar { background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; color: var(--soft); }
-.layout.collapsed .sidebar { visibility: hidden; overflow: hidden; }
-.resize { position: absolute; top: 0; right: -3px; bottom: 0; width: 6px; cursor: col-resize; z-index: 5; }
-.resize:hover { background: var(--accent); opacity: 0.35; }
 .sb-head { height: 40px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px 0 10px; }
 .brand { flex: 1; font-weight: 500; color: var(--soft); display: flex; align-items: center; gap: 7px; }
 .search { display: flex; align-items: center; gap: 6px; height: 26px; margin: 0 8px 4px; padding: 0 8px; border-radius: var(--radius); background: var(--hover); color: var(--muted); flex: none; }
@@ -57,7 +54,3 @@ button.sec-h:hover svg.chev, .sec.closed svg.chev { opacity: 1; }
 
 .sb-foot { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 8px; margin-top: 4px; border-radius: var(--radius); color: var(--muted); font-size: var(--fs-s); }
 .sb-foot:hover { background: var(--hover); color: var(--fg); }
-
-@media (max-width: 860px) {
-  .sidebar { position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: min(18rem, 86vw); box-shadow: var(--shadow); }
-}

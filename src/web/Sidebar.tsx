@@ -6,6 +6,7 @@ import { DuchIcon } from "./DuchIcon.tsx"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, pointAnchor, type Anchor } from "./Popover.tsx"
 import { searchThreads } from "./search.ts"
+import { threadWorker } from "./shell-data.ts"
 import { SnoozeMenu, when } from "./SnoozeMenu.tsx"
 
 export const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "/"
@@ -36,7 +37,6 @@ interface Props {
   readonly onOrganize: Organize
   readonly onHide: () => void
   readonly onSettings: () => void
-  readonly onResize: (width: number) => void
 }
 
 interface RowProps {
@@ -229,17 +229,6 @@ const readShelves = (): Record<string, boolean> => {
   }
 }
 
-/** Follows the pointer horizontally until it is released. */
-const trackPointer = (onMove: (x: number) => void) => {
-  const move = (e: PointerEvent) => onMove(e.clientX)
-  const up = () => {
-    window.removeEventListener("pointermove", move)
-    window.removeEventListener("pointerup", up)
-  }
-  window.addEventListener("pointermove", move)
-  window.addEventListener("pointerup", up)
-}
-
 export function Sidebar({
   workspaceFooter,
   threads,
@@ -252,8 +241,7 @@ export function Sidebar({
   onNewThread,
   onOrganize,
   onHide,
-  onSettings,
-  onResize
+  onSettings
 }: Props) {
   const ui = useContext(WorkspaceContext)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -367,10 +355,8 @@ export function Sidebar({
         activity={activity[thread.id]}
         now={now}
         {...(() => {
-          const run = ui?.view.runs.filter((item) => item.threadId === thread.id && item.workspaceId === ui.workspace?.id).toSorted((a, b) => b.createdAt - a.createdAt)[0]
-          const worker = ui?.view.workers.find((item) => item.id === run?.workerId)
-          const localWorker = worker?.local ?? !run?.workerId
-          return { worker: localWorker ? "PC" : worker?.name ?? "Nepřiřazený", localWorker, profile: worker?.providerSettings?.[thread.provider]?.displayName || undefined }
+          const { name, local, profile } = threadWorker(ui?.view, ui?.workspace, thread)
+          return { worker: name, localWorker: local, profile }
         })()}
         selected={thread.id === selectedId}
         menuOpen={menu?.thread.id === thread.id}
@@ -458,8 +444,8 @@ export function Sidebar({
     <aside ref={sidebarRef} className="sidebar" aria-label="Thready">
       <div className="sb-head">
         {workspaceFooter ?? <div className="brand"><DuchIcon fast={false} size={22} />AI Hub</div>}
-        <button type="button" className="icon-btn" title="Skrýt sidebar (Ctrl+B)" aria-label="Skrýt sidebar" onClick={onHide}>
-          <Icon name="panel" />
+        <button type="button" className="icon-btn" title="Zavřít sidebar (Esc)" aria-label="Zavřít sidebar" onClick={onHide}>
+          <Icon name="panel-close" />
         </button>
       </div>
       <div className="sb-search-row"><label className="search">
@@ -523,16 +509,6 @@ export function Sidebar({
         <button type="button" className="account-profile" title={ui?.view.account.name ?? "Profil"} aria-label="Profil a nastavení účtu" onClick={onSettings}><Icon name="user" size="s" /></button>
         <button type="button" className="icon-btn" aria-label="Nastavení" onClick={onSettings}><Icon name="settings" size="s" /></button>
       </div>
-      <div
-        className="resize"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Šířka sidebaru"
-        onPointerDown={(event) => {
-          event.preventDefault()
-          trackPointer(onResize)
-        }}
-      />
       {menu?.kind === "snooze" && (
         <SnoozeMenu
           anchor={menu.anchor}

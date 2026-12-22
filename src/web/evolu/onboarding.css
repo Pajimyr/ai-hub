@@ -1,3 +1,132 @@
-.identity-page{min-height:100vh;display:grid;place-items:center;padding:32px 20px;background:var(--bg,#111);color:var(--fg,#ddd)}
-.identity-card{width:min(100%,460px);padding:32px;border:1px solid var(--border,#333);border-radius:16px;background:var(--panel,#191919)}
-.identity-card h1{font-size:25px;margin:0 0 12px}.identity-card p{line-height:1.55}.identity-card form,.identity-fields{display:grid;gap:16px}.identity-card label{display:grid;gap:7px}.identity-card input:not([type=checkbox]),.identity-card textarea{width:100%;padding:11px 12px;border:1px solid var(--border,#444);border-radius:7px;background:var(--bg,#111);color:inherit;font:inherit;box-sizing:border-box}.identity-card button{padding:12px 16px;border:0;border-radius:7px;background:#d7e4ff;color:#15233c;font:inherit;cursor:pointer}.identity-card button:disabled{opacity:.6;cursor:wait}.identity-card [role=alert]{color:#ff8585}.identity-mnemonic{display:block;padding:18px;border:1px solid var(--border,#444);border-radius:8px;font-family:monospace;font-size:16px;line-height:1.9;user-select:all;overflow-wrap:anywhere}.identity-card .identity-confirm{display:flex;align-items:flex-start;gap:10px;font-size:14px}.identity-recovery{margin-top:24px;padding-top:20px;border-top:1px solid var(--border,#333)}.identity-recovery summary{cursor:pointer;margin-bottom:16px}.identity-hint{font-size:13px;opacity:.7}
+/* Mnemonic design: palette A of the onboarding design. The page is always dark, like the design. */
+.identity-page {
+  --k-bg: #0a0a0a; --k-panel: #121212; --k-raised: #1d1d1d; --k-line: #1c1c1c; --k-line2: #333333;
+  --k-fg: #f2f2f2; --k-soft: #bdbdbd; --k-muted: #8a8a8a; --k-faint: #5c5c5c;
+  --k-amber: #e5a63c; --k-green: #3ddc97; --k-red: #ff6b7d; --k-sel: #ffffff12;
+  color-scheme: dark;
+  height: 100vh; height: 100dvh; box-sizing: border-box; overflow: auto; display: flex; padding: 32px 16px;
+  background: var(--k-bg); color: var(--k-fg); font-family: var(--font-sans, "Geist", sans-serif); font-size: 13px;
+}
+.identity-card {
+  position: relative; margin: auto; width: min(100%, 440px); box-sizing: border-box; padding: 32px; display: grid; gap: 24px;
+  border-radius: 3px; background: var(--k-panel); box-shadow: 0 24px 60px #000000b3;
+}
+.identity-card *, .identity-card *::before, .identity-card *::after { box-sizing: border-box; }
+.identity-card h1 { margin: 0; font: 600 20px / 1.3 var(--font-sans, "Geist", sans-serif); color: var(--k-fg); outline: none; }
+.identity-card p { margin: 0; font-size: 13px; line-height: 20px; color: var(--k-muted); }
+.id-header { display: grid; gap: 6px; }
+.identity-card form { display: grid; gap: 16px; }
+.id-row { display: flex; gap: 12px; }
+.id-row > .id-field { flex: 1 1 0; min-width: 0; }
+.id-field { display: grid; gap: 6px; align-content: start; }
+.id-label { font-size: 12px; font-weight: 500; line-height: 16px; color: var(--k-soft); }
+.id-hint, .identity-card p.id-hint { font-size: 11.5px; line-height: 17px; color: var(--k-muted); }
+.identity-card p.id-phrase-hint { line-height: 15px; }
+
+.identity-card button { font: 500 13px var(--font-sans, "Geist", sans-serif); cursor: pointer; }
+.identity-card button:disabled { opacity: .6; cursor: wait; }
+.identity-card :focus-visible { outline: 2px solid var(--k-soft); outline-offset: 2px; }
+.id-input, .id-relay-add input {
+  width: 100%; height: 36px; padding: 0 11px; border: 1px solid var(--k-line2); border-radius: 3px; background: var(--k-bg);
+  color: var(--k-fg); font: 400 13px var(--font-sans, "Geist", sans-serif); outline: none;
+}
+.id-input::placeholder, .id-relay-add input::placeholder { color: var(--k-faint); }
+.id-input:focus, .id-input:focus-visible { border-color: var(--k-muted); outline: none; }
+.id-input:invalid:not(:placeholder-shown):not(:focus) { border-color: var(--k-red); }
+textarea.id-phrase { height: 96px; min-height: 96px; padding: 11px; resize: vertical; font: 400 12.5px / 1.6 var(--font-mono, "Geist Mono", monospace); }
+.id-primary, .identity-card form > button:not([class]), .identity-card button:not([class]) {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 36px; padding: 0 16px; border: 0; border-radius: 3px;
+  background: var(--k-fg); color: var(--k-bg);
+}
+.id-primary:hover:not(:disabled), .identity-card button:not([class]):hover:not(:disabled) { background: #fff; }
+.id-secondary {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 36px; padding: 0 16px; border: 0; border-radius: 3px;
+  background: var(--k-raised); color: var(--k-fg);
+}
+.id-secondary:hover:not(:disabled) { background: #272727; }
+.id-secondary .id-glyph { color: var(--k-soft); }
+.id-glyph { flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.identity-card [role=alert], .identity-card p.id-error { font-size: 12px; line-height: 1.5; color: var(--k-red); }
+
+.id-divider { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 11.5px; line-height: 15px; color: var(--k-faint); }
+.id-divider::before, .id-divider::after { content: ""; flex: 1; height: 1px; background: var(--k-line); }
+.identity-card .id-back {
+  display: flex; align-items: center; justify-content: center; gap: 6px; justify-self: stretch; padding: 0; border: 0; background: none;
+  font: 400 12.5px / 16px var(--font-sans, "Geist", sans-serif); color: var(--k-muted);
+}
+.id-back:hover { color: var(--k-fg); }
+
+/* Relay multi select */
+.id-relay { position: relative; }
+.id-relay-select {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 5px 9px; border: 1px solid var(--k-line2); border-radius: 3px; background: var(--k-bg);
+}
+.id-relay-select:focus-within, .id-relay-select[data-open] { border-color: var(--k-muted); }
+.id-relay-chips { display: flex; flex-wrap: wrap; flex: 1; align-items: center; gap: 6px; min-width: 0; min-height: 24px; }
+.id-chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 6px 0 8px; border-radius: 2px; background: var(--k-raised); color: var(--k-fg); font: 400 11.5px var(--font-mono, "Geist Mono", monospace); max-width: 100%; }
+.id-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.identity-card .id-chip-remove, .identity-card .id-relay-toggle { display: inline-flex; align-items: center; border: 0; background: none; padding: 0; color: var(--k-muted); }
+.identity-card .id-chip-remove { justify-content: center; width: 14px; height: 14px; margin-right: -2px; border-radius: 2px; }
+.id-chip-remove:hover { color: var(--k-fg); }
+.identity-card .id-relay-toggle { flex: 1; align-self: stretch; justify-content: flex-end; gap: 8px; min-width: 32px; min-height: 24px; cursor: pointer; }
+.id-relay-toggle:hover { color: var(--k-fg); }
+.id-relay-empty { margin-right: auto; font: 400 12px var(--font-sans, "Geist", sans-serif); color: var(--k-faint); }
+.id-relay-menu {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0; display: grid; gap: 0; padding: 3px;
+  border: 1px solid var(--k-line2); border-radius: 3px; background: var(--k-raised); box-shadow: 0 12px 32px #000000b3;
+}
+.id-relay-option, .identity-card .id-relay-add {
+  display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 2px; background: transparent; color: var(--k-fg); cursor: pointer; text-align: left; width: 100%;
+}
+.id-relay-option { position: relative; font-size: 12px; }
+.id-relay-option[data-checked] { background: var(--k-sel); }
+.id-relay-option:hover, .id-relay-option:has(:focus-visible) { background: var(--k-sel); }
+.id-relay-option input { position: absolute; opacity: 0; width: 100%; height: 100%; inset: 0; margin: 0; cursor: pointer; }
+.id-relay-option:has(:focus-visible) { outline: 2px solid var(--k-soft); outline-offset: -2px; }
+.id-box, .id-check {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; border: 1px solid var(--k-line2); border-radius: 2px; background: transparent; color: transparent;
+}
+.id-relay-option[data-checked] .id-box { border-color: transparent; background: var(--k-fg); color: var(--k-bg); }
+.id-dot { flex: none; width: 6px; height: 6px; border-radius: 3px; background: var(--k-faint); }
+.id-dot[data-status=ok] { background: var(--k-green); }
+.id-dot[data-status=fail] { background: var(--k-red); }
+.id-relay-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--font-mono, "Geist Mono", monospace); }
+.id-relay-tag { flex: none; font-size: 11px; color: var(--k-faint); }
+.id-menu-divider { height: 1px; margin: 0; background: var(--k-line); }
+.identity-card .id-relay-add { gap: 8px; font-weight: 400; color: var(--k-soft); }
+.id-relay-add:hover:not([data-editing]) { background: var(--k-sel); }
+.id-relay-add[data-editing] { cursor: default; padding: 0 4px 0 8px; }
+.id-relay-add input { height: 26px; padding: 0 8px; font: 400 12px var(--font-mono, "Geist Mono", monospace); }
+.identity-card .id-relay-add-confirm { flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 2px; background: var(--k-fg); color: var(--k-bg); font-size: 12px; }
+.identity-card p.id-relay-error { padding: 4px 8px 6px; font-size: 11.5px; }
+
+/* Generated phrase */
+.id-words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.id-word {
+  display: flex; align-items: center; gap: 8px; height: 36px; min-width: 0; padding: 0 9px; border: 1px solid var(--k-line); border-radius: 3px; background: var(--k-bg);
+  font: 400 12.5px var(--font-mono, "Geist Mono", monospace); color: var(--k-fg); user-select: text;
+}
+.id-word > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.id-word-index { font-size: 10.5px; color: var(--k-faint); }
+.id-warning { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border: 1px solid #e5a63c40; border-radius: 3px; background: #e5a63c14; color: var(--k-amber); }
+.id-warning .id-glyph { margin-top: 2px; }
+.identity-card .id-warning p { font-size: 12px; line-height: 18px; color: var(--k-amber); }
+.id-actions { display: flex; gap: 8px; }
+.id-actions > * { flex: 1 1 0; min-width: 0; }
+.identity-card .id-confirm { position: relative; display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 17px; color: var(--k-soft); cursor: pointer; }
+.id-confirm input { position: absolute; opacity: 0; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.id-check { width: 16px; height: 16px; border-radius: 3px; border-color: var(--k-line2); }
+.id-confirm input:checked + .id-check { border-color: transparent; background: var(--k-fg); color: var(--k-bg); }
+.id-confirm input:focus-visible + .id-check { outline: 2px solid var(--k-soft); outline-offset: 2px; }
+
+@media (max-width: 480px) {
+  .identity-page { padding: 16px 12px; }
+  .identity-card { padding: 24px 20px; }
+  .id-words { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 360px) {
+  .id-row, .id-actions { flex-direction: column; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .id-primary, .id-secondary, .id-box, .id-check { transition: background-color .12s, border-color .12s; }
+}

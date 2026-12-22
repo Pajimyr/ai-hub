@@ -30,7 +30,14 @@ try {
     await new Promise(done => setTimeout(done, 100))
   }
   await page.getByRole("heading", { name: "Vítej v AI Hubu" }).waitFor()
-  assert.equal(await page.locator('input[name="firstName"]').count(), 1)
+  // Registration step of the onboarding, then the separate recovery step and back.
+  for (const label of ["Jméno", "Příjmení", "Nickname"]) assert.equal(await page.getByLabel(label, { exact: true }).count(), 1)
+  await page.getByRole("button", { name: "Registrovat nový účet", exact: true }).waitFor()
+  await page.getByRole("button", { name: "Přihlásit se pomocí mnemonic" }).click()
+  await page.getByRole("heading", { name: "Přihlásit se" }).waitFor()
+  assert.equal(await page.getByLabel("Obnovovací fráze").count(), 1)
+  await page.getByRole("button", { name: "Zpět na registraci" }).click()
+  await page.getByRole("heading", { name: "Vítej v AI Hubu" }).waitFor()
   console.log("Packaged desktop starts over X11 with unavailable Wayland and opens registration using the local protocol.")
 } catch (error) {
   console.error("Packaged desktop stderr:", logs)

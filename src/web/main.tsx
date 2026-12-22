@@ -9,5 +9,7 @@ import "./harness.css"
 import "./workspaces.css"
 import "./implementer.css"
 import "./browser.css"
+import "./shell.css"
+import "./settings-a.css"
 
 createRoot(document.getElementById("root")!).render(<EvoluProvider><Workspaces /></EvoluProvider>)

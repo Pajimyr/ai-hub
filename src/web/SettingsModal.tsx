@@ -112,14 +112,30 @@ function General({ settings, onSave }: Pick<Props, "settings" | "onSave">) {
             </div>
           </Row>
           <Row column title="Vlastní instrukce" hint="Přidají se k systémovému promptu CLI. Platí pro všechny thready.">
-            <textarea
-              className="ta"
-              rows={4}
-              aria-label="Vlastní instrukce"
-              placeholder="Např. odpovídej česky a stručně"
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-            />
+            <div className="instr">
+              <div className="entry">
+                <span className="glyph" aria-hidden="true">&gt;</span>
+                <textarea
+                  rows={3}
+                  aria-label="Vlastní instrukce"
+                  placeholder="Např. odpovídej česky a stručně"
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  onKeyDown={(event) => {
+                    // The text is saved after a pause anyway; the shortcut saves it right away.
+                    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                      event.preventDefault()
+                      if (prompt !== latest.current.settings.systemPrompt) latest.current.onSave({ ...latest.current.settings, systemPrompt: prompt })
+                    }
+                  }}
+                />
+              </div>
+              <div className="foot">
+                <kbd aria-hidden="true">⌘ ↵</kbd>
+                <span>uložit</span>
+                <span className="count" aria-live="off">{prompt.length} znaků</span>
+              </div>
+            </div>
           </Row>
         </div>
         <div className="s-foot">
@@ -392,7 +408,6 @@ export function SettingsModal({ settings, projects, threads, initial, onSave, on
   const shownApp = appPages.filter(matches)
   const shownGroups = groups.map((group) => ({ ...group, items: group.items.filter(matches) })).filter((group) => group.items.length > 0)
   const current = available.find((p) => p.id === page) ?? pages[0]
-  const inWorkspace = workspaceEntries.some((item) => item.id === page)
   const workspaceName = ui?.workspace?.name ?? "Workspace"
   const item = (p: Entry) => (
     <button
@@ -483,7 +498,7 @@ export function SettingsModal({ settings, projects, threads, initial, onSave, on
       <div className="s-content">
         <div className="s-head">
           <div className="crumb">
-            <span>{inWorkspace ? workspaceName : "Nastavení"}</span>
+            <span>Nastavení</span>
             <span className="sep">/</span>
             <span>{current?.title}</span>
           </div>
