@@ -127,7 +127,9 @@ test("keeps search, settling and undo", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Zpět", exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Zpět", exact: true }).click()
   await openSidebar(page)
-  await expect(page.locator(".scroll .row").getByText("Původní konverzace")).toBeVisible()
+  await expect(page.locator(".shelf-settled .row").getByText("Původní konverzace")).toHaveCount(0)
+  await page.getByRole("searchbox", { name: "Hledat v threadech" }).fill("puvodni")
+  await expect(page.locator(".shelf-results .row").getByText("Původní konverzace")).toBeVisible()
 })
 
 test("keeps the narrow layout and sidebar controls", async ({ page }) => {
@@ -140,7 +142,7 @@ test("keeps the narrow layout and sidebar controls", async ({ page }) => {
   const box = (await sidebarPanel(page).boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(390)
-  await page.getByRole("button", { name: "Zavřít sidebar", exact: true }).click()
+  await page.keyboard.press("Escape")
   await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
