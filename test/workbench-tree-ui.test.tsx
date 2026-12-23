@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { EditorView } from "@codemirror/view"
 import { Workbench } from "../src/web/workbench/Workbench.tsx"
-import { showPanel } from "../src/web/workbench/store.ts"
+import { openFile, showPanel } from "../src/web/workbench/store.ts"
 
 // jsdom has no layout; CodeMirror measures text ranges.
 Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
@@ -83,5 +83,20 @@ it("browses the project tree, lists git changes and steps through a file's hunks
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Vypnout hunky"]')!.click())
   expect(host.querySelector(".wb-hunks")).toBeNull()
   expect(host.querySelector(".wb-status-btn")?.textContent).toContain("Hunky")
+  await act(async () => root.unmount())
+})
+
+it("moves the tree to the git repository of a file opened from elsewhere", async () => {
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  showPanel("elsewhere", true)
+  await act(async () => root.render(<Workbench threadId="elsewhere" root="/thread" hidden={false} />))
+  await settle()
+  expect(host.querySelector(".wb-tree-root")?.textContent).toContain("thread")
+  await act(async () => openFile("elsewhere", "/thread", "/p/src/a.ts"))
+  await settle()
+  await settle()
+  expect(host.querySelector(".wb-tree-root")?.getAttribute("title")).toBe("/p")
   await act(async () => root.unmount())
 })

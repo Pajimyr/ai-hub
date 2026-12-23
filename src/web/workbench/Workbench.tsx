@@ -286,6 +286,28 @@ export function Workbench({ threadId, root, hidden, switcher }: Props) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.path, active?.reveal, active?.unreadable, threadId])
 
+  // Opening a file moves the tree to the project it belongs to: its nearest git repository, or its
+  // folder when it is outside the tree and not in any repository.
+  const activePath = active?.path
+  useEffect(() => {
+    if (!activePath) return
+    let live = true
+    const folder = activePath.slice(0, activePath.lastIndexOf("/")) || "/"
+    void workbenchRequest(threadId, { op: "git-status", root: folder }).then(
+      (status) => {
+        const shownRoot = treeRoots.get(threadId) ?? root
+        const next = status.top ?? (activePath.startsWith(`${shownRoot}/`) ? shownRoot : folder)
+        if (live && next !== shownRoot) setTreeRoot(next)
+      },
+      () => {}
+    )
+    return () => {
+      live = false
+    }
+    // `setTreeRoot` only writes the map and state.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [activePath, threadId, root])
+
   // Hunk mode switched on or off (or to another base) for the tab in the editor.
   useEffect(() => {
     if (active && shown.current === active.path) applyHunks(active)

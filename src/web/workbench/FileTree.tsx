@@ -9,7 +9,6 @@ const GIT_REFRESH = 3000
 export type TreeMode = "files" | "git"
 
 const nameOf = (path: string) => path.split("/").at(-1) || path
-const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/"
 const relativeTo = (root: string, path: string) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path)
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -26,7 +25,6 @@ interface Props {
 }
 
 export function FileTree({ threadId, root, base, active, mode, onMode, onRoot }: Props) {
-  const outside = active !== undefined && !active.startsWith(`${root}/`)
   return (
     <nav className="wb-tree" aria-label="Strom souborů">
       <div className="wb-tree-head">
@@ -48,37 +46,12 @@ export function FileTree({ threadId, root, base, active, mode, onMode, onRoot }:
           </button>
         )}
       </div>
-      {outside && <ProjectOf threadId={threadId} path={active} onRoot={onRoot} />}
       {mode === "files" ? (
         <FilesMode key={root} threadId={threadId} root={root} active={active} />
       ) : (
         <GitMode key={root} threadId={threadId} root={root} active={active} />
       )}
     </nav>
-  )
-}
-
-/** Offers the project (git repository, else folder) of a file opened outside the tree. */
-function ProjectOf({ threadId, path, onRoot }: { threadId: string; path: string; onRoot: (root: string) => void }) {
-  const folder = parentOf(path)
-  const [top, setTop] = useState<{ folder: string; top: string }>()
-  useEffect(() => {
-    let live = true
-    void workbenchRequest(threadId, { op: "git-status", root: folder })
-      .then((status) => {
-        if (live) setTop({ folder, top: status.top ?? folder })
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [threadId, folder])
-  const target = top?.folder === folder ? top.top : folder
-  return (
-    <button type="button" className="wb-tree-project" title={target} onClick={() => onRoot(target)}>
-      <Icon name="folder" size="x" />
-      Otevřít projekt {nameOf(target)}
-    </button>
   )
 }
 
