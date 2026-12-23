@@ -72,7 +72,6 @@ test("slides the sidebar up from the workspace chip on hover and leaves it on mo
   expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(Math.min(720, viewport.height - 40))
   await expect(panel).toHaveCSS("border-radius", "6px")
   await expect(page.getByRole("searchbox", { name: "Hledat v threadech" })).toBeVisible()
-  await expect(panel.getByRole("button", { name: "Dashboard" })).toBeVisible()
   await expect(panel.locator(".shelf-done .row").getByText("Původní konverzace")).toBeVisible()
   await page.mouse.move(700, 300)
   await expect(panel).toHaveAttribute("data-open", "false", { timeout: 3000 })

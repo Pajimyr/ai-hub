@@ -1,6 +1,7 @@
 "use client"
 
 import { HarnessDialog } from "./HarnessDialog.tsx"
+import { Icon } from "./Icon.tsx"
 import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
 
 import { NewThread } from "./NewThread.tsx"
@@ -432,6 +433,11 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onOrganize={organize}
           onDelete={setDeleting}
         />
+        {thread && (
+          <button type="button" className="icon-btn back-to-dashboard" aria-label="Zpět na dashboard" title="Zpět na dashboard" onClick={() => select(undefined)}>
+            <Icon name="back" />
+          </button>
+        )}
         {!state.connected && <p className="banner-top">Obnovuji spojení…</p>}
         {error && (
           <p className="banner-top" role="alert">
@@ -473,7 +479,13 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       </main>
       {thread && browser.state?.open && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state} error={browser.error} action={browser.action} />}
       {browser.error && !browser.state?.open && <div className="toast" role="alert">{browser.error}</div>}
-      <WorkspaceStatusBar workspace={workspaceName} threads={threads} approvals={state.approvals} thread={thread} panel={panel}>
+      <WorkspaceStatusBar workspace={workspaceName} threads={threads} approvals={state.approvals} thread={thread}
+        panel={panel}
+        onSettings={() => {
+          panel.hide()
+          setSettingsOpen(true)
+        }}
+      >
         <Sidebar
           workspaceFooter={workspaceFooter}
           threads={threads}
@@ -485,14 +497,6 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onSelect={select}
           onNewThread={setNewMenu}
           onOrganize={organize}
-          onSettings={() => {
-            panel.hide()
-            setSettingsOpen(true)
-          }}
-          onDashboard={() => {
-            panel.hide()
-            select(undefined)
-          }}
         />
       </WorkspaceStatusBar>
       {newMenu && (

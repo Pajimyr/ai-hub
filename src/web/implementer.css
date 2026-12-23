@@ -568,7 +568,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .sidebar .shelf-working .sec-h > svg:first-child { color:var(--amber); }
 .sidebar .shelf.closed .chev { transform:rotate(-90deg); }
 .sidebar .shelf:not(.closed) .chev { transform:none; }
-.sb-account { display:flex; align-items:center; justify-content:space-between; min-height:48px; padding:0 14px; border-top:1px solid var(--border); }
 .account-profile { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--input); color:var(--soft); }
 @keyframes sidebar-spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .thread-state.working > svg, .working-spinner { animation:none; } }

@@ -16,6 +16,7 @@ import { workerDirectory } from "./workspaces/files.ts"
 import { workflowKeyId, workflowVerifier } from "./workflows/signing.ts"
 import { WorkerWorkflowExecutor } from "./workflows/executor.ts"
 import { WorkerDisk } from "./worker-storage.ts"
+import { SystemMonitor } from "./system-metrics.ts"
 
 export const runWorker = async (harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
 const token = process.env.AI_HUB_WORKER_TOKEN
@@ -43,6 +44,7 @@ const workflowVerifiers = workflowPublicKeys.map(key => workflowVerifier(key.tri
 const workflowKeyIds = workflowPublicKeys.map(key => workflowKeyId(key.trim()))
 const verifyWorkflow = workflowVerifiers.length ? (command: WorkerCommand) => workflowVerifiers.some(verify => verify(command)) : undefined
 const workflows = new WorkerWorkflowExecutor(dir)
+const monitor = new SystemMonitor().start()
 const spool = new WorkerDisk<{ jobs: Job[]; workflowAudience?: string; lastCommand?: string; workspaces?: string[]; providerSettings?: Record<string, import("../shared/provider-settings.ts").ProviderSettings> }>(join(dir, "spool.json"), () => ({ jobs: [] }))
 spool.value.workflowAudience ??= randomUUID()
 spool.save()
@@ -133,7 +135,8 @@ const status = async (authorizedWorkflowState = false): Promise<WorkerState> => 
       ...(workflowKeyIds.length ? { workflowCapability: 1 as const, workflowAudience, workflowKeyId: workflowKeyIds[0], workflowKeyIds } : {}), workflowReceived: workflows.results().map(r => r.id), workflowActive: workflows.results().filter(r => ["queued", "running", "suspended"].includes(r.status)).map(r => r.id),
       capacity, os: process.platform, workspaces: advertisedWorkspaces, roots, workspaceRoots, providerHealth,
       providers: providers.infos.map(info => ({ ...configuredProviderInfo(info, providerSettings[info.id], providerHealth[info.id]?.models), available: providerHealth[info.id]?.available ?? info.available })),
-      active: [...active.keys()]
+      active: [...active.keys()],
+      ...(monitor.latest() ? { metrics: monitor.latest()! } : {})
     },
     outputs: spool.value.jobs.map(job => ({ id: job.id, offset: 0, events: job.events,
       ...(job.approval ? { approval: job.approval } : {}), done: job.status === "done" }))
@@ -252,6 +255,7 @@ try {
   while (active.size) await new Promise(done => setTimeout(done, 50))
 } finally {
   clearInterval(timer)
+  monitor.stop()
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stop)
   await runtime.runPromise(Effect.void)
   await runtime.dispose()

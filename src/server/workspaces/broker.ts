@@ -10,6 +10,7 @@ import type { ApprovalRequest, HarnessEvent, TurnRequest } from "../harness/type
 import type { WorkerCommand, WorkerPoll } from "./protocol.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
+import type { SystemMetrics } from "../../shared/metrics.ts"
 
 export interface Job extends WorkRun {
   request: Omit<TurnRequest, "signal" | "emit" | "ask" | "files"> & {
@@ -146,6 +147,7 @@ export class Broker {
       os: input.os,
       lastSeen: Date.now()
     })
+    if (input.metrics) this.metrics.set(worker.id, input.metrics)
     // A worker restarted without the agent. Its original job is never silently reassigned.
     for (const job of this.disk.value.jobs)
       if (job.workerId === worker.id && job.status === "running" && !input.active.includes(job.id)) {
@@ -255,6 +257,8 @@ export class Broker {
     }
   }
   readonly asking = new Set<string>()
+  /** Latest machine load reported by each remote worker; kept in memory only, it is stale after a restart anyway. */
+  readonly metrics = new Map<string, SystemMetrics>()
   runtime(
     workspaceId: string,
     infos: ReadonlyArray<HarnessRuntimeInfo>,

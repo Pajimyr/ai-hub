@@ -30,7 +30,7 @@ function Bar({ tokens }: { tokens?: { session: number; context: number } }) {
   return (
     <>
       <button type="button" id="outside">mimo</button>
-      <StatusBar workspace="Lokální workspace" counts={{ working: 2, snoozed: 0, done: 4, waiting: 0 }} worker={{ name: "VPS", online: true, local: false }} tokens={tokens} panel={panel}>
+      <StatusBar workspace="Lokální workspace" counts={{ working: 2, snoozed: 0, done: 4, waiting: 0 }} worker={{ id: "vps", name: "VPS", online: true, local: false }} tokens={tokens} panel={panel} account="Tomáš" onSettings={() => {}}>
         <button type="button" id="inner">Nastavení</button>
       </StatusBar>
     </>
@@ -39,9 +39,9 @@ function Bar({ tokens }: { tokens?: { session: number; context: number } }) {
 
 it("shows real counts and the worker, and only reports tokens that exist", async () => {
   const { host, unmount } = await mount(<Bar />)
-  expect(host.querySelector("[data-stat=working]")?.textContent).toBe("2 working")
-  expect(host.querySelector("[data-stat=snoozed]")?.textContent).toBe("0 snoozed")
-  expect(host.querySelector("[data-stat=done]")?.textContent).toBe("4 done")
+  expect(host.querySelector("[data-stat=working]")?.textContent).toBe("2")
+  expect(host.querySelector("[data-stat=snoozed]")?.textContent).toBe("0")
+  expect(host.querySelector("[data-stat=done]")?.textContent).toBe("4")
   expect(host.querySelector(".sb-worker")?.textContent).toBe("VPS · online")
   expect(host.querySelector(".sb-tokens")).toBeNull()
   expect(host.textContent).not.toContain("%")

@@ -29,6 +29,8 @@ import { RemoteWorkers } from "./remote-workers.ts"
 import { LocalWorkers } from "./local-workers.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
+import type { SystemMetrics } from "../../shared/metrics.ts"
+import { SystemMonitor } from "../system-metrics.ts"
 
 interface Identity extends Account {
   token: string
@@ -70,6 +72,8 @@ export class WorkspaceHub {
   readonly broker: Broker
   readonly attachmentsReady: Promise<void>
   readonly browsers = new ThreadBrowsers()
+  /** Local workers run in this process, so their machine is this one; sampled only once someone asks. */
+  private machine: SystemMonitor | undefined
   readonly browserMcp = new BrowserMcp(this.browsers)
   readonly runtimes = new Map<string, ReturnType<typeof runtimeFor>>()
   readonly active = new Map<string, { actorId: string; workerId?: string }>()
@@ -359,7 +363,16 @@ export class WorkspaceHub {
     return this.localWorkers.configure(id, actorId, config, workerId)
   }
   tickLocalWorkers() { return this.localWorkers.tick() }
+  /** Machine load of a worker the actor can see; `undefined` until the worker has reported any. */
+  workerMetrics(actorId: string, workerId: string): SystemMetrics | undefined {
+    const worker = this.view(actorId).workers.find((w) => w.id === workerId)
+    if (!worker) throw new HubError(404, "Worker neexistuje")
+    if (!worker.local) return this.broker.metrics.get(workerId)
+    this.machine ??= new SystemMonitor().start()
+    return this.machine.latest()
+  }
   async close() {
+    this.machine?.stop()
     await this.remoteWorkers.close()
     await this.browsers.dispose()
     await this.localWorkers.close()

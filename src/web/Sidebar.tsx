@@ -35,9 +35,7 @@ interface Props {
   readonly onSelect: (id: string) => void
   readonly onNewThread: (anchor: Anchor) => void
   readonly onOrganize: Organize
-  readonly onSettings: () => void
   /** Leaves the open thread and shows the workspace dashboard. */
-  readonly onDashboard: () => void
 }
 
 interface RowProps {
@@ -257,9 +255,7 @@ export function Sidebar({
   searchRef,
   onSelect,
   onNewThread,
-  onOrganize,
-  onSettings,
-  onDashboard
+  onOrganize
 }: Props) {
   const ui = useContext(WorkspaceContext)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -508,20 +504,6 @@ export function Sidebar({
           </>
         )}
       </nav>
-      <div className="sb-account">
-        <button type="button" className="account-profile" title={ui?.view.account.name ?? "Profil"} aria-label="Profil a nastavení účtu" onClick={onSettings}><Icon name="user" size="s" /></button>
-        <button
-          type="button"
-          className="sb-dashboard"
-          aria-current={selectedId === undefined ? "page" : undefined}
-          title="Zpět na dashboard"
-          onClick={onDashboard}
-        >
-          <Icon name="grid" size="s" />
-          Dashboard
-        </button>
-        <button type="button" className="icon-btn sb-settings" aria-label="Nastavení" onClick={onSettings}><Icon name="settings" size="s" /></button>
-      </div>
       {menu?.kind === "snooze" && (
         <SnoozeMenu
           anchor={menu.anchor}

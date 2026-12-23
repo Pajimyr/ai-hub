@@ -22,7 +22,7 @@ for (const reduced of [false, true]) it(`moves a running chat from Working to Pi
   document.body.append(host)
   const root = createRoot(host)
   const select = vi.fn()
-  const render = (threads: Thread[]) => root.render(<Sidebar threads={threads} projects={[]} activity={{}} approvals={{}} selectedId="moving" searchRef={createRef()} onSelect={select} onNewThread={vi.fn()} onOrganize={vi.fn()} onSettings={vi.fn()} onDashboard={vi.fn()} />)
+  const render = (threads: Thread[]) => root.render(<Sidebar threads={threads} projects={[]} activity={{}} approvals={{}} selectedId="moving" searchRef={createRef()} onSelect={select} onNewThread={vi.fn()} onOrganize={vi.fn()} />)
   try {
     await act(async () => render([thread]))
     const working = host.querySelector<HTMLButtonElement>(".shelf-working .sec-h")!
@@ -56,7 +56,7 @@ it("keeps a running chat that waits for approval under Working and lists finishe
   const approval: Approval = { id: "a", title: "npm test", detail: "", canRemember: false }
   const done: Thread = { ...thread, id: "done", title: "Hotový thread", messages: [{ ...thread.messages[0]!, status: "done", durationMs: 1000 }] }
   try {
-    await act(async () => root.render(<Sidebar threads={[thread, done]} projects={[]} activity={{}} approvals={{ moving: [approval] }} selectedId={undefined} searchRef={createRef()} onSelect={vi.fn()} onNewThread={vi.fn()} onOrganize={vi.fn()} onSettings={vi.fn()} onDashboard={vi.fn()} />))
+    await act(async () => root.render(<Sidebar threads={[thread, done]} projects={[]} activity={{}} approvals={{ moving: [approval] }} selectedId={undefined} searchRef={createRef()} onSelect={vi.fn()} onNewThread={vi.fn()} onOrganize={vi.fn()} />))
     expect(host.querySelector(".shelf-working [data-thread-id=moving] .thread-state.approval")).not.toBeNull()
     expect(host.querySelector(".shelf-done [data-thread-id=done] .thread-provider")?.textContent).toBe("Codex")
     const input = host.querySelector<HTMLInputElement>("input[type=search]")!
@@ -66,24 +66,5 @@ it("keeps a running chat that waits for approval under Working and lists finishe
     })
     expect(host.querySelector(".shelf-done [data-thread-id=done]")).not.toBeNull()
     expect(host.querySelector("[data-thread-id=moving]")).toBeNull()
-  } finally { await act(async () => root.unmount()) }
-})
-
-it("offers a way back to the dashboard from an open thread", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
-  vi.stubGlobal("matchMedia", () => ({ matches: true }))
-  const host = document.createElement("div")
-  document.body.append(host)
-  const root = createRoot(host)
-  const dashboard = vi.fn()
-  const render = (selectedId: string | undefined) => root.render(<Sidebar threads={[thread]} projects={[]} activity={{}} approvals={{}} selectedId={selectedId} searchRef={createRef()} onSelect={vi.fn()} onNewThread={vi.fn()} onOrganize={vi.fn()} onSettings={vi.fn()} onDashboard={dashboard} />)
-  try {
-    await act(async () => render("moving"))
-    const button = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Dashboard")!
-    expect(button.getAttribute("aria-current")).toBeNull()
-    await act(async () => button.click())
-    expect(dashboard).toHaveBeenCalledOnce()
-    await act(async () => render(undefined))
-    expect(button.getAttribute("aria-current")).toBe("page")
   } finally { await act(async () => root.unmount()) }
 })

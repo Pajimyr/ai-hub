@@ -32,7 +32,8 @@ const elsewhere = (target: Element | null | undefined) => !!target?.closest?.(".
  * while focus is inside it or one of its menus is open. A click or the keyboard pins it open instead,
  * which is also how touch screens reach it.
  */
-export function useSidebarPanel(): SidebarPanel {
+/** `trigger` selects the chip inside the root that gets focus back when the panel is dismissed. */
+export function useSidebarPanel(trigger = ".sb-workspace"): SidebarPanel {
   const [hovered, setHovered] = useState(false)
   const [pinned, setPinned] = useState(false)
   const root = useRef<HTMLDivElement | null>(null)
@@ -98,7 +99,7 @@ export function useSidebarPanel(): SidebarPanel {
       root.current = node
     },
     containsFocus: () => !!root.current?.contains(document.activeElement),
-    focusTrigger: () => root.current?.querySelector<HTMLButtonElement>(".sb-workspace")?.focus(),
+    focusTrigger: () => root.current?.querySelector<HTMLButtonElement>(trigger)?.focus(),
     show,
     hide,
     toggle,
