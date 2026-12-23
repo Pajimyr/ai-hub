@@ -573,8 +573,6 @@ dialog.settings { width:min(960px,calc(100vw - 32px)); height:min(640px,calc(100
 .sb-head .ws-type { padding:0; border:0; border-radius:0; line-height:1.2; }
 .sb-head .duch { filter:grayscale(1) brightness(5); flex:none; }
 .sidebar .sec-h svg.chev { opacity:1; }
-.sidebar-motion-layer { z-index:100; pointer-events:none; display:block; min-height:0; overflow:visible; border:0; box-shadow:0 4px 16px #00000030; }
-.sidebar-motion-layer .row { width:100%; margin:0; }
 .pop.workspace-menu { width:300px; padding:6px; border:1px solid var(--border); border-radius:8px; background:var(--card); }
 .workspace-choice { display:flex; align-items:center; border-radius:5px; }
 .workspace-choice.current { background:var(--input); }

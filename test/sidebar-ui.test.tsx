@@ -12,8 +12,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clea
 for (const reduced of [false, true]) it(`moves a running chat from Working to Pinned and respects reduced motion (${reduced})`, async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
   vi.stubGlobal("matchMedia", () => ({ matches: reduced }))
-  const animation = new EventTarget()
-  const animate = vi.fn(() => animation)
+  const animate = vi.fn(() => ({}))
   Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate })
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     return { top: this.closest(".shelf-working") ? 600 : 150, left: 10, width: 300, height: 58, x: 10, y: 0, bottom: 658, right: 310, toJSON: () => ({}) }
@@ -38,12 +37,39 @@ for (const reduced of [false, true]) it(`moves a running chat from Working to Pi
     if (reduced) expect(animate).not.toHaveBeenCalled()
     else {
       expect(animate).toHaveBeenCalledWith(expect.any(Array), { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" })
-      expect(document.querySelector(".sidebar-motion-layer")).not.toBeNull()
-      animation.dispatchEvent(new Event("finish"))
-      expect(document.querySelector(".sidebar-motion-layer")).toBeNull()
+      // The row itself slides; nothing hides it or copies it over the page.
+      expect(animate.mock.contexts.at(-1)).toBe(host.querySelector("[data-thread-id=moving]"))
+      expect(host.querySelector<HTMLElement>("[data-thread-id=moving]")!.style.visibility).toBe("")
     }
     await act(async () => host.querySelector<HTMLElement>("[data-thread-id=moving]")!.click())
     expect(select).toHaveBeenCalledWith("moving")
+  } finally { await act(async () => root.unmount()) }
+})
+
+/** The clock re-renders the sidebar every second; rows measured against the window jumped after every scroll. */
+it("does not slide rows when only the list scrolled or the sidebar moved", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  vi.stubGlobal("matchMedia", () => ({ matches: false }))
+  const animate = vi.fn(() => ({}))
+  Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate })
+  let shift = 0
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const list = this.closest(".scroll")!
+    const top = this.matches(".scroll") ? 100 + shift : 100 + shift + 40 * [...list.querySelectorAll("[data-thread-id]")].indexOf(this) - list.scrollTop
+    return { top, left: 10, width: 300, height: 40, x: 10, y: top, bottom: top + 40, right: 310, toJSON: () => ({}) }
+  })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const threads = [thread, { ...thread, id: "second", title: "Druhý" }]
+  const render = () => root.render(<Sidebar threads={threads} projects={[]} activity={{}} approvals={{}} selectedId={undefined} searchRef={createRef()} onSelect={vi.fn()} onNewThread={vi.fn()} onOrganize={vi.fn()} />)
+  try {
+    await act(async () => render())
+    host.querySelector<HTMLElement>(".scroll")!.scrollTop = 30
+    await act(async () => render())
+    shift = 200
+    await act(async () => render())
+    expect(animate).not.toHaveBeenCalled()
   } finally { await act(async () => root.unmount()) }
 })
 
