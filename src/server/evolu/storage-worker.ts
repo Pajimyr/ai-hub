@@ -35,7 +35,7 @@ port.on("message", (command: StorageCommand) => {
     try { reply = { ok: true, value: await execute(command) } }
     catch (error) { reply = { ok: false, error: error instanceof Error ? error.message : String(error) } }
     port.postMessage(reply)
-    Atomics.store(signal, 0, 1)
+    Atomics.add(signal, 0, 1)
     Atomics.notify(signal, 0)
   })
 })

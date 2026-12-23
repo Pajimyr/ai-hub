@@ -31,11 +31,14 @@ it("opens variant C beside the transcript, follows live output, switches tabs, c
     expect(writeText).toHaveBeenCalledWith('{"name":"Workspace"}')
     const tab = host.querySelector<HTMLButtonElement>('[role="tab"]')!
     await act(async () => tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })))
-    expect(host.querySelector('[role="tabpanel"]')?.textContent).toBe("cat data.json")
-    expect(document.activeElement?.textContent).toBe("Vstup")
-    await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })))
+    expect(document.activeElement?.textContent).toBe("Metadata")
     expect(host.querySelector('[role="tabpanel"]')?.textContent).toContain("command-1")
+    await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })))
+    expect(document.activeElement?.textContent).toBe("Výsledek")
     await act(async () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })))
+    // It plays a short close animation before it goes away.
+    expect(host.querySelector(".assistant-split.closing .tool-inspector")).not.toBeNull()
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)))
     expect(host.querySelector(".tool-inspector")).toBeNull()
     expect(document.activeElement).toBe(trigger)
   } finally { await act(async () => root.unmount()) }
@@ -54,6 +57,7 @@ it("shows the call detail as a modal on a narrow screen", async () => {
     expect(host.querySelector("dialog.tool-inspector")).not.toBeNull()
     expect(showModal).toHaveBeenCalled()
     await act(async () => host.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true })))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)))
     expect(host.querySelector(".tool-inspector")).toBeNull()
   } finally { await act(async () => root.unmount()) }
 })

@@ -1,3 +1,4 @@
+import type { CommentTarget } from "./CodeComment.tsx"
 import type { EditorState } from "@codemirror/state"
 import { CONFLICT, type WorkbenchFile, type WorkbenchRequest, type WorkbenchResponse } from "../../shared/workbench.ts"
 import { apiUrl } from "../workspace-api.ts"
@@ -152,7 +153,23 @@ export async function reloadTab(threadId: string, root: string, path: string, di
   if (!tab || (tab.dirty && !discard)) return undefined
   const { file } = await workbenchRequest(threadId, { op: "read", root, path })
   if (file.version === tab.version && !discard) return undefined
-  const next: Tab = { ...tabOf(file), ...(tab.reveal ? { reveal: tab.reveal } : {}), ...(tab.hunks ? { hunks: tab.hunks } : {}) }
+  // Hunk mode and a pending jump are read again now: they may have been switched while the file was loading.
+  const now = workbenchOf(threadId).tabs.find((item) => item.path === path)
+  if (!now || (now.dirty && !discard)) return undefined
+  const next: Tab = { ...tabOf(file), ...(now.reveal ? { reveal: now.reveal } : {}), ...(now.hunks ? { hunks: now.hunks } : {}) }
   updateTab(threadId, path, () => next)
   return next
+}
+
+/**
+ * A code comment the editor hands to a thread's chat composer (Space+c). App attaches the code and puts a reference in the draft.
+ * Goes through a window event, not a list kept in this module, so a hot reload of either side cannot split them.
+ */
+type ChatNote = { readonly threadId: string; readonly target: CommentTarget; readonly note: string; readonly send: boolean }
+const CHAT_NOTE = "ai-hub:chat-note"
+export const sendToChat = (threadId: string, target: CommentTarget, note: string, send = false) => { window.dispatchEvent(new CustomEvent<ChatNote>(CHAT_NOTE, { detail: { threadId, target, note, send } })) }
+export const onChatNote = (listener: (note: ChatNote) => void) => {
+  const handle = (event: Event) => listener((event as CustomEvent<ChatNote>).detail)
+  window.addEventListener(CHAT_NOTE, handle)
+  return () => { window.removeEventListener(CHAT_NOTE, handle) }
 }

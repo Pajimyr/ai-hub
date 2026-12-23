@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, it } from "vitest"
 import { attachmentFiles } from "../src/server/attachments.ts"
-import { databaseLocation, readDocument, writeDocument, closeDatabase } from "../src/server/database.ts"
+import { databaseLocation, readDocument, writeDocument, closeDatabase, flushDatabase } from "../src/server/database.ts"
 import { readToken } from "../src/server/token.ts"
 import { Disk } from "../src/server/workspaces/disk.ts"
 
@@ -121,4 +121,29 @@ it("stores domain rows under the personal, settings shard and workspace owners",
     expect(JSON.stringify(pipelines)).not.toContain("private-hook-secret")
   } finally { await db[Symbol.asyncDispose](); await runtime.dispose() }
   expect(JSON.parse(readDocument(dir, "workspaces.json")!).workspaces[0].pipelines[0].secret).toBe("private-hook-secret")
+})
+
+it("saves a background document without blocking: a later read sees it and a flush waits for it", async () => {
+  const dir = directory()
+  const disk = new Disk(join(dir, "workers.json"), () => ({ jobs: [] as number[] }), { background: true })
+  for (let index = 1; index <= 20; index++) {
+    disk.value.jobs.push(index)
+    disk.save()
+  }
+  // Commands keep their order, so a synchronous read after the posts sees the last save.
+  expect(JSON.parse(readDocument(dir, "workers.json")!)).toEqual({ jobs: Array.from({ length: 20 }, (_, index) => index + 1) })
+  disk.value.jobs = [42]
+  disk.save()
+  await flushDatabase(dir)
+  expect(new Disk(join(dir, "workers.json"), () => ({})).value).toEqual({ jobs: [42] })
+})
+
+it("reports a failed background write from the next flush", async () => {
+  const dir = directory()
+  writeDocument(dir, "data.json", "not json", { background: true })
+  await expect(flushDatabase(dir)).rejects.toThrow()
+  // The failure is reported once; the storage keeps working.
+  await flushDatabase(dir)
+  writeDocument(dir, "workers.json", '{"jobs":[7]}')
+  expect(readDocument(dir, "workers.json")).toBe('{"jobs":[7]}')
 })

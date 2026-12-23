@@ -3,19 +3,24 @@
 import { HarnessDialog } from "./HarnessDialog.tsx"
 import { Icon } from "./Icon.tsx"
 import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
-import { showPanel } from "./workbench/store.ts"
+import { onChatNote, showPanel, workbenchOf } from "./workbench/store.ts"
+import { commentFile, commentName } from "./workbench/CodeComment.tsx"
+import { attachmentRef, referencedNames } from "../shared/attachment-refs.ts"
 import { useWorkbench, Workbench } from "./workbench/Workbench.tsx"
 
 import { NewThread } from "./NewThread.tsx"
 
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../shared/limits.ts"
-import type { Attachment, IssueRef, Thread, UpdateThreadBody } from "../shared/schema.ts"
+import type { Approval, Attachment, IssueRef, Thread, UpdateThreadBody } from "../shared/schema.ts"
 import { badgeOf, organizing, sectionOf, isDraft as isDraftThread } from "../shared/threads.ts"
 import { api } from "./api.ts"
 import { InlineApprovals, QuestionBanner } from "./Approvals.tsx"
 import { Composer } from "./Composer.tsx"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
+import { ChatWindow } from "./ChatWindow.tsx"
+import { CommandBar, type Command } from "./CommandBar.tsx"
+import { closeChatWindow, neighbour, openChatWindow, raiseChatWindow, resizeChatWindow, stepChatWindow, useChatWindows, type Direction } from "./chatWindows.ts"
 import { Dashboard } from "./Dashboard.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
 import { Messages } from "./Messages.tsx"
@@ -29,7 +34,11 @@ import { isRunning, useServerState } from "./state.ts"
 import { WorkspaceStatusBar } from "./StatusBar.tsx"
 import { Topbar } from "./Topbar.tsx"
 import { mentioned } from "./triggers.ts"
+import { useExit } from "./useExit.ts"
+import { useVim } from "./useVim.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
+
+type ChatField = { readonly current: HTMLTextAreaElement | null }
 
 type ByThread<A> = Readonly<Record<string, A | undefined>>
 
@@ -43,6 +52,13 @@ interface Toast {
   readonly id: number
   readonly label: string
   readonly undo: () => void
+}
+
+/** Focuses an element as soon as it is on the page, so the next key goes to the chat just shown. */
+const focusSoon = (selector: string, tries = 20) => {
+  const node = document.querySelector<HTMLElement>(selector)
+  if (node) node.focus({ preventScroll: true })
+  else if (tries > 0) setTimeout(() => focusSoon(selector, tries - 1), 25)
 }
 
 const typing = (target: EventTarget | null) =>
@@ -62,6 +78,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   const ui = useContext(WorkspaceContext)
   const [harnessThreadId, setHarnessThreadId] = useState<string>()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [commandBar, setCommandBar] = useState(false)
+  const [commandQuery, setCommandQuery] = useState("")
   const [folder, setFolder] = useState<"add" | "find">()
   const [newMenu, setNewMenu] = useState<Anchor>()
   const [deleting, setDeleting] = useState<Thread>()
@@ -96,12 +114,75 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       <button type="button" role="tab" aria-selected={showing === "files"} onClick={() => setSide("files")}>Soubory</button>
     </div>
   ) : undefined
+  // Panels stay mounted for a moment after closing so they can animate out.
+  const [browserShown, browserClosing] = useExit(thread && browserOpen && showing === "browser" ? thread.id : undefined, 220)
+  const [filesShown, filesClosing] = useExit(thread && workbench.open ? thread.id : undefined, 220)
   const isDraft = thread !== undefined && isDraftThread(thread)
   const project = thread?.projectId ? projects.find((p) => p.id === thread.projectId) : undefined
-  const running = thread ? isRunning(thread) : false
-  const approvals = (thread && state.approvals[thread.id]) || []
-  const questionApproval = approvals.find((a) => a.questions !== undefined)
-  const permissionRequests = approvals.filter((a) => a.questions === undefined)
+  const chatWindows = useChatWindows()
+  /** The chat maximized with "m": while it is the full-size one, the other windows are hidden. */
+  const [awayFor, setAwayFor] = useState<string | undefined>()
+  const mainRef = useRef<HTMLElement>(null)
+  /** Shrinks the full-size chat into its window, focused in normal mode so "m" brings it back. */
+  const shrink = (id: string) => {
+    setAwayFor(undefined)
+    openChatWindow(id)
+    setSelectedId(undefined)
+    history.replaceState(null, "", location.pathname + location.search)
+    focusSoon(`.chat-window[data-thread="${id}"]`)
+  }
+  /** Focuses the front-most chat window other than `except`, in normal mode, so closing one lands on the next. */
+  const focusNextWindow = (except?: string) => {
+    const next = chatWindows.findLast((w) => w.id !== except)
+    if (!next) return
+    raiseChatWindow(next.id)
+    focusSoon(`.chat-window[data-thread="${next.id}"]`)
+  }
+  const closeWindow = (id: string) => {
+    closeChatWindow(id)
+    focusNextWindow(id)
+  }
+  const quit = () => {
+    if (wanted && workbenchOf(wanted).open) {
+      showPanel(wanted, false)
+      mainRef.current?.focus({ preventScroll: true })
+    } else {
+      setSelectedId(undefined)
+      focusNextWindow(wanted)
+    }
+  }
+  const fullVim = useVim({
+    root: mainRef,
+    input,
+    commands: {
+      // ":q" closes one layer at a time: first the code editor beside the chat, then the chat itself.
+      q: () => quit(), "q!": () => quit(), quit: () => quit(), close: () => quit(),
+      code: () => { if (wanted) showPanel(wanted, true) },
+      min: () => { if (wanted) shrink(wanted) }
+    },
+    toggle: () => { if (wanted) shrink(wanted) },
+    toggleLabel: "do okna",
+    // With the editor beside the chat, Ctrl+H / Ctrl+← goes over to it (and Ctrl+L / Ctrl+→ there comes back).
+    onLeft: wanted && workbenchOf(wanted).open && showing === "files"
+      ? () => {
+        // Into the editor when a file is open there, else onto the tree (or the panel itself).
+        const target = (workbenchOf(wanted).active ? document.querySelector<HTMLElement>(".workbench .cm-content") : null)
+          ?? document.querySelector<HTMLElement>(".workbench .wb-tree-row") ?? document.querySelector<HTMLElement>(".workbench")
+        target?.focus({ preventScroll: true })
+      }
+      : undefined
+  })
+  /** What a chat needs to know about its thread, for the full-size one and for each window alike. */
+  const situation = (target: Thread) => {
+    const approvals: ReadonlyArray<Approval> = state.approvals[target.id] ?? []
+    return {
+      running: isRunning(target),
+      approvals,
+      questionApproval: approvals.find((a) => a.questions !== undefined),
+      permissionRequests: approvals.filter((a) => a.questions === undefined),
+      project: target.projectId ? projects.find((p) => p.id === target.projectId) : undefined
+    }
+  }
 
   const report = useCallback((cause: unknown) => {
     setError(cause instanceof Error ? cause.message : String(cause))
@@ -191,43 +272,96 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         .then((saved) => setFiles((f) => ({ ...f, [id]: [...(f[id] ?? []), saved] })), report)
         .finally(() => setUploading((u) => ({ ...u, [id]: (u[id] ?? 1) - 1 })))
     }
-  }
+  }  // A comment from the code editor (Space+c): the code goes in as an attached snippet, the draft gets a
+  // reference to it (a chip, like a pasted screenshot) and the comment after it, on a line of its own.
+  // Subscribed on every render, so it always adds to the current drafts and attachments.
+  useEffect(() => onChatNote(({ threadId, target, note, send: now }) => {
+    const taken = new Set([...(files[threadId] ?? []).map((file) => file.name), ...referencedNames(drafts[threadId] ?? "")])
+    const name = commentName(target, taken)
+    addFiles(threadId, [new File([commentFile(target)], name, { type: "text/markdown" })])
+    setDrafts((d) => {
+      const before = d[threadId]?.trimEnd() ?? ""
+      return { ...d, [threadId]: `${before ? `${before}\n` : ""}${attachmentRef(name)} ${note}` }
+    })
+    if (now) setSendWhenReady({ threadId, name })
+  }))
+  /** Ctrl+Enter on a code comment: the message goes out once its snippet is uploaded. */
+  const [sendWhenReady, setSendWhenReady] = useState<{ readonly threadId: string; readonly name: string }>()
+  useEffect(() => {
+    if (!sendWhenReady || (uploading[sendWhenReady.threadId] ?? 0) > 0) return
+    const { threadId, name } = sendWhenReady
+    setSendWhenReady(undefined)
+    const target = state.threads[threadId]
+    // A failed upload was already reported; the comment stays in the draft to send by hand.
+    if (target && (files[threadId] ?? []).some((file) => file.name === name)) send(target)
+    // `send` reads the drafts and files of this render, which is what it should send.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendWhenReady, uploading, files])
+
 
   const stop = useCallback(
-    (id: string) => {
+    (id: string, field: { readonly current: HTMLTextAreaElement | null } = input) => {
       unqueue(id)
       api.interrupt(id).catch(report)
-      input.current?.focus()
+      field.current?.focus()
     },
     [report, unqueue]
   )
 
-  const send = () => {
-    if (!thread) return
-    const text = (drafts[thread.id] ?? "").trim()
+  const send = (chat: Thread) => {
+    const { running: busy, questionApproval, permissionRequests } = situation(chat)
+    const text = (drafts[chat.id] ?? "").trim()
     const message: Outgoing = {
       text,
-      attachments: files[thread.id] ?? [],
-      issues: mentioned(text, picked[thread.id] ?? [])
+      attachments: files[chat.id] ?? [],
+      issues: mentioned(text, picked[chat.id] ?? [])
     }
     if (!message.text && message.attachments.length === 0) return
     const clear = () => {
-      setDrafts((d) => ({ ...d, [thread.id]: "" }))
-      setFiles((f) => ({ ...f, [thread.id]: undefined }))
-      setPicked((p) => ({ ...p, [thread.id]: undefined }))
+      setDrafts((d) => ({ ...d, [chat.id]: "" }))
+      setFiles((f) => ({ ...f, [chat.id]: undefined }))
+      setPicked((p) => ({ ...p, [chat.id]: undefined }))
     }
     // With one question open, typing is the own answer.
     const only = questionApproval?.questions?.length === 1 ? questionApproval.questions[0] : undefined
     if (questionApproval && only && message.text) {
       clear()
-      api.decide(thread.id, questionApproval.id, { behavior: "allow", answers: { [only.id]: message.text } }).catch(report)
+      api.decide(chat.id, questionApproval.id, { behavior: "allow", answers: { [only.id]: message.text } }).catch(report)
       return
     }
     clear()
     // A message while a command waits for permission refuses it and redirects the agent.
-    for (const request of permissionRequests) api.decide(thread.id, request.id, { behavior: "deny" }).catch(report)
-    if (running) setQueued((q) => ({ ...q, [thread.id]: message }))
-    else deliver(thread.id, message)
+    for (const request of permissionRequests) api.decide(chat.id, request.id, { behavior: "deny" }).catch(report)
+    if (busy) setQueued((q) => ({ ...q, [chat.id]: message }))
+    else deliver(chat.id, message)
+  }
+
+  /**
+   * A new chat from the command bar: created in the project, opened as a window next to the others (you stay
+   * where you are) and the text sent right away. If sending fails, the chat opens full size with the text back.
+   */
+  const startChat = (projectId: string | undefined, text: string) => {
+    const chosen = defaults()
+    if (!chosen) { report(new Error("Nejdřív přiřaď workspace zapnutý worker v Nastavení → Workery.")); return }
+    try {
+      localStorage.setItem("ai-hub.lastProject", projectId ?? "")
+    } catch {
+      // Remembering the last project is a convenience only.
+    }
+    api.createThread(projectId, chosen.provider, chosen.model).then((created) => {
+      openChatWindow(created.id)
+      setError(undefined)
+      api.send(created.id, text, [], []).then(
+        // The window shows once the thread has its first message, which can take a moment.
+        () => focusSoon(`.chat-window[data-thread="${created.id}"]`, 120),
+        (cause: unknown) => {
+          setDrafts((d) => ({ ...d, [created.id]: text }))
+          closeChatWindow(created.id)
+          select(created.id)
+          report(cause)
+        }
+      )
+    }, report)
   }
 
   /** Pin, settle and snooze, with a toast that puts everything back. */
@@ -273,6 +407,13 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   useEffect(() => {
     if (openedId && unseen) api.updateThread(openedId, { visited: true }).catch(() => {})
   }, [openedId, unseen])
+  // A chat open in a window is being looked at too.
+  const unseenWindows = chatWindows
+    .filter((w) => { const t = state.threads[w.id]; return t && ["done", "failed", "woke"].includes(badgeOf(t, []) ?? "") })
+    .map((w) => w.id).join(",")
+  useEffect(() => {
+    for (const id of unseenWindows.split(",").filter(Boolean)) api.updateThread(id, { visited: true }).catch(() => {})
+  }, [unseenWindows])
 
   // The floating composer covers the bottom of the timeline, so the timeline keeps that much room free.
   useEffect(() => {
@@ -289,6 +430,34 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     return () => clearTimeout(timer)
   }, [toast])
 
+  /**
+   * Ctrl + h/j/k/l (as in vim) or the arrows jump between chat windows; with Shift they resize the one you are in,
+   * with Alt they move it a cell that way.
+   * Inside a window they always work; elsewhere only outside a text field, and Ctrl+K stays the thread search.
+   */
+  const chatShortcut = (event: KeyboardEvent): boolean => {
+    if (!event.ctrlKey || event.metaKey) return false
+    const directions: Record<string, Direction | undefined> = { h: "left", j: "down", k: "up", l: "right", arrowleft: "left", arrowdown: "down", arrowup: "up", arrowright: "right" }
+    const direction = directions[event.key.toLowerCase()]
+    // Hidden behind a chat maximized with "m": nothing to jump to until it shrinks again.
+    const open = awayFor !== undefined && thread?.id === awayFor ? [] : chatWindows.filter((w) => w.id !== thread?.id && state.threads[w.id])
+    if (!direction || open.length === 0) return false
+    const inside = event.target instanceof Element ? event.target.closest<HTMLElement>(".chat-window")?.dataset.thread : undefined
+    const vim = !event.key.startsWith("Arrow")
+    // Outside the windows the arrows keep moving by words in text, and Ctrl+K keeps opening the search.
+    if (!inside && (typing(event.target) || (vim && event.key.toLowerCase() === "k" && !event.shiftKey && !event.altKey))) return false
+    event.preventDefault()
+    const current = open.find((w) => w.id === inside) ?? open.at(-1)!
+    if (event.altKey) { stepChatWindow(current.id, direction); return true }
+    if (event.shiftKey) { resizeChatWindow(current.id, direction); return true }
+    const next = inside ? neighbour(current.cells, direction, open.filter((w) => w.id !== current.id)) : current
+    if (!next) return true
+    raiseChatWindow(next.id)
+    // Jumping lands in normal mode, like moving between vim windows; `i` starts typing.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`.chat-window[data-thread="${next.id}"]`)?.focus({ preventScroll: true }))
+    return true
+  }
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing) return
@@ -304,14 +473,35 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           panel.focusTrigger()
           return
         }
-        if (thread && running) {
+        // Esc in the code editor is vim's (leaving insert mode), never a stop for the agent.
+        if (event.target instanceof Element && event.target.closest(".workbench")) return
+        // In a chat window, Esc stops that window's answer.
+        const windowed = event.target instanceof Element ? event.target.closest<HTMLElement>(".chat-window")?.dataset.thread : undefined
+        const target = windowed ? state.threads[windowed] : thread
+        if (target && isRunning(target)) {
           event.preventDefault()
-          stop(thread.id)
+          stop(target.id)
         }
         return
       }
+      // "m" outside any text field shrinks the full-size chat back into its window; in a window, normal mode's "m" grows it.
+      if (!mod && !event.altKey && !event.shiftKey && event.key === "m" && thread && !isDraftThread(thread) && !typing(event.target)
+        && !(event.target instanceof Element && event.target.closest(".chat-window")) && !document.querySelector("dialog[open]")) {
+        event.preventDefault()
+        openChatWindow(thread.id)
+        select(undefined)
+        // Focus moves into the window, in normal mode, so another "m" takes it full size again.
+        focusSoon(`.chat-window[data-thread="${thread.id}"]`)
+        return
+      }
       if (!mod) return
-      if (key === "b") {
+      if (chatShortcut(event)) return
+      if (key === "t" && !event.shiftKey && !event.altKey) {
+        event.preventDefault()
+        panel.hide()
+        setCommandQuery("")
+        setCommandBar((open) => !open)
+      } else if (key === "b") {
         event.preventDefault()
         panel.toggle()
       } else if (key === "k") {
@@ -347,106 +537,181 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     return <p className="loading">Načítám data…</p>
   }
 
-  const locked = project?.missing ? "Adresář projektu nenalezen" : undefined
-  const placeholder = questionApproval
-    ? "Vyber možnost výše, nebo napiš vlastní odpověď…"
-    : permissionRequests.length > 0
-    ? "Napiš zprávu pro zamítnutí a přesměrování agenta…"
-    : "Napiš zprávu…"
-
-  const chips = thread && (
-    <>
-      <ModelChips
-        harnesses={harnesses}
-        provider={thread.provider}
-        model={thread.model}
-        effort={thread.effort ?? ""}
-        disabled={running}
-        onChange={(provider, model) => api.updateThread(thread.id, { provider, model }).catch(report)}
-        onEffort={(effort) => api.updateThread(thread.id, { effort }).catch(report)}
-      />
-      <ModeChip
-        provider={thread.provider}
-        mode={thread.mode}
-        disabled={running}
-        onChange={(mode) => api.updateThread(thread.id, { mode }).catch(report)}
-        onRisk={(accept) => setRisk(() => accept)}
-      />
-    </>
-  )
-
-  const composer = thread && (
-    <div className="cwrap" ref={composerBox}>
-      <div className="dock-lane">
-        {questionApproval && (
-          <QuestionBanner
-            key={questionApproval.id}
-            approval={questionApproval}
-            draft={drafts[thread.id] ?? ""}
-            onDecide={(decision) => {
-              setDrafts((d) => ({ ...d, [thread.id]: "" }))
-              api.decide(thread.id, questionApproval.id, decision).catch(report)
-            }}
-          />
-        )}
-        {project?.missing && (
-          <div className="banner amber">
-            <div className="q">Adresář projektu nenalezen</div>
-            <div style={{ color: "var(--soft)", marginBottom: 8 }}>
-              <code>{project.path}</code> na disku už není. Konverzaci si můžeš číst, ale agent v ní nemůže pracovat.
+  /** The composer for any chat: the full-size one or a window, each with its own field. */
+  const composerFor = (chat: Thread, field: ChatField, box: RefObject<HTMLDivElement | null>) => {
+    const { running: busy, questionApproval, permissionRequests, project: chatProject } = situation(chat)
+    const locked = chatProject?.missing ? "Adresář projektu nenalezen" : undefined
+    const placeholder = questionApproval
+      ? "Vyber možnost výše, nebo napiš vlastní odpověď…"
+      : permissionRequests.length > 0
+      ? "Napiš zprávu pro zamítnutí a přesměrování agenta…"
+      : "Napiš zprávu…"
+    const chips = (
+      <>
+        <ModelChips
+          harnesses={harnesses}
+          provider={chat.provider}
+          model={chat.model}
+          effort={chat.effort ?? ""}
+          disabled={busy}
+          onChange={(provider, model) => api.updateThread(chat.id, { provider, model }).catch(report)}
+          onEffort={(effort) => api.updateThread(chat.id, { effort }).catch(report)}
+        />
+        <ModeChip
+          provider={chat.provider}
+          mode={chat.mode}
+          disabled={busy}
+          onChange={(mode) => api.updateThread(chat.id, { mode }).catch(report)}
+          onRisk={(accept) => setRisk(() => accept)}
+        />
+      </>
+    )
+    return (
+      <div className="cwrap" ref={box}>
+        <div className="dock-lane">
+          {questionApproval && (
+            <QuestionBanner
+              key={questionApproval.id}
+              approval={questionApproval}
+              draft={drafts[chat.id] ?? ""}
+              onDecide={(decision) => {
+                setDrafts((d) => ({ ...d, [chat.id]: "" }))
+                api.decide(chat.id, questionApproval.id, decision).catch(report)
+              }}
+            />
+          )}
+          {chatProject?.missing && (
+            <div className="banner amber">
+              <div className="q">Adresář projektu nenalezen</div>
+              <div style={{ color: "var(--soft)", marginBottom: 8 }}>
+                <code>{chatProject.path}</code> na disku už není. Konverzaci si můžeš číst, ale agent v ní nemůže pracovat.
+              </div>
+              <div className="qbar">
+                <button type="button" className="btn pri" onClick={() => { select(chat.id); setFolder("find") }}>
+                  Najít adresář…
+                </button>
+                <span className="hint">Nová cesta platí pro všechny thready projektu.</span>
+              </div>
             </div>
-            <div className="qbar">
-              <button type="button" className="btn pri" onClick={() => setFolder("find")}>
-                Najít adresář…
-              </button>
-              <span className="hint">Nová cesta platí pro všechny thready projektu.</span>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
+        <Composer
+          key={`composer:${chat.id}`}
+          threadId={chat.id}
+          provider={chat.provider}
+          cwd={chat.cwd}
+          attachments={files[chat.id] ?? []}
+          uploading={uploading[chat.id] ?? 0}
+          onFiles={(chosen) => addFiles(chat.id, chosen)}
+          onRemoveFile={(fileId) =>
+            setFiles((f) => ({ ...f, [chat.id]: f[chat.id]?.filter((a) => a.id !== fileId) }))
+          }
+          onError={report}
+          value={drafts[chat.id] ?? ""}
+          issues={picked[chat.id] ?? []}
+          onPickIssue={(issue) =>
+            setPicked((p) => ({
+              ...p,
+              [chat.id]: [...(p[chat.id] ?? []).filter((i) => i.number !== issue.number), issue]
+            }))
+          }
+          running={busy}
+          hasQueued={queued[chat.id] !== undefined}
+          sendKey={settings.sendKey}
+          chips={chips}
+          placeholder={placeholder}
+          locked={locked}
+          issuesEnabled={chat.projectId !== undefined && !chatProject?.missing}
+          inputRef={field}
+          onChange={(value) => setDrafts((d) => ({ ...d, [chat.id]: value }))}
+          onSend={() => send(chat)}
+          onStop={() => stop(chat.id, field)}
+        />
       </div>
-      <Composer
-        key={`composer:${thread.id}`}
-        threadId={thread.id}
-        provider={thread.provider}
-        cwd={thread.cwd}
-        attachments={files[thread.id] ?? []}
-        uploading={uploading[thread.id] ?? 0}
-        onFiles={(chosen) => addFiles(thread.id, chosen)}
-        onRemoveFile={(fileId) =>
-          setFiles((f) => ({ ...f, [thread.id]: f[thread.id]?.filter((a) => a.id !== fileId) }))
-        }
-        onError={report}
-        value={drafts[thread.id] ?? ""}
-        issues={picked[thread.id] ?? []}
-        onPickIssue={(issue) =>
-          setPicked((p) => ({
-            ...p,
-            [thread.id]: [...(p[thread.id] ?? []).filter((i) => i.number !== issue.number), issue]
-          }))
-        }
-        running={running}
-        hasQueued={queued[thread.id] !== undefined}
-        sendKey={settings.sendKey}
-        chips={chips}
-        placeholder={placeholder}
-        locked={locked}
-        issuesEnabled={thread.projectId !== undefined && !project?.missing}
-        inputRef={input}
-        onChange={(value) => setDrafts((d) => ({ ...d, [thread.id]: value }))}
-        onSend={send}
-        onStop={() => stop(thread.id)}
+    )
+  }
+
+  /** The conversation of any chat: the timeline with its approvals. */
+  const messagesFor = (chat: Thread, bottom: number) => {
+    const { approvals, questionApproval, permissionRequests } = situation(chat)
+    return (
+      <Messages
+        key={`messages:${chat.id}`}
+        threadId={chat.id}
+        cwd={chat.cwd}
+        messages={chat.messages}
+        activity={state.activity[chat.id]}
+        blocked={permissionRequests.length > 0 || questionApproval !== undefined}
+        queued={queued[chat.id]?.text}
+        queuedFiles={queued[chat.id]?.attachments}
+        onCancelQueued={() => unqueue(chat.id)}
+        bottom={bottom}
+        tail={<InlineApprovals approvals={approvals} onDecide={(id, decision) => api.decide(chat.id, id, decision).catch(report)} />}
       />
-    </div>
-  )
+    )
+  }
+
+  // The refs are only handed on to the composer elements here, never read during render.
+  // oxlint-disable-next-line react/refs
+  const composer = thread && composerFor(thread, input, composerBox)
+
+  /** Full size → a window, back where you were. */
+  const minimize = (id: string) => {
+    setAwayFor(undefined)
+    openChatWindow(id)
+    select(undefined)
+    focusSoon(`.chat-window[data-thread="${id}"]`)
+  }
+  /** A window → full size. */
+  const maximize = (id: string) => {
+    // The other windows step aside while this chat is full size, and come back when it shrinks again.
+    setAwayFor(id)
+    closeChatWindow(id)
+    select(id)
+    // Focus stays on the chat, not in its composer, so "m" shrinks it back.
+    focusSoon("main.thread-main")
+  }
+  /** Picking a thread in the AI-Hub menu opens it as a window and leaves you where you are. */
+  const pick = (id: string) => {
+    const target = state.threads[id]
+    if (!target || isDraftThread(target) || id === thread?.id) select(id)
+    else {
+      openChatWindow(id)
+      hidePanel()
+    }
+  }
+  /** What the command bar (Ctrl+T) can do right now. */
+  const commandsFor = (): ReadonlyArray<Command> => {
+    const full = thread && !isDraft ? thread : undefined
+    const list: Array<Command | false | undefined> = [
+      { id: "new", label: "Nový thread", icon: "edit", keys: "Ctrl+N", words: "new vytvořit", run: () => newThread(defaultProject()) },
+      full && { id: "code", label: workbench.open ? "Zavřít editor" : "Otevřít editor a soubory", icon: "code", keys: ":code", words: "soubory git files", run: () => showPanel(full.id, !workbench.open) },
+      full && { id: "min", label: "Zmenšit chat do okna", icon: "shrink", keys: "m", words: "minimize okno", run: () => minimize(full.id) },
+      thread && { id: "dashboard", label: "Dashboard", icon: "grid", words: "domů zpět home", run: () => select(undefined) },
+      { id: "menu", label: "Menu AI-Hub", icon: "panel", keys: "Ctrl+B", words: "sidebar thready", run: () => panel.show() },
+      { id: "settings", label: "Nastavení", icon: "settings", words: "settings workery", run: () => setSettingsOpen(true) },
+      full && { id: "settle", label: "Settle thread", icon: "check", keys: "Ctrl+Shift+S", words: "hotovo archiv", run: () => organize(full, { settled: true }, "Thread settled") },
+      chatWindows.length > 0 && { id: "close-windows", label: "Zavřít všechna chat okna", icon: "x", words: "windows", run: () => { for (const w of chatWindows) closeChatWindow(w.id) } },
+      settings.theme !== "dark" && { id: "dark", label: "Tmavý motiv", icon: "moon", words: "theme dark", run: () => void api.saveSettings({ ...settings, theme: "dark" }).catch(report) },
+      settings.theme !== "light" && { id: "light", label: "Světlý motiv", icon: "spark", words: "theme light", run: () => void api.saveSettings({ ...settings, theme: "light" }).catch(report) },
+      settings.theme !== "system" && { id: "system", label: "Motiv podle systému", icon: "monitor", words: "theme system", run: () => void api.saveSettings({ ...settings, theme: "system" }).catch(report) }
+    ]
+    return list.filter((command): command is Command => !!command)
+  }
+  const windowed = awayFor !== undefined && thread?.id === awayFor
+    ? []
+    : chatWindows.filter((w) => w.id !== thread?.id && state.threads[w.id] && !isDraftThread(state.threads[w.id]!))
 
   const workspaceName = ui?.workspace?.name ?? "AI Hub"
   const threads = Object.values(state.threads)
 
   return (
     <div className="layout">
-      <main className={!thread || isDraft ? "new-thread-main" : "thread-main"}>
+      <main className={!thread || isDraft ? "new-thread-main" : "thread-main"} tabIndex={-1} ref={mainRef}
+        {...(thread && !isDraft ? { onKeyDown: fullVim.onKeyDown, onFocusCapture: fullVim.onFocusCapture, "data-mode": fullVim.mode } : {})}>
         <Topbar
           onHarness={thread ? () => setHarnessThreadId(thread.id) : undefined}
+          onMinimize={thread && !isDraft ? () => minimize(thread.id) : undefined}
           onFiles={thread && !isDraft ? () => showPanel(thread.id, !(workbench.open && showing === "files")) : undefined}
           filesOpen={workbench.open && showing === "files"}
           thread={isDraft ? undefined : thread}
@@ -481,26 +746,36 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           />
         )}
         {thread && isDraft && <NewThread threads={threads} projects={projects} approvals={state.approvals} sendKey={settings.sendKey} onSelect={select} composer={composer} />}
-        {thread && !isDraft && (
-          <Messages
-            key={`messages:${thread.id}`}
-            threadId={thread.id}
-            cwd={thread.cwd}
-            messages={thread.messages}
-            activity={state.activity[thread.id]}
-            blocked={permissionRequests.length > 0 || questionApproval !== undefined}
-            queued={queued[thread.id]?.text}
-            queuedFiles={queued[thread.id]?.attachments}
-            onCancelQueued={() => unqueue(thread.id)}
-            bottom={composerHeight}
-            tail={<InlineApprovals approvals={approvals} onDecide={(id, decision) => api.decide(thread.id, id, decision).catch(report)} />}
-          />
-        )}
+        {thread && !isDraft && messagesFor(thread, composerHeight + 20)}
         {thread && !isDraft && composer}
+        {thread && !isDraft && fullVim.modeLine}
 
       </main>
-      {thread && browserOpen && showing === "browser" && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state!} error={browser.error} action={browser.action} switcher={switcher} />}
-      {thread && workbench.open && <Workbench key={thread.id} threadId={thread.id} root={thread.cwd} hidden={showing !== "files"} switcher={switcher} />}
+      {thread && browserShown === thread.id && browser.state && !(browserClosing && workbench.open) && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state} error={browser.error} action={browser.action} switcher={switcher} closing={browserClosing} />}
+      {thread && filesShown === thread.id && <Workbench key={thread.id} threadId={thread.id} root={thread.cwd} hidden={showing !== "files"} switcher={switcher} closing={filesClosing && showing === "files"} />}
+      {windowed.length > 0 && (
+        <div className="chat-windows">
+          {/* A stable DOM order: bringing a window to the front only changes its z-index. Reordering the
+              elements would re-insert them, which restarts their opening animation and resets the scroll. */}
+          {windowed.toSorted((x, y) => x.id.localeCompare(y.id)).map((win) => {
+            const index = windowed.indexOf(win)
+            const target = state.threads[win.id]!
+            return (
+              <ChatWindow key={win.id} id={win.id} title={target.title} running={isRunning(target)} cells={win.cells}
+                z={index + 1} front={index === windowed.length - 1}
+                onMaximize={() => maximize(win.id)} onClose={() => closeWindow(win.id)}
+                onCode={() => { maximize(win.id); showPanel(win.id, true) }}>
+                {({ input: field, box, composerHeight: height }) => (
+                  <>
+                    {messagesFor(target, height)}
+                    {composerFor(target, field, box)}
+                  </>
+                )}
+              </ChatWindow>
+            )
+          })}
+        </div>
+      )}
       {browser.error && !browser.state?.open && <div className="toast" role="alert">{browser.error}</div>}
       <WorkspaceStatusBar workspace={workspaceName} threads={threads} approvals={state.approvals} thread={thread}
         panel={panel}
@@ -517,11 +792,44 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           approvals={state.approvals}
           selectedId={thread?.id}
           searchRef={search}
-          onSelect={select}
+          onSelect={pick}
           onNewThread={setNewMenu}
           onOrganize={organize}
         />
       </WorkspaceStatusBar>
+      {commandBar && (
+        <CommandBar
+          // The commands only touch refs when run, never while this renders.
+          // oxlint-disable-next-line react/refs
+          commands={commandsFor()}
+          onClose={() => setCommandBar(false)}
+          projects={projects}
+          preferred={defaultProject()}
+          onCreate={(text, projectId) => startChat(projectId, text)}
+          onSettle={(id) => {
+            const target = state.threads[id]
+            if (!target) return
+            if (sectionOf(target, Date.now()) === "settled") organize(target, { settled: false }, "Thread un-settled")
+            else organize(target, { settled: true }, "Thread settled")
+          }}
+          onFull={(id) => { closeChatWindow(id); select(id) }}
+          query={commandQuery}
+          onQuery={setCommandQuery}
+        >
+            <Sidebar
+              query={commandQuery}
+              threads={threads}
+              projects={projects}
+              activity={state.activity}
+              approvals={state.approvals}
+              selectedId={thread?.id}
+              searchRef={search}
+              onSelect={(id) => { setCommandBar(false); pick(id) }}
+              onNewThread={setNewMenu}
+              onOrganize={organize}
+            />
+        </CommandBar>
+      )}
       {newMenu && (
         <ProjectMenu
           anchor={newMenu}

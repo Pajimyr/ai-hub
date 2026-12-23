@@ -15,11 +15,13 @@ interface Props {
   readonly onHarness?: () => void
   /** Opens or closes the file panel (tree, editor, git). */
   readonly onFiles?: () => void
+  /** Shrinks the chat into a floating window and goes back where you were. */
+  readonly onMinimize?: () => void
   readonly filesOpen?: boolean
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarness, onFiles, filesOpen }: Props) {
+export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarness, onFiles, filesOpen, onMinimize }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -172,6 +174,11 @@ export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarn
           onClick={onFiles}
         >
           <Icon name="files-tree" size="s" />
+        </button>
+      )}
+      {thread && onMinimize && (
+        <button type="button" className="icon-btn top-minimize" aria-label="Zmenšit chat do okna" title="Zmenšit do okna" onClick={onMinimize}>
+          <Icon name="shrink" size="s" />
         </button>
       )}
       {thread && menu?.kind === "snooze" && (

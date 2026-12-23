@@ -1,4 +1,5 @@
 import { readDocument } from "../src/server/database.ts"
+import { storageSettled } from "../src/server/evolu/client.ts"
 import { mkdtempSync, rmSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -27,6 +28,8 @@ const hub = (path = dir()) => {
 }
 afterEach(async () => {
   await Promise.all(hubs.splice(0).map((h) => h.close()))
+  // Background saves must land before their directory goes away.
+  await storageSettled().catch(() => {})
   for (const p of dirs.splice(0)) rmSync(p, { recursive: true, force: true })
 })
 const snapshot = async (h: WorkspaceHub, w: Workspace) =>

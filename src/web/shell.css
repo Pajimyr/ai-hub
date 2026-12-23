@@ -14,9 +14,9 @@
 .top .crumb .ttl .muted { color:var(--muted); }
 .top .crumb .ttl .rename { font:inherit; }
 
-/* Layout: main above the status bar; the Browser column, when open, sits beside main. */
+/* Layout: main above the status bar; the Browser/editor column, when open, sits left of main. */
 .layout > main { grid-row:1; grid-column:1; }
-.layout > .thread-browser { grid-row:1; grid-column:2; }
+.layout > .thread-browser { grid-row:1; grid-column:1; }
 @media (max-width:1000px) { .layout > .thread-browser:not(.browser-hidden) { grid-row:auto; grid-column:auto; } }
 
 /* Status bar */
@@ -245,3 +245,182 @@ button.sb-chip:hover { background:var(--hover); color:var(--fg); }
 .composer .editor > .editor-mirror { inset:10px 18px 0; }
 .top > .top-files { margin-left:auto; flex:none; }
 .top > .top-files.on { background:var(--raised); color:var(--fg); }
+
+/*
+ * No outlines on the bars, the floating panels opened from the status bar, or the tool groups in the
+ * chat: surfaces are told apart by their fill and shadow, like the rest of the app.
+ */
+.top { border-bottom:0; }
+.status-bar { border-top:0; }
+.sidebar-float { border:0; background:var(--pop); box-shadow:var(--float-shadow); }
+.sidebar-float .sidebar .sb-head, .sidebar-float .sidebar .dock, .sidebar-float .sidebar .dock > .sec:first-child, .sidebar-float .sb-foot { border:0; }
+.sidebar-float .sidebar .sb-search-row .search { border:0; background:var(--raised); }
+.wm-head { border-bottom:0; }
+.wm-col + .wm-col { border-left:0; }
+.assistant-stream :is(.tool-calls,.group) { border:0; background:color-mix(in srgb, var(--fg) 3.5%, transparent); }
+.assistant-stream .gb, .assistant-stream .gb .tool-call + .tool-call { border-top:0; }
+.assistant-stream :is(.tool-calls,.group):has(.tool-error,.tool-denied) { background:color-mix(in srgb, var(--red) 9%, transparent); }
+/* Inside the floating panel everything sits on its fill, not on the black sidebar colour. */
+.sidebar-float .workspace-bar, .sidebar-float .sb-head { background:none; }
+.sidebar-float .sidebar .row .acts { background:var(--pop); }
+
+/* Tool call detail: no outlines, soft fills and a segmented tab switch like the rest of the app. */
+.tool-inspector { border-left:0; padding:18px 20px; border-radius:8px; background:color-mix(in srgb, var(--fg) 2.5%, transparent); gap:18px; }
+.tool-inspector h3:focus { outline:none; }
+.tool-inspector .inspector-subject pre, .tool-inspector .inspector-subject p { border:0; border-radius:6px; background:color-mix(in srgb, var(--fg) 4.5%, transparent); }
+.tool-inspector pre { border:0; background:color-mix(in srgb, var(--fg) 4.5%, transparent); }
+.tool-inspector [role=tablist] { align-self:flex-start; gap:2px; padding:2px; border:0; border-radius:6px; background:color-mix(in srgb, var(--fg) 4.5%, transparent); }
+.tool-inspector [role=tab] { height:26px; padding:0 12px; border:0; border-radius:4px; font-size:12.5px; color:var(--muted); }
+.tool-inspector [role=tab]:hover { color:var(--fg); }
+.tool-inspector [role=tab][aria-selected=true] { color:var(--fg); background:color-mix(in srgb, var(--fg) 9%, transparent); }
+.tool-inspector .inspector-status:is(.tool-error,.tool-denied) { padding:3px 9px; border-radius:5px; background:color-mix(in srgb, var(--red) 10%, transparent); }
+.tool-inspector .inspector-status.tool-done { padding:3px 9px; border-radius:5px; background:color-mix(in srgb, var(--green) 10%, transparent); }
+.inspector-copy { height:28px; padding:0 12px; border-radius:5px; font-size:12.5px; background:color-mix(in srgb, var(--fg) 4.5%, transparent); cursor:pointer; }
+.inspector-copy:hover { color:var(--fg); background:color-mix(in srgb, var(--fg) 8%, transparent); }
+dialog.tool-inspector[open] { border:0; background:var(--pop); box-shadow:var(--float-shadow); }
+/* The detail does not widen the chat: the answer and the detail share its width half and half. */
+.lane:has(.tool-inspector) { max-width:780px; }
+.assistant-split.inspecting { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px; }
+@container (max-width:640px) { .assistant-split.inspecting { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:650px) { .assistant-split.inspecting { grid-template-columns:minmax(0,1fr); } }
+
+/* Opening the tool detail: it slides in from the right like the editor panel does from the left. */
+@keyframes inspector-in {
+  from { opacity:0; transform:translateX(40px) scale(.985); }
+  60% { opacity:1; }
+  to { opacity:1; transform:none; }
+}
+.assistant-split.inspecting .tool-inspector:not(dialog) { animation:inspector-in .3s cubic-bezier(.16, 1, .3, 1); transform-origin:right center; }
+@keyframes inspector-dialog-in {
+  from { opacity:0; transform:translateY(16px) scale(.98); }
+  to { opacity:1; transform:none; }
+}
+dialog.tool-inspector[open] { animation:inspector-dialog-in .26s cubic-bezier(.16, 1, .3, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-split.inspecting .tool-inspector, dialog.tool-inspector[open] { animation:none; }
+}
+
+/* Closing the tool detail: it slides back out to the right. */
+@keyframes inspector-out { from { opacity:1; transform:none; } to { opacity:0; transform:translateX(40px) scale(.985); } }
+.assistant-split.closing .tool-inspector:not(dialog) { animation:inspector-out .2s cubic-bezier(.4, 0, .6, 1) forwards; pointer-events:none; }
+@keyframes inspector-dialog-out { from { opacity:1; transform:none; } to { opacity:0; transform:translateY(16px) scale(.98); } }
+.assistant-split.closing dialog.tool-inspector[open] { animation:inspector-dialog-out .2s cubic-bezier(.4, 0, .6, 1) forwards; pointer-events:none; }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-split.closing .tool-inspector, .assistant-split.closing dialog.tool-inspector[open] { animation:none; }
+}
+
+/* The detail sticks to the top while you scroll through its answer, and scrolls inside itself when taller than the view. */
+.assistant-split.inspecting .tool-inspector:not(dialog) { position:sticky; top:16px; max-height:calc(100dvh - 140px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+
+/* Tighter detail: less padding around and between the blocks. */
+.tool-inspector, dialog.tool-inspector[open] { padding:12px 14px; gap:12px; }
+.tool-inspector .inspector-title { gap:8px; }
+.tool-inspector h3 { font-size:15px; }
+.tool-inspector pre, .tool-inspector .inspector-subject p { padding:8px 10px; }
+.tool-inspector [role=tabpanel] { gap:10px; }
+.tool-inspector .inspector-status:is(.tool-done,.tool-error,.tool-denied) { padding:2px 8px; font-size:12px; }
+.tool-inspector [role=tab] { height:24px; padding:0 10px; }
+
+/* The detail is never taller than this; longer output scrolls inside it. */
+.assistant-split.inspecting .tool-inspector:not(dialog), dialog.tool-inspector[open] { max-height:min(calc(100dvh - 140px), 520px); }
+
+/* Minimized chats: tiles on an invisible 12 × 8 grid over the app; a dragged window jumps cell to cell. */
+.chat-windows { position:fixed; inset:0 0 28px 0; z-index:32; pointer-events:none; }
+.chat-window { position:absolute; left:0; top:0; display:flex; flex-direction:column; pointer-events:auto; overflow:hidden; border-radius:10px; background:var(--bg); box-shadow:var(--float-shadow); transition:transform .2s cubic-bezier(.16, 1, .3, 1), width .2s cubic-bezier(.16, 1, .3, 1), height .2s cubic-bezier(.16, 1, .3, 1), box-shadow .2s; animation:chat-window-in .26s cubic-bezier(.16, 1, .3, 1); }
+.chat-window.dragging { user-select:none; box-shadow:0 18px 48px #0009, 0 0 0 1.5px color-mix(in srgb, var(--indigo) 60%, transparent); }
+@keyframes chat-window-in { from { opacity:0; translate:0 24px; scale:.97; } to { opacity:1; translate:0 0; scale:1; } }
+.chat-window-head { flex:none; display:flex; align-items:center; gap:4px; height:36px; padding:0 6px 0 12px; background:var(--sidebar); cursor:grab; touch-action:none; font-size:12.5px; }
+.chat-window.dragging .chat-window-head { cursor:grabbing; }
+.chat-window:not(.front) .chat-window-head { color:var(--soft); }
+.chat-window-head .icon-btn { width:26px; height:26px; cursor:pointer; }
+.chat-window-title { flex:1; min-width:0; margin-left:4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.chat-window-dot { flex:none; width:7px; height:7px; border-radius:50%; background:color-mix(in srgb, var(--fg) 25%, transparent); }
+.chat-window-dot.running { background:var(--green); box-shadow:0 0 0 3px color-mix(in srgb, var(--green) 20%, transparent); }
+.chat-window-body { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; container-type:inline-size; }
+.chat-window-body .tl { padding:8px 14px 12px; }
+.chat-window-body .cwrap { padding:8px 10px 10px; }
+.chat-window-body .dock-lane { padding:0; }
+.chat-window.resizing { transition:box-shadow .2s; }
+/* The frame clips the content; the window itself does not, so the resize handles can reach past its edge. */
+.chat-window { overflow:visible; }
+.chat-window-frame { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden; border-radius:inherit; background:var(--bg); }
+/* Generous grab zones straddling the border (6 px outside, 6 px inside), the corners bigger still. */
+.chat-window-grip { position:absolute; z-index:3; touch-action:none; }
+.chat-window-grip:is(.n,.s) { left:14px; right:14px; height:12px; cursor:ns-resize; }
+.chat-window-grip:is(.e,.w) { top:14px; bottom:14px; width:12px; cursor:ew-resize; }
+.chat-window-grip.n { top:-6px; } .chat-window-grip.s { bottom:-6px; }
+.chat-window-grip.e { right:-6px; } .chat-window-grip.w { left:-6px; }
+.chat-window-grip:is(.nw,.ne,.sw,.se) { width:22px; height:22px; z-index:4; }
+.chat-window-grip.nw { left:-8px; top:-8px; cursor:nwse-resize; }
+.chat-window-grip.ne { right:-8px; top:-8px; cursor:nesw-resize; }
+.chat-window-grip.sw { left:-8px; bottom:-8px; cursor:nesw-resize; }
+.chat-window-grip.se { right:-8px; bottom:-8px; cursor:nwse-resize; }
+/* Hovering a handle lights that edge, so you can see what you are about to grab. */
+.chat-window-grip::after { content:""; position:absolute; border-radius:2px; background:var(--indigo); opacity:0; transition:opacity .12s; }
+.chat-window-grip:is(.n,.s)::after { left:0; right:0; top:5px; height:2px; }
+.chat-window-grip:is(.e,.w)::after { top:0; bottom:0; left:5px; width:2px; }
+.chat-window-grip:is(.nw,.ne,.sw,.se)::after { inset:6px; border-radius:50%; }
+.chat-window-grip:hover::after, .chat-window.resizing .chat-window-grip:active::after { opacity:.8; }
+.top > .top-minimize { flex:none; }
+@media (prefers-reduced-motion: reduce) { .chat-window { transition:none; animation:none; } }
+
+/* Small tiles stay useful: a short one drops the timeline and keeps the composer, a one-row tile is just its header. */
+.chat-window { container:chat-window / size; }
+@container chat-window (max-height:300px) { .chat-window-body .tl { visibility:hidden; } .chat-window-body .cwrap { background:none; } }
+@container chat-window (max-height:170px) { .chat-window-body { display:none; } }
+@container chat-window (max-width:200px) { .chat-window-head { padding-left:8px; } .chat-window-dot { display:none; } }
+/* Room for the corner handle, so it never sits on the close button. */
+.chat-window-head { padding-right:14px; }
+
+/* The vim mode line: at the bottom of a chat window, and under the composer of the full-size chat. */
+.chat-window:focus, main:focus { outline:none; }
+.vim-line { flex:none; display:flex; align-items:center; gap:10px; height:24px; padding:0 12px; background:var(--sidebar); font:11.5px/1 var(--font-mono); color:var(--muted); white-space:nowrap; overflow:hidden; }
+.vim-mode { flex:none; font-weight:600; color:var(--soft); }
+.vim-mode.insert { color:var(--green); }
+:focus-within > .vim-line .vim-mode.normal, :focus-within > * > .vim-line .vim-mode.normal { color:var(--indigo); }
+.vim-notice { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.vim-pending { margin-left:auto; color:var(--fg); }
+.vim-cmd { display:flex; align-items:center; gap:2px; width:100%; color:var(--fg); }
+.vim-cmd input { flex:1; min-width:0; padding:0; border:0; outline:none; background:none; color:var(--fg); font:inherit; }
+@container chat-window (max-height:170px) { .vim-line { display:none; } }
+.thread-main > .vim-line { position:absolute; left:0; right:0; bottom:0; z-index:2; padding-left:24px; background:none; }
+.thread-main > .cwrap { bottom:20px; }
+
+/* Keyboard focus in the AI-Hub menu: the global 2 px outline got clipped by the scrolling list into two stray
+   white lines above and below a row; a soft highlight shows the focus instead. */
+.sidebar-float :is(.sec-h, .row, .more, .row button):focus-visible { outline:none; background:color-mix(in srgb, var(--fg) 8%, transparent); border-radius:6px; }
+
+/* The command bar (Ctrl+T): a field over the app, commands first, then the threads like the AI-Hub menu. */
+.cb-backdrop { position:fixed; inset:0; z-index:60; display:flex; justify-content:center; align-items:flex-start; padding-top:12vh; background:#0006; animation:cb-fade .12s ease-out; }
+@keyframes cb-fade { from { opacity:0; } to { opacity:1; } }
+.cb { width:min(560px, calc(100vw - 24px)); max-height:min(640px, 76vh); display:flex; flex-direction:column; overflow:hidden; border-radius:10px; background:var(--sidebar); box-shadow:var(--float-shadow); animation:cb-in .18s cubic-bezier(.16, 1, .3, 1); }
+@keyframes cb-in { from { opacity:0; transform:translateY(-8px) scale(.985); } to { opacity:1; transform:none; } }
+.cb-field { flex:none; display:flex; align-items:center; gap:10px; height:48px; padding:0 14px; color:var(--muted); }
+.cb-field input { flex:1; min-width:0; border:0; outline:none; background:none; color:var(--fg); font-size:15px; }
+.cb-field kbd, .cb-cmd kbd { flex:none; padding:1px 6px; border-radius:4px; background:color-mix(in srgb, var(--fg) 7%, transparent); color:var(--muted); font:11px var(--font-mono); }
+.cb-list { flex:1; min-height:0; overflow-y:auto; padding:0 6px 8px; }
+/* The threads sit in their own softly raised tray; the commands below stay plain, under a small label. */
+.cb-threads { padding:2px 0; border-radius:8px; background:color-mix(in srgb, var(--fg) 4%, var(--sidebar)); }
+.cb-commands { display:flex; flex-direction:column; gap:1px; margin:6px 0 0; padding:0; }
+.cb-commands::before { content:"Příkazy"; padding:6px 10px 4px; color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+.cb-cmd { color:var(--muted); }
+.cb-cmd svg { color:var(--icon-muted); }
+.cb-cmd:hover svg, .cb .cb-cmd.cb-active svg { color:var(--soft); }
+/* Threads read bright, the commands under them stay muted. */
+.cb-threads .row .t { color:var(--fg); }
+.cb-threads .sec-h { color:var(--soft); }
+.cb-cmd { display:flex; align-items:center; gap:10px; height:34px; padding:0 10px; border:0; border-radius:6px; background:none; font-size:13.5px; text-align:left; cursor:pointer; }
+.cb-cmd span { flex:1; }
+.cb-cmd:hover { background:color-mix(in srgb, var(--fg) 5%, transparent); color:var(--fg); }
+.cb .cb-active { background:color-mix(in srgb, var(--fg) 9%, transparent) !important; color:var(--fg); border-radius:6px; }
+.cb-threads .sidebar { width:auto; height:auto; background:none; border:0; }
+.cb-threads .sidebar > .scroll { overflow:visible; padding:0; }
+@media (prefers-reduced-motion: reduce) { .cb-backdrop, .cb { animation:none; } }
+/* A reference to a non-image file (e.g. code commented on in the editor): a small </> glyph instead of a thumbnail. */
+.editor-mirror .ref-thumb:not([style]) { background:var(--input) center / 70% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a1a1a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5'/%3E%3C/svg%3E"); }
+/* Ctrl+T new chat: the offer when nothing matched, then the question where to start it. */
+.cb-new::before, .cb-places::before { content:none; }
+.cb-new .cb-cmd { color:var(--fg); }
+.cb-ask { padding:10px 10px 6px; color:var(--soft); font-size:13px; }
+.cb-ask b { color:var(--fg); font-weight:600; }
+.cb-none { padding:8px 10px; color:var(--muted); font-size:13px; }

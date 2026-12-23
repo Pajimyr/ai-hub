@@ -3,9 +3,9 @@ import type { ToolPart } from "../shared/schema.ts"
 import { CodeLines } from "./CodeLines.tsx"
 import { highlight } from "./highlight.ts"
 import { Icon } from "./Icon.tsx"
-import { formatCommand, inputBlocks, isShell, outputBlocks, toneOf, type Block } from "./toolContent.ts"
+import { formatCommand, isShell, outputBlocks, toneOf, type Block } from "./toolContent.ts"
 
-const tabs = ["Výsledek", "Vstup", "Metadata"] as const
+const tabs = ["Výsledek", "Metadata"] as const
 const statuses: Record<ToolPart["status"], string> = { running: "Běží", done: "Dokončeno", error: "Chyba", denied: "Odmítnuto", interrupted: "Přerušeno" }
 
 function Code({ code, language, numbers }: Block) {
@@ -84,12 +84,11 @@ export function ToolInspector({ tool, provider, onClose }: { tool: ToolPart; pro
     }}>{tabs.map((label, index) => <button key={label} id={`tool-tab-${index}`} role="tab" type="button" aria-selected={tab === index} aria-controls="tool-panel" tabIndex={tab === index ? 0 : -1} onClick={() => { setTab(index); setNotice("") }}>{label}</button>)}</div>
     <div id="tool-panel" role="tabpanel" aria-labelledby={`tool-tab-${tab}`} tabIndex={0}>
       {tab === 0 && <Blocks blocks={outputBlocks(tool)} empty={tool.status === "running" ? "Čekám na výsledek…" : "Nástroj nevrátil textový výstup."} />}
-      {tab === 1 && <Blocks blocks={inputBlocks(tool)} empty="Vstup nebyl zaznamenán." />}
-      {tab === 2 && <dl><dt>Nástroj</dt><dd>{tool.name}</dd><dt>Stav</dt><dd>{statuses[tool.status]}</dd><dt>Provider</dt><dd>{provider || "Agent"}</dd><dt>ID volání</dt><dd>{tool.id}</dd></dl>}
+      {tab === 1 && <dl><dt>Nástroj</dt><dd>{tool.name}</dd><dt>Stav</dt><dd>{statuses[tool.status]}</dd><dt>Provider</dt><dd>{provider || "Agent"}</dd><dt>ID volání</dt><dd>{tool.id}</dd></dl>}
     </div>
-    {tab < 2 && <button className="inspector-copy" type="button" onClick={() => {
-      void (navigator.clipboard ? navigator.clipboard.writeText(tab === 0 ? tool.output ?? "" : tool.detail || tool.summary) : Promise.reject(new Error("Clipboard unavailable"))).then(() => setNotice("Zkopírováno"), () => setNotice("Kopírování se nezdařilo"))
-    }}>{tab === 0 ? "Kopírovat výstup" : "Kopírovat vstup"}</button>}
+    {tab === 0 && <button className="inspector-copy" type="button" onClick={() => {
+      void (navigator.clipboard ? navigator.clipboard.writeText(tool.output ?? "") : Promise.reject(new Error("Clipboard unavailable"))).then(() => setNotice("Zkopírováno"), () => setNotice("Kopírování se nezdařilo"))
+    }}>Kopírovat výstup</button>}
     {notice && <p role="status">{notice}</p>}
   </Frame>
 }

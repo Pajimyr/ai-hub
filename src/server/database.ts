@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync } from "node:fs"
 import { join } from "node:path"
-import { storageRequest } from "./evolu/client.ts"
+import { storagePost, storageRequest, storageSettled } from "./evolu/client.ts"
 import { storageLocation } from "./evolu/location.ts"
 import { importLegacyDatabase } from "./evolu/import-legacy.ts"
 
@@ -23,7 +23,15 @@ const ready = (directory: string) => {
   initialized.add(root)
 }
 export const initializeDatabase = async (directory: string, _role: "server" | "worker" = "server") => { ready(directory) }
-export const flushDatabase = async (directory: string) => { ready(directory); storageRequest({ action: "flush", directory }) }
+/**
+ * Waits until every write so far (also background ones) is stored. It blocks like before background
+ * writes existed: callers rely on nothing else running between their save and what follows.
+ */
+export const flushDatabase = async (directory: string) => {
+  ready(directory)
+  storagePost({ action: "flush", directory })
+  await storageSettled()
+}
 export const closeDatabase = async (directory: string) => {
   storageRequest({ action: "close", directory })
   initialized.delete(storageLocation(directory).root)
@@ -32,9 +40,11 @@ export const readDocument = (directory: string, name: string): string | undefine
   ready(directory)
   return storageRequest({ action: "read", directory, name }) as string | undefined
 }
-export const writeDocument = (directory: string, name: string, value: string): void => {
+/** `background` does not wait for the write; its errors come from the next `flushDatabase`. */
+export const writeDocument = (directory: string, name: string, value: string, options?: { background?: boolean }): void => {
   ready(directory)
-  storageRequest({ action: "write", directory, name, value })
+  if (options?.background) storagePost({ action: "write", directory, name, value })
+  else storageRequest({ action: "write", directory, name, value })
 }
 export const saveAttachment = async (directory: string, thread: string, id: string, name: string, bytes: Uint8Array) => {
   ready(directory)

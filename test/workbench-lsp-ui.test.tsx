@@ -6,7 +6,7 @@ import { act } from "react"
 import { createRoot } from "react-dom/client"
 import { afterAll, beforeAll, expect, it, vi } from "vitest"
 import { EditorView } from "@codemirror/view"
-import { jumpToDefinition } from "@codemirror/lsp-client"
+import { getCM, Vim } from "@replit/codemirror-vim"
 import { Workbench as Backend, workbenchStatus } from "../src/server/workbench/index.ts"
 import { Workbench } from "../src/web/workbench/Workbench.tsx"
 import { openFile, workbenchOf } from "../src/web/workbench/store.ts"
@@ -57,7 +57,9 @@ it("jumps to a definition in another file, which opens in a new tab", async () =
   const view = EditorView.findFromDOM(host.querySelector(".cm-editor") as HTMLElement)!
   // Caret on `double` in console.log(double(21)).
   await act(async () => view.dispatch({ selection: { anchor: view.state.doc.line(2).from + 13 } }))
-  await act(async () => { jumpToDefinition(view) })
+  // "gd" in vim's normal mode, like F12 or Ctrl+click.
+  const cm = getCM(view)!
+  await act(async () => { Vim.handleKey(cm, "g", "user"); Vim.handleKey(cm, "d", "user") })
   await until(() => workbenchOf("lsp").active === join(root, "src", "math.ts") && view.state.doc.toString().startsWith("// helpers"), "definition tab")
   await act(async () => render())
   expect([...host.querySelectorAll('.wb-tabs [role="tab"]')].map((tab) => tab.textContent)).toEqual(["main.ts", "math.ts"])

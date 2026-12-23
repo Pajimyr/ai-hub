@@ -35,7 +35,8 @@ interface Props {
   readonly onSelect: (id: string) => void
   readonly onNewThread: (anchor: Anchor) => void
   readonly onOrganize: Organize
-  /** Leaves the open thread and shows the workspace dashboard. */
+  /** Driven from outside (the command bar types into its own field); the sidebar then shows no header. */
+  readonly query?: string
 }
 
 interface RowProps {
@@ -255,7 +256,8 @@ export function Sidebar({
   searchRef,
   onSelect,
   onNewThread,
-  onOrganize
+  onOrganize,
+  query: outside
 }: Props) {
   const ui = useContext(WorkspaceContext)
   const sidebarRef = useRef<HTMLElement>(null)
@@ -301,7 +303,8 @@ export function Sidebar({
     for (const [id, position] of positions.current) if (!next.has(id) && sidebarRef.current?.querySelector(`[data-thread-id="${id}"]`)) next.set(id, position)
     positions.current = next
   })
-  const [query, setQuery] = useState("")
+  const [own, setQuery] = useState("")
+  const query = outside ?? own
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves)
   const [moreSettled, setMoreSettled] = useState(false)
   const [menu, setMenu] = useState<Menu>()
@@ -462,7 +465,7 @@ export function Sidebar({
 
   return (
     <aside ref={sidebarRef} className="sidebar" aria-label="Thready">
-      <div className="sb-head">
+      {outside === undefined && <div className="sb-head">
         {workspaceFooter ?? <div className="brand"><DuchIcon fast={false} size={22} />AI Hub</div>}
         <div className="sb-search-row">
           <label className="search">
@@ -483,7 +486,7 @@ export function Sidebar({
           </label>
           <button type="button" className="icon-btn sb-new" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}><Icon name="edit" size="s" /></button>
         </div>
-      </div>
+      </div>}
       <nav className="scroll" aria-label="Thready workspace">
         {total === 0 ? (
           <p className="empty centered">

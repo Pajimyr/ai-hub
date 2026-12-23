@@ -6,6 +6,7 @@ const paths = {
   code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16" />,
   output: <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5m-6-5h11" />,
   expand: <path d="M15 4h5v5M4 15v5h5M20 4l-6 6M4 20l6-6" />,
+  shrink: <path d="M4 14h6v6M20 10h-6V4M14 10l6-6M4 20l6-6" />,
   fit: <><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3" /><rect x="8" y="9" width="8" height="6" rx="1" /></>,
   minus: <path d="M5 12h14" />,
   loader: <path d="M12 2a10 10 0 1 0 10 10" />,

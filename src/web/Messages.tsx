@@ -15,6 +15,7 @@ import { formatDuration, formatTokens } from "./format.ts"
 import { highlight } from "./highlight.ts"
 import { Icon } from "./Icon.tsx"
 import { ToolInspector } from "./ToolInspector.tsx"
+import { useExit } from "./useExit.ts"
 import { splitMentions } from "./triggers.ts"
 
 const shortNames: Record<string, string> = {
@@ -181,6 +182,8 @@ const MessageView = memo(function MessageView({
   readonly onSelect: ToolSelect
   readonly onClose: () => void
 }) {
+  const parts = message.parts ?? [{ type: "text" as const, text: message.text }]
+  const [tool, closing] = useExit(parts.find((part): part is ToolPart => part.type === "tool" && part.id === selectedTool))
   if (message.role === "user") {
     return (
       <article className="msg user">
@@ -210,12 +213,10 @@ const MessageView = memo(function MessageView({
     )
   }
   const streaming = message.status === "streaming"
-  const parts = message.parts ?? [{ type: "text" as const, text: message.text }]
   const blocks = blocksOf(parts)
-  const tool = parts.find((part): part is ToolPart => part.type === "tool" && part.id === selectedTool)
   return (
     <article className="msg asst">
-      <div className={`assistant-split${tool ? " inspecting" : ""}`}><div className="assistant-stream">
+      <div className={`assistant-split${tool ? " inspecting" : ""}${closing ? " closing" : ""}`}><div className="assistant-stream">
       {/* Parts only ever get appended or replaced in place, so the index is a stable key. */}
       {blocks.map((block, index) =>
         "tools" in block ? (

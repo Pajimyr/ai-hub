@@ -24,8 +24,17 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
     const workflows = new Workflows(hub)
     await flushDatabase(dataDir)
     let ticking = false
-    const timer = setInterval(() => {
+    // Picks up changes from other processes and devices. Reading blocks the process, so reads (the UI
+    // polls several endpoints a second) take state at most 2 s old; anything that changes state
+    // always starts from the stored one.
+    let refreshedAt = 0
+    const refresh = (always = false) => {
+      if (!always && Date.now() - refreshedAt < 2000) return
+      refreshedAt = Date.now()
       hub.disk.refresh()
+    }
+    const timer = setInterval(() => {
+      refresh()
       workflows.tick()
       hub.remoteWorkers.tick()
       if (ticking) return
@@ -38,15 +47,15 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
     )
     const web = HttpRouter.toWebHandler(routes, { middleware: workspaceGuard, disableLogger: true })
-    return { hub, pipelines, workflows, timer, web }
+    return { hub, pipelines, workflows, timer, web, refresh }
   })()
   return {
     ready: async () => (await initialized).hub.chat("local"),
     hub: async () => (await initialized).hub,
     workflows: async () => (await initialized).workflows,
     handle: async (request: Request) => {
-      const { hub, web } = await initialized
-      hub.disk.refresh()
+      const { hub, web, refresh } = await initialized
+      refresh(request.method !== "GET" && request.method !== "HEAD")
       const selected = new URL(request.url).searchParams.get("workspace") ?? "local"
       if (hub.runtimes.has(selected)) await hub.runtime(selected).runPromise((await hub.chat(selected)).refreshData)
       return new URL(request.url).pathname === "/api/browser/mcp" ? hub.browserMcp.handle(request) : web.handler(request)

@@ -4,14 +4,16 @@ import { createRoot } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { EditorView } from "@codemirror/view"
 import { Workbench } from "../src/web/workbench/Workbench.tsx"
-import { openFile, showPanel } from "../src/web/workbench/store.ts"
+import { openFile, showPanel, workbenchOf } from "../src/web/workbench/store.ts"
 
 // jsdom has no layout; CodeMirror measures text ranges.
 Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
 Range.prototype.getBoundingClientRect = () => new DOMRect()
 
-const disk = "one\nTWO\nthree\nfour\nFIVE\n"
-const head = "one\ntwo\nthree\nfour\nfive\n"
+// Lines 2 and 3 change together (one hunk), line 12 is far enough away to be its own hunk.
+const lines = Array.from({ length: 14 }, (_, at) => `line ${at + 1}`)
+const head = lines.join("\n") + "\n"
+const disk = lines.map((text, at) => (at === 1 || at === 2 || at === 11 ? text.toUpperCase() : text)).join("\n") + "\n"
 
 beforeEach(() => {
   localStorage.clear()
@@ -77,7 +79,7 @@ it("browses the project tree, lists git changes and steps through a file's hunks
   expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(2)
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Další hunk"]')!.click())
   expect(toolbar()).toContain("Hunk 2 / 2")
-  expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(5)
+  expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(12)
 
   // Turning hunk mode off leaves a plain editor with a button to turn it back on.
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Vypnout hunky"]')!.click())
@@ -98,5 +100,36 @@ it("moves the tree to the git repository of a file opened from elsewhere", async
   await settle()
   await settle()
   expect(host.querySelector(".wb-tree-root")?.getAttribute("title")).toBe("/p")
+  await act(async () => root.unmount())
+})
+
+const key = (target: Element, value: string) =>
+  act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true })) })
+
+it("gives the panel a vim normal mode without an open file: j/k through the rows, :q closes it", async () => {
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(async () => showPanel("panel-vim", true))
+  await act(async () => root.render(<Workbench threadId="panel-vim" root="/p" hidden={false} />))
+  await vi.waitFor(() => expect(host.querySelectorAll(".wb-tree-row").length).toBeGreaterThan(1))
+  const aside = host.querySelector<HTMLElement>(".workbench")!
+  expect(aside.querySelector(".vim-line .vim-mode")?.textContent).toBe("NORMAL")
+  await act(async () => aside.focus())
+  await key(aside, "j")
+  const rows = [...host.querySelectorAll<HTMLElement>(".wb-tree-row")]
+  expect(document.activeElement).toBe(rows[0])
+  await key(rows[0]!, "j")
+  expect(document.activeElement).toBe(rows[1])
+  await key(rows[1]!, "k")
+  expect(document.activeElement).toBe(rows[0])
+  await key(rows[0]!, ":")
+  const line = host.querySelector<HTMLInputElement>(".vim-cmd input")!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(line, "q")
+    line.dispatchEvent(new Event("input", { bubbles: true }))
+  })
+  await key(line, "Enter")
+  expect(workbenchOf("panel-vim").open).toBe(false)
   await act(async () => root.unmount())
 })

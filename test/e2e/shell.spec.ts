@@ -88,11 +88,15 @@ test("keeps the sidebar open after a click and closes it with Escape", async ({ 
   await page.keyboard.press("Escape")
   await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
   await expect(sidebarChip(page)).toBeFocused()
-  // Selecting a thread from the panel opens it and hides the panel.
+  // Selecting a thread from the panel opens it as a chat window over the page you are on and hides the panel.
   await page.goto("/")
   await sidebarChip(page).click()
   await sidebarPanel(page).locator("[data-thread-id=thread-1]").click()
-  await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
+  const chat = page.locator(".chat-window[data-thread=thread-1]")
+  await expect(chat.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
+  await chat.getByRole("button", { name: "Zvětšit chat" }).click()
+  await expect(chat).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Zmenšit chat do okna" })).toBeVisible()
   await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
 })
 

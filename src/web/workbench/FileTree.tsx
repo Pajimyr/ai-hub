@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { WorkbenchEntry, WorkbenchGitFile, WorkbenchGitStatus } from "../../shared/workbench.ts"
 import { Icon } from "../Icon.tsx"
+import { fileIconName, fileIconUrl, folderIconName, isLightTheme, useFileIcons } from "./fileIcons.ts"
 import { openFile, workbenchRequest } from "./store.ts"
 
 /** The Git list follows the working tree while it is shown. */
@@ -117,7 +118,7 @@ function FilesMode({ threadId, root, active }: { threadId: string; root: string;
                 onClick={() => (entry.type === "dir" ? toggle(entry.path) : void openFile(threadId, root, entry.path))}
               >
                 {entry.type === "dir" ? <Icon name={open ? "chev-d" : "chev-r"} size="x" /> : <span className="wb-tree-gap" />}
-                <Icon name={entry.type === "dir" ? "folder" : "file"} size="x" className={entry.type === "dir" ? "wb-tree-dir" : undefined} />
+                <FileIcon name={entry.name} dir={entry.type === "dir"} open={open} />
                 <span>{entry.name}</span>
               </button>
               {entry.type === "dir" && open && rows(entry.path, depth + 1)}
@@ -219,7 +220,7 @@ function GitMode({ threadId, root, active }: { threadId: string; root: string; a
             title={`${relativeTo(top, file.path)}${file.from ? ` (z ${relativeTo(top, file.from)})` : ""} · ${LETTERS[letter] ?? letter}${deleted ? "" : " · otevřít s hunky"}`}
             onClick={() => void openFile(threadId, root, file.path, side === "staged" ? "HEAD" : "index")}
           >
-            <Icon name="file" size="x" />
+            <FileIcon name={nameOf(file.path)} />
             <span className="wb-git-name">{nameOf(file.path)}</span>
             {folder && <span className="wb-git-dir">{folder}</span>}
             <span className={`wb-git-letter l-${letter === "?" ? "u" : letter.toLowerCase()}`} aria-label={LETTERS[letter]}>
@@ -241,4 +242,13 @@ function GitMode({ threadId, root, active }: { threadId: string; root: string; a
       </div>
     </>
   )
+}
+
+/** The VS Code (Material Icon Theme) icon for a file or folder; a plain one until the icons load. */
+export function FileIcon({ name, dir = false, open = false }: { name: string; dir?: boolean; open?: boolean }) {
+  const manifest = useFileIcons()
+  if (!manifest) return <Icon name={dir ? "folder" : "file"} size="x" className={dir ? "wb-tree-dir" : undefined} />
+  const light = isLightTheme()
+  const icon = dir ? folderIconName(manifest, name, open, light) : fileIconName(manifest, name, light)
+  return <img className="wb-file-icon" src={fileIconUrl(icon)} alt="" width={16} height={16} draggable={false} />
 }
