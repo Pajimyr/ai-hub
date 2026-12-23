@@ -62,3 +62,18 @@ _Avoid_: Složka, folder
 **Thread bez projektu**:
 Thread, který nepatří do žádného projektu a pracuje ve vlastním adresáři jen pro sebe.
 _Avoid_: Scratch chat
+
+**Issue**:
+Evidovaná práce nebo problém ve **Workspace**, volitelně přiřazený k **Project**. Vzniká ručně, nebo se natáhne z **Collectee** přes **Webhook pipeline**.
+_Avoid_: Úkol, ticket, task
+
+**Collectee**:
+Poskytovatel externích **Issue**, například GitHub, GitLab nebo Jira. Všechny Collectees sdílí jednu abstrakci. Ručně založené Issue žádný Collectee nemá.
+_Avoid_: Zdroj issue, integrace, provider
+
+**Collector**:
+Místo ve **Workspace**, kde jsou pohromadě všechna **Issue**, ručně založená i natažená.
+
+**Řešící thread**:
+**Thread** svázaný s **Issue**, na kterém pracuje. Issue může mít víc řešících threadů, thread řeší nejvýš jedno Issue.
+_Avoid_: Zmínka issue (to je jen odkaz v textu zprávy, ne vazba)

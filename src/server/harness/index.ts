@@ -8,6 +8,7 @@ import { HarnessId, type CommandInfo, type HarnessRuntimeInfo } from "../../shar
 import type { TurnRequest } from "./types.ts"
 import { executeCodex, listCodexCommands, readCodexModels } from "./codex.ts"
 import { runClaude, listClaudeCommands, readClaudeModels } from "./claude.ts"
+import { probeBinary } from "./settings.ts"
 
 /** Application boundary: SDK events become chat events without another provider abstraction. */
 export class HarnessRuntime extends Context.Service<HarnessRuntime, {
@@ -28,7 +29,7 @@ export const HarnessRuntimeLive = Layer.effect(HarnessRuntime, Effect.gen(functi
   const infos = yield* Effect.promise(() => Promise.all(harnesses.map(async (Implementation): Promise<HarnessRuntimeInfo> => {
     const harness = new Implementation()
     const id = Schema.decodeUnknownSync(HarnessId)(harness.info.id)
-    const available = await exec(id, ["--version"], { timeout: 10_000 }).then(() => true, () => false)
+    const available = await exec(probeBinary(id), ["--version"], { timeout: 10_000 }).then(() => true, () => false)
     const models = available ? await (harness instanceof CodexHarness ? readCodexModels() : readClaudeModels()) : []
     return { id, name: harness.info.name, available, models }
   })))
