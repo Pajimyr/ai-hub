@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react"
 import type { Attachment, IssueRef, HarnessId, Settings } from "../shared/schema.ts"
+import { attachmentRef, pastedName, refAt, referencedNames } from "../shared/attachment-refs.ts"
 import { AttachmentList } from "./AttachmentList.tsx"
+import { RefText } from "./RefText.tsx"
 import { Icon } from "./Icon.tsx"
 import { SuggestMenu, type Suggestion } from "./SuggestMenu.tsx"
 import { issueTrigger, matchCommands, matchIssues, replaceSlashCommand, slashTrigger, splitMentions } from "./triggers.ts"
@@ -104,6 +106,7 @@ export function Composer({
     : issueList.reason ?? (items.length === 0 ? "Žádné takové issue." : undefined)
   const index = Math.min(selected, Math.max(0, items.length - 1))
 
+  const inline = referencedNames(value)
   const canSend = (value.trim() !== "" || attachments.length > 0) && uploading === 0 && !(running && hasQueued) && !locked
 
   const pick = (key: string) => {
@@ -159,7 +162,8 @@ export function Composer({
           onPick={pick}
         />
       )}
-      <AttachmentList threadId={threadId} attachments={attachments} onRemove={onRemoveFile} />
+      {/* Pasted files are shown in the text; the list keeps the rest, and a pasted one whose reference was deleted. */}
+      <AttachmentList threadId={threadId} attachments={attachments.filter((a) => !inline.has(a.name))} onRemove={onRemoveFile} />
       {uploading > 0 && <p className="empty" style={{ margin: "0 0 4px" }}>Nahrávám…</p>}
       <div className="editor">
         {/* A textarea cannot style parts of its text, so this copy behind it paints the highlights. */}
@@ -170,7 +174,7 @@ export function Composer({
               <mark key={at}>{segment.text}</mark>
             ) : (
               // oxlint-disable-next-line react/no-array-index-key
-              <span key={at}>{segment.text}</span>
+              <RefText key={at} text={segment.text} threadId={threadId} attachments={attachments} />
             )
           )}
           {"\n"}
@@ -198,10 +202,44 @@ export function Composer({
             const files = [...event.clipboardData.files]
             if (files.length === 0) return
             event.preventDefault()
-            onFiles(files)
+            // A pasted image becomes a reference at the caret, under a name unique in this draft.
+            const taken = new Set([...attachments.map((a) => a.name), ...inline])
+            const named = files.map((file) => {
+              if (!file.type.startsWith("image/")) return file
+              const name = pastedName(taken, file.type)
+              taken.add(name)
+              return new File([file], name, { type: file.type, lastModified: file.lastModified })
+            })
+            const refs = named.filter((file) => file.type.startsWith("image/")).map((file) => attachmentRef(file.name))
+            if (refs.length > 0) {
+              const { selectionStart: start, selectionEnd: end } = event.currentTarget
+              const before = value.slice(0, start)
+              const inserted = `${before && !/\s$/.test(before) ? " " : ""}${refs.join(" ")} `
+              const next = before + inserted + value.slice(end).replace(/^ /, "")
+              const caretAt = start + inserted.length
+              onChange(next)
+              setCaret(caretAt)
+              // The controlled value is applied first, then the caret can move behind the reference.
+              requestAnimationFrame(() => inputRef.current?.setSelectionRange(caretAt, caretAt))
+            }
+            onFiles(named)
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return
+            // A reference is one piece: deleting into it removes it whole, together with its file.
+            if ((event.key === "Backspace" || event.key === "Delete") && !event.ctrlKey && !event.altKey && !event.metaKey) {
+              const box = event.currentTarget
+              const ref = box.selectionStart === box.selectionEnd ? refAt(value, box.selectionStart, event.key === "Backspace") : undefined
+              if (ref) {
+                event.preventDefault()
+                onChange(value.slice(0, ref.start) + value.slice(ref.end))
+                setCaret(ref.start)
+                requestAnimationFrame(() => inputRef.current?.setSelectionRange(ref.start, ref.start))
+                const attachment = attachments.find((a) => a.name === ref.name)
+                if (attachment) onRemoveFile(attachment.id)
+                return
+              }
+            }
             if (menuOpen) {
               if (event.key === "Escape") {
                 // Closes only the menu, not the running answer.

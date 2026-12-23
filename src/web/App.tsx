@@ -3,6 +3,7 @@
 import { HarnessDialog } from "./HarnessDialog.tsx"
 import { Icon } from "./Icon.tsx"
 import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
+import { useWorkbench, Workbench } from "./workbench/Workbench.tsx"
 
 import { NewThread } from "./NewThread.tsx"
 
@@ -76,6 +77,24 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
   const selectedId = state.loaded && wanted && !state.threads[wanted] ? undefined : wanted
   const thread: Thread | undefined = selectedId ? state.threads[selectedId] : undefined
   const browser = useThreadBrowser(thread?.id)
+  // The Browser and the file editor share the panel on the right; with both open a switch picks one.
+  const workbench = useWorkbench(thread?.id)
+  const browserOpen = !!browser.state?.open
+  const [side, setSide] = useState<"browser" | "files">("files")
+  const [seen, setSeen] = useState({ focusAt: workbench.focusAt, browserOpen })
+  if (seen.focusAt !== workbench.focusAt || seen.browserOpen !== browserOpen) {
+    // A file just asked for, or a Browser just opened, comes to the front.
+    if (seen.focusAt !== workbench.focusAt && workbench.focusAt) setSide("files")
+    else if (browserOpen && !seen.browserOpen) setSide("browser")
+    setSeen({ focusAt: workbench.focusAt, browserOpen })
+  }
+  const showing = browserOpen && workbench.open ? side : browserOpen ? "browser" : "files"
+  const switcher = browserOpen && workbench.open ? (
+    <div className="side-switch" role="tablist" aria-label="Panel">
+      <button type="button" role="tab" aria-selected={showing === "browser"} onClick={() => setSide("browser")}>Browser</button>
+      <button type="button" role="tab" aria-selected={showing === "files"} onClick={() => setSide("files")}>Soubory</button>
+    </div>
+  ) : undefined
   const isDraft = thread !== undefined && isDraftThread(thread)
   const project = thread?.projectId ? projects.find((p) => p.id === thread.projectId) : undefined
   const running = thread ? isRunning(thread) : false
@@ -477,7 +496,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
         {thread && !isDraft && composer}
 
       </main>
-      {thread && browser.state?.open && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state} error={browser.error} action={browser.action} />}
+      {thread && browserOpen && showing === "browser" && <ThreadBrowser key={thread.id} threadId={thread.id} state={browser.state!} error={browser.error} action={browser.action} switcher={switcher} />}
+      {thread && workbench.open && <Workbench key={thread.id} threadId={thread.id} root={thread.cwd} hidden={showing !== "files"} switcher={switcher} />}
       {browser.error && !browser.state?.open && <div className="toast" role="alert">{browser.error}</div>}
       <WorkspaceStatusBar workspace={workspaceName} threads={threads} approvals={state.approvals} thread={thread}
         panel={panel}

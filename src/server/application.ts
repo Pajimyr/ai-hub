@@ -11,6 +11,7 @@ import { databaseMiddleware, PipelineService, workspaceGuard, workspaceRoutes } 
 import { Workflows } from "./workflows/service.ts"
 import { workflowRoutes, WorkflowService } from "./workflows/routes.ts"
 import { Pipelines } from "./workspaces/pipelines.ts"
+import { workbenchRoutes } from "./workbench/routes.ts"
 
 /** HTTP requests share workspace services and agent lifecycles in this process. */
 export const createApplication = (dataDir: string, token: string, harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
@@ -32,7 +33,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
       void Promise.all([hub.tickLocalWorkers(), pipelines.tick()]).catch(console.error).finally(() => { ticking = false })
     }, 1000)
     timer.unref()
-    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, workflowRoutes, browserRoutes, databaseMiddleware, ...(process.env.NODE_ENV === "production" ? [HttpStaticServer.layer({ root: process.env.AI_HUB_WEB_ROOT ?? fileURLToPath(new URL("./public/", import.meta.url)), spa: true })] : [])).pipe(
+    const routes = Layer.mergeAll(apiRoutes(), workspaceRoutes, workflowRoutes, browserRoutes, workbenchRoutes, databaseMiddleware, ...(process.env.NODE_ENV === "production" ? [HttpStaticServer.layer({ root: process.env.AI_HUB_WEB_ROOT ?? fileURLToPath(new URL("./public/", import.meta.url)), spa: true })] : [])).pipe(
       Layer.provideMerge(Layer.mergeAll(Layer.succeed(Hub, hub), Layer.succeed(PipelineService, pipelines), Layer.succeed(WorkflowService, workflows))),
       Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeHttpPlatform.layer, Etag.layer))
     )

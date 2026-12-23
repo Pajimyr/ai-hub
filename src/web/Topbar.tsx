@@ -73,7 +73,6 @@ export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarn
           </button>
         )}
       </div>
-      {thread && onHarness && <button type="button" className="icon-btn top-agent" aria-label="Správa agenta" title="Správa agenta" onClick={onHarness}><Icon name="settings" /></button>}
       {thread && menu?.kind === "thread" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(undefined)} label="Thread">
           {section === "pinned" ? (
@@ -111,6 +110,19 @@ export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarn
             </button>
           )}
           <hr />
+          {onHarness && (
+            <button
+              type="button"
+              className="mi"
+              onClick={() => {
+                setMenu(undefined)
+                onHarness()
+              }}
+            >
+              <Icon name="settings" size="s" />
+              Správa agenta
+            </button>
+          )}
           <button
             type="button"
             className="mi"

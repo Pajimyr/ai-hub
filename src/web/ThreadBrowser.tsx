@@ -52,8 +52,10 @@ export function useThreadBrowser(threadId: string | undefined) {
   return { state, error, action }
 }
 
-export function ThreadBrowser({ threadId, state, error, action }: {
+export function ThreadBrowser({ threadId, state, error, action, switcher }: {
   threadId: string
+  /** Browser/Files switch when the editor is open too. */
+  switcher?: import("react").ReactNode
   state: BrowserState
   error: string
   action: (input: BrowserAction) => Promise<BrowserResponse | undefined>
@@ -156,7 +158,7 @@ export function ThreadBrowser({ threadId, state, error, action }: {
         setWidth(next); localStorage.setItem("ai-hub.browser-width", String(next))
       }} />}
       <header className="browser-head">
-      {!hidden && <><Icon name="browser" size="s" /><span title={state.title}>{state.title || "Browser"}</span></>}
+      {!hidden && <><Icon name="browser" size="s" /><span title={state.title}>{state.title || "Browser"}</span>{switcher}</>}
         <button type="button" className="icon-btn" aria-label={hidden ? "Zobrazit browser" : "Sbalit browser"} title={hidden ? "Rozbalit Browser" : "Sbalit Browser"} onClick={() => setHidden(!hidden)}><Icon name="panel" size="s" /></button>
         {!hidden && <button type="button" className="icon-btn" aria-label="Zavřít browser" onClick={() => void run({ action: "close" })}><Icon name="x" size="s" /></button>}
       </header>

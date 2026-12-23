@@ -48,7 +48,6 @@
 .layout > main { background:linear-gradient(135deg, light-dark(#fcfcfc,var(--k-g0)), light-dark(#fafafa,var(--k-g1)) 50%, light-dark(#f7f7f7,var(--k-g2))); }
 .btn, .sel, .tx, .ta { border-radius:2px; }
 .top { height:44px; padding:0 24px; gap:12px; background:var(--sidebar); font-size:12px; }
-.top > .top-agent { display:grid; margin-left:auto; }
 .sidebar { border:0; font-size:13px; }
 .sb-head { height:52px; padding:0 12px 0 14px; gap:10px; }
 .sb-head .icon-btn { width:28px; height:28px; }

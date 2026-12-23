@@ -200,7 +200,7 @@ button.sb-chip:hover { background:var(--hover); color:var(--fg); }
 /* Worker machine load: the same floating panel as the sidebar, anchored to the right edge. */
 .sb-worker-root { min-width:0; }
 .sb-worker-root .sb-worker { max-width:100%; }
-.worker-float { left:auto; right:6px; width:min(340px, calc(100vw - 12px)); }
+.worker-float { left:auto; right:6px; width:min(640px, calc(100vw - 12px)); }
 .worker-metrics { display:flex; flex-direction:column; min-height:0; font-size:13px; }
 .wm-head { flex:none; display:flex; align-items:center; gap:8px; height:44px; padding:0 14px; border-bottom:1px solid var(--border); }
 .wm-dot { flex:none; width:7px; height:7px; border-radius:50%; background:var(--icon-muted); }
@@ -208,20 +208,38 @@ button.sb-chip:hover { background:var(--hover); color:var(--fg); }
 .wm-name { flex:none; max-width:55%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; color:var(--fg); }
 .wm-kind { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:10.5px var(--font-mono); color:var(--icon-muted); }
 .wm-body { min-height:0; overflow-y:auto; padding:2px 0 10px; }
+.wm-cols { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.wm-col { min-width:0; }
+.wm-col + .wm-col { border-left:1px solid var(--border); }
+@media (max-width:660px) { .wm-cols { grid-template-columns:minmax(0, 1fr); } .wm-col + .wm-col { border-left:0; } }
 .wm-sec-h { display:flex; align-items:center; justify-content:space-between; height:32px; margin:0; padding:12px 14px 5px; font-size:11.5px; font-weight:400; color:var(--muted); }
-.wm-sec-h > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wm-sec-t { display:flex; align-items:center; gap:7px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wm-sec-t > svg { flex:none; color:var(--icon-muted); }
+.wm-temp { display:inline-flex; align-items:center; gap:3px; }
 .wm-temp { flex:none; font:11px var(--font-mono); color:var(--soft); }
 .wm-temp.none { color:var(--icon-muted); }
 .wm-temp.warm { color:var(--amber); }
 .wm-temp.hot { color:var(--red); }
 .wm-row { display:flex; align-items:center; gap:10px; height:26px; padding:0 14px; }
-.wm-label { flex:none; width:68px; color:var(--soft); font-size:12.5px; }
+.wm-label { flex:none; width:64px; color:var(--soft); font-size:12.5px; }
 .wm-meter, .wm-meter-space { flex:1; min-width:24px; height:3px; }
 .wm-meter { position:relative; overflow:hidden; border-radius:2px; background:var(--raised); }
 .wm-meter > i { position:absolute; inset:0 auto 0 0; border-radius:2px; background:var(--indigo); transition:width .3s ease; }
 .wm-meter > i.warm { background:var(--amber); }
 .wm-meter > i.hot { background:var(--red); }
-.wm-value { flex:none; min-width:96px; text-align:right; font:11.5px var(--font-mono); color:var(--fg); white-space:nowrap; }
+.wm-value { flex:none; min-width:52px; text-align:right; font:11.5px var(--font-mono); color:var(--fg); white-space:nowrap; }
 .wm-note { margin:10px 14px 0; font-size:12px; line-height:1.45; color:var(--muted); }
 .wm-note.warn { color:var(--amber); }
 @media (prefers-reduced-motion:reduce) { .wm-meter > i { transition:none; } }
+
+/* Pasted files referenced inline. In the composer only the layer behind the text is styled, so nothing moves. */
+.editor-mirror mark.ref { background:var(--raised); border-radius:4px; box-shadow:inset 0 0 0 1px var(--input); }
+.editor-mirror mark.ref.pending { opacity:.6; }
+.editor-mirror .ref-thumb { border-radius:3px; box-shadow:inset 0 0 0 1px var(--input); background:var(--input) center / cover no-repeat; }
+.ref-chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; height:22px; margin:0 1px; padding:0 7px 0 3px; vertical-align:-5px; border-radius:4px; background:var(--raised); box-shadow:inset 0 0 0 1px var(--input); color:var(--fg); font:12px var(--font-mono); cursor:zoom-in; }
+.ref-chip:hover { background:var(--hover); }
+.ref-chip img { flex:none; width:22px; height:16px; object-fit:cover; border-radius:2px; }
+.ref-chip > svg { color:var(--muted); }
+.ref-chip > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* The layer behind the text must cover exactly the textarea, not the editor's padding around it. */
+.composer .editor > .editor-mirror { inset:10px 18px 0; }

@@ -17,6 +17,8 @@ import { workflowKeyId, workflowVerifier } from "./workflows/signing.ts"
 import { WorkerWorkflowExecutor } from "./workflows/executor.ts"
 import { WorkerDisk } from "./worker-storage.ts"
 import { SystemMonitor } from "./system-metrics.ts"
+import { Workbench, workbenchStatus } from "./workbench/index.ts"
+import { WorkbenchRequest } from "../shared/workbench.ts"
 
 export const runWorker = async (harnessLayer: Layer.Layer<HarnessRuntime> = HarnessRuntimeLive) => {
 const token = process.env.AI_HUB_WORKER_TOKEN
@@ -45,6 +47,7 @@ const workflowKeyIds = workflowPublicKeys.map(key => workflowKeyId(key.trim()))
 const verifyWorkflow = workflowVerifiers.length ? (command: WorkerCommand) => workflowVerifiers.some(verify => verify(command)) : undefined
 const workflows = new WorkerWorkflowExecutor(dir)
 const monitor = new SystemMonitor().start()
+const workbench = new Workbench()
 const spool = new WorkerDisk<{ jobs: Job[]; workflowAudience?: string; lastCommand?: string; workspaces?: string[]; providerSettings?: Record<string, import("../shared/provider-settings.ts").ProviderSettings> }>(join(dir, "spool.json"), () => ({ jobs: [] }))
 spool.value.workflowAudience ??= randomUUID()
 spool.save()
@@ -203,6 +206,8 @@ const server = createServer((request, response) => {
     response.writeHead(401).end(); return
   }
   if (request.headers.origin) { response.writeHead(403).end(); return }
+  // Editor traffic runs beside the job queue: a language server waiting for a reply must not hold up agents.
+  if (request.method === "POST" && request.url === "/api/worker/workbench") { void serveWorkbench(request, response); return }
   const stateRequest = request.method === "GET" && request.url === "/api/worker/state"
   const commandRequest = request.method === "POST" && request.url === "/api/worker/command"
   if (!stateRequest && !commandRequest) { response.writeHead(404).end(); return }
@@ -232,6 +237,28 @@ const server = createServer((request, response) => {
   }
   handling = handling.then(handle).catch(error => { console.error(String(error)); stop() })
 })
+async function serveWorkbench(request: import("node:http").IncomingMessage, response: import("node:http").ServerResponse) {
+  const reply = (code: number, body: unknown) => {
+    if (!response.headersSent) response.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body))
+  }
+  try {
+    if (stopping) return reply(503, { error: "Worker se zastavuje" })
+    if (!request.headers["content-type"]?.startsWith("application/json")) return reply(415, { error: "Vyžadován JSON" })
+    const chunks: Buffer[] = []
+    let size = 0
+    for await (const chunk of request) {
+      size += chunk.length
+      if (size > 8 * 1024 * 1024) return reply(413, { error: "Požadavek je příliš velký" })
+      chunks.push(Buffer.from(chunk))
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { workspaceId?: unknown; request?: unknown }
+    if (typeof body.workspaceId !== "string" || !workspaces.includes(body.workspaceId)) return reply(403, { error: "Workspace není povolen provozovatelem workeru" })
+    const input = Schema.decodeUnknownSync(WorkbenchRequest)(body.request)
+    reply(200, await workbench.handle(body.workspaceId, workspaceRoots[body.workspaceId] ?? roots, input))
+  } catch (error) {
+    reply(workbenchStatus(error), { error: error instanceof Error ? error.message : String(error) })
+  }
+}
 let finish!: () => void
 const stopped = new Promise<void>(done => { finish = done })
 const stop = () => {
@@ -256,6 +283,7 @@ try {
 } finally {
   clearInterval(timer)
   monitor.stop()
+  workbench.dispose()
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stop)
   await runtime.runPromise(Effect.void)
   await runtime.dispose()
