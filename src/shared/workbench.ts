@@ -19,6 +19,12 @@ export const WorkbenchRequest = Schema.Union([
     caseSensitive: Schema.optionalKey(Schema.Boolean),
     limit: Schema.optionalKey(Schema.Number)
   }),
+  /** One directory level of the project tree. */
+  Schema.Struct({ op: Schema.Literal("list"), root: Schema.String, path: Schema.String }),
+  /** Staged, unstaged and untracked files of the git repository containing `root`. */
+  Schema.Struct({ op: Schema.Literal("git-status"), root: Schema.String }),
+  /** A file as it is in HEAD or in the index: the base for showing its hunks. */
+  Schema.Struct({ op: Schema.Literal("git-show"), root: Schema.String, path: Schema.String, ref: Schema.Literals(["HEAD", "index"]) }),
   /** Starts (or reuses) a language server for `language` with `root` as the workspace folder. */
   Schema.Struct({ op: Schema.Literal("lsp-open"), root: Schema.String, language: Schema.String }),
   /** Raw JSON-RPC messages from the editor to the server. */
@@ -46,11 +52,37 @@ export interface WorkbenchMatch {
   readonly column: number
   readonly text: string
 }
+export interface WorkbenchEntry {
+  readonly name: string
+  /** Absolute path on the worker. */
+  readonly path: string
+  readonly type: "file" | "dir"
+}
+/** Porcelain status letters (M, A, D, R, C, U, ?); a space means no change on that side. */
+export interface WorkbenchGitFile {
+  /** Absolute path on the worker. */
+  readonly path: string
+  readonly staged: string
+  readonly unstaged: string
+  /** Original path of a rename. */
+  readonly from?: string
+}
+export interface WorkbenchGitStatus {
+  /** `null` outside a git repository. */
+  readonly top: string | null
+  readonly branch: string | null
+  readonly files: ReadonlyArray<WorkbenchGitFile>
+  readonly truncated: boolean
+}
 export type WorkbenchResponse =
   | { readonly op: "read"; readonly file: WorkbenchFile }
   | { readonly op: "write"; readonly path: string; readonly version: string }
   | { readonly op: "files"; readonly files: ReadonlyArray<string>; readonly truncated: boolean }
   | { readonly op: "grep"; readonly matches: ReadonlyArray<WorkbenchMatch>; readonly truncated: boolean }
+  | { readonly op: "list"; readonly entries: ReadonlyArray<WorkbenchEntry>; readonly truncated: boolean }
+  | ({ readonly op: "git-status" } & WorkbenchGitStatus)
+  /** `content` is `null` when the file is not in that revision (a new file). */
+  | { readonly op: "git-show"; readonly content: string | null }
   | { readonly op: "lsp-open"; readonly session: string; readonly server: string; readonly rootUri: string }
   | { readonly op: "lsp-send" }
   | { readonly op: "lsp-poll"; readonly messages: ReadonlyArray<string>; readonly closed?: boolean; readonly error?: string }

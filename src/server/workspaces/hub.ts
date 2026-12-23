@@ -400,7 +400,11 @@ export class WorkspaceHub {
     })
     // An older worker does not know the workbench yet.
     if (response.status === 404) return { status: 501, body: { error: `Worker ${worker.name} editor zatím neumí, aktualizujte ho` } }
-    return { status: response.status, body: await response.json().catch(() => ({ error: `Worker vrátil HTTP ${response.status}` })) }
+    const body = (await response.json().catch(() => ({ error: `Worker vrátil HTTP ${response.status}` }))) as { error?: unknown }
+    // An older worker rejects operations added later (tree, git) as an unknown request.
+    if (response.status === 400 && typeof body.error === "string" && body.error.startsWith('Expected { readonly "op"'))
+      return { status: 501, body: { error: `Worker ${worker.name} tohle ještě neumí, aktualizujte ho` } }
+    return { status: response.status, body }
   }
   /** Machine load of a worker the actor can see; `undefined` until the worker has reported any. */
   workerMetrics(actorId: string, workerId: string): SystemMetrics | undefined {

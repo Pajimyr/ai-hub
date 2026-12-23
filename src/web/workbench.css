@@ -1,6 +1,6 @@
 /* The file editor shares the right panel and its frame with the Browser. */
 .thread-browser[hidden] { display:none; }
-.workbench { max-width:min(75vw, max(320px, calc(100vw - 340px))); }
+.workbench { max-width:max(320px, 80vw); }
 .workbench .browser-head > svg { flex:none; color:var(--muted); }
 .workbench .browser-head > span { font:11.5px var(--font-mono); color:var(--soft); }
 
@@ -38,3 +38,63 @@
 
 /* A file mentioned in the chat opens in the editor. */
 button.file-link { cursor:pointer; }
+.wb-lsp { padding:0 5px; border-radius:3px; }
+.wb-lsp.ready { color:var(--green); }
+.wb-lsp.connecting { color:var(--muted); }
+.wb-lsp.none { color:var(--icon-muted); }
+
+/* Tree next to the editor: project files, or what git sees as changed. */
+.workbench .browser-head > .wb-tree-toggle { flex:none; }
+.wb-tree-toggle.on { background:var(--raised); color:var(--fg); }
+.wb-body { flex:1; min-height:0; display:flex; }
+.wb-main { flex:1; min-width:0; display:flex; flex-direction:column; }
+.wb-tree { flex:none; width:clamp(180px, 32%, 280px); display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--border); background:var(--sidebar); }
+.wb-tree-head { flex:none; display:flex; align-items:center; height:36px; padding:0 8px; border-bottom:1px solid var(--border); }
+.wb-tree-head .side-switch { width:100%; }
+.wb-tree-head .side-switch > button { flex:1; }
+.wb-tree-root { flex:none; display:flex; align-items:center; gap:6px; padding:8px 10px 2px; color:var(--soft); font:500 11.5px var(--font-mono); }
+.wb-tree-root > svg { flex:none; color:var(--muted); }
+.wb-tree-root > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb-tree-root > .lnk { flex:none; font-size:10.5px; }
+.wb-tree-project { flex:none; display:flex; align-items:center; gap:6px; margin:6px 8px 0; padding:5px 8px; border-radius:5px; border:1px dashed var(--input); color:var(--muted); font-size:11px; text-align:left; cursor:pointer; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.wb-tree-project:hover { color:var(--fg); border-color:var(--indigo); }
+.wb-tree-tools { flex:none; display:flex; align-items:center; justify-content:space-between; padding:6px 6px 4px 10px; color:var(--muted); font:600 10px var(--font-mono); text-transform:uppercase; letter-spacing:.06em; }
+.wb-tree-tools > span { display:inline-flex; align-items:center; gap:5px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-transform:none; letter-spacing:0; font-weight:500; font-size:11px; }
+.wb-tree-tools .icon-btn { width:22px; height:22px; }
+.wb-tree-list { flex:1; min-height:0; overflow:auto; padding:0 4px 10px; scrollbar-width:thin; }
+.wb-tree-row { display:flex; align-items:center; gap:5px; width:100%; height:24px; padding-right:8px; border-radius:4px; color:var(--soft); font:12px var(--font-mono); text-align:left; white-space:nowrap; cursor:pointer; }
+.wb-tree-row > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.wb-tree-row > svg { flex:none; color:var(--icon-muted); }
+.wb-tree-row > .wb-tree-dir { color:var(--muted); }
+.wb-tree-row:hover { background:var(--hover); color:var(--fg); }
+.wb-tree-row[aria-selected="true"] { background:color-mix(in srgb, var(--indigo) 16%, transparent); color:var(--fg); }
+.wb-tree-row:disabled { cursor:default; opacity:.6; }
+.wb-tree-row:disabled > .wb-git-name { text-decoration:line-through; }
+.wb-tree-gap { flex:none; width:12px; }
+.wb-tree-note { margin:4px 0; padding:0 10px; color:var(--muted); font-size:11px; }
+.wb-tree-note.error { color:var(--red); }
+
+.wb-git-section + .wb-git-section { margin-top:10px; }
+.wb-git-section > h4 { display:flex; align-items:center; gap:6px; margin:4px 0 2px; padding:0 6px; color:var(--muted); font:600 10px var(--font-mono); text-transform:uppercase; letter-spacing:.06em; }
+.wb-git-section > h4 > span { padding:0 5px; border-radius:8px; background:var(--raised); color:var(--soft); font-weight:500; letter-spacing:0; }
+.wb-git-row { padding-left:8px; }
+.wb-git-row > .wb-git-name { flex:none; max-width:70%; }
+.wb-git-row > .wb-git-dir { flex:1; color:var(--icon-muted); font-size:10.5px; direction:rtl; text-align:left; }
+.wb-git-letter { flex:none; margin-left:auto; width:14px; text-align:center; font:600 11px var(--font-mono); }
+.wb-git-letter.l-m { color:var(--amber); }
+.wb-git-letter.l-a, .wb-git-letter.l-u { color:var(--green); }
+.wb-git-letter.l-d { color:var(--red); }
+.wb-git-letter.l-r, .wb-git-letter.l-c, .wb-git-letter.l-t { color:var(--indigo); }
+
+/* Hunk mode: the whole file with its changes against git, and a way to step through them. */
+.wb-hunks { flex:none; display:flex; align-items:center; gap:8px; height:34px; padding:0 8px 0 12px; border-bottom:1px solid var(--border); background:color-mix(in srgb, var(--indigo) 7%, var(--card)); color:var(--soft); font-size:11.5px; }
+.wb-hunks > svg { flex:none; color:var(--indigo); }
+.wb-hunks .grow { flex:1; }
+.wb-hunks .side-switch > button { height:20px; padding:0 7px; font:11px var(--font-mono); }
+.wb-hunks-count { font:11px var(--font-mono); color:var(--fg); white-space:nowrap; }
+.wb-hunks-error { color:var(--red); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wb-hunks .icon-btn { width:24px; height:24px; }
+.wb-hunks .wb-down > svg { transform:rotate(180deg); }
+.wb-status-btn { display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 6px; border-radius:3px; color:var(--muted); font:inherit; cursor:pointer; }
+.wb-status-btn:hover { background:var(--hover); color:var(--fg); }
+@media (max-width: 760px) { .wb-tree { display:none; } }

@@ -27,6 +27,15 @@ export const highlightStyle = HighlightStyle.define([
 
 /** The editor follows the app's palette instead of a theme of its own. */
 export const appTheme = EditorView.theme({
+  // Hunk mode (unified diff against git): added lines green, removed ones red, like VS Code.
+  "&.cm-merge-b .cm-changedLine": { backgroundColor: "light-dark(#2ea04318, #2ea04322)" },
+  "&.cm-merge-b .cm-changedText": { background: "light-dark(#2ea04340, #2ea04348)" },
+  ".cm-deletedChunk": { backgroundColor: "light-dark(#f8514918, #f8514920)", paddingLeft: "0" },
+  "&.cm-merge-b .cm-deletedText, .cm-deletedChunk .cm-deletedText": { background: "light-dark(#f8514940, #f8514948)" },
+  ".cm-deletedChunk .cm-deletedLine": { opacity: "0.85" },
+  ".cm-changeGutter": { width: "3px", paddingLeft: "0" },
+  "&.cm-merge-b .cm-changedLineGutter": { background: "var(--green)" },
+  ".cm-deletedLineGutter": { background: "var(--red)" },
   "&": { height: "100%", color: "var(--fg)", backgroundColor: "var(--card)", fontSize: "13px" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55" },
   ".cm-content": { caretColor: "var(--fg)", padding: "6px 0" },
@@ -45,7 +54,26 @@ export const appTheme = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--sidebar)", color: "var(--fg)", borderColor: "var(--border)" },
   ".cm-panels input, .cm-panels button": { fontFamily: "var(--font-sans)", fontSize: "12px" },
   ".cm-tooltip": { backgroundColor: "var(--pop)", color: "var(--fg)", border: "1px solid var(--input)", borderRadius: "4px" },
-  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--selected)", color: "var(--fg)" }
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--selected)", color: "var(--fg)" },
+  ".cm-tooltip-hover, .cm-lsp-signature-tooltip": { maxWidth: "min(560px, 90vw)", maxHeight: "320px", overflow: "auto", fontSize: "12.5px" },
+  ".cm-lsp-documentation": { fontFamily: "var(--font-sans)", lineHeight: "1.5" },
+  ".cm-lsp-documentation pre, .cm-lsp-documentation code": { fontFamily: "var(--font-mono)", fontSize: "12px" },
+  ".cm-lsp-documentation pre": { backgroundColor: "var(--code-bg)", padding: "6px 8px", borderRadius: "3px", overflow: "auto" },
+  ".cm-diagnostic": { fontFamily: "var(--font-sans)", fontSize: "12.5px" },
+  ".cm-diagnostic-error": { borderLeftColor: "var(--red)" },
+  ".cm-diagnostic-warning": { borderLeftColor: "var(--amber)" },
+  ".cm-diagnostic-info, .cm-diagnostic-hint": { borderLeftColor: "var(--indigo)" },
+  ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--red)", textDecorationSkipInk: "none", textUnderlineOffset: "3px" },
+  ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--amber)", textDecorationSkipInk: "none", textUnderlineOffset: "3px" },
+  ".cm-lintRange-info, .cm-lintRange-hint": { backgroundImage: "none", textDecoration: "underline dotted var(--indigo)", textUnderlineOffset: "3px" },
+  ".cm-lint-marker-error": { content: "none" },
+  ".cm-lsp-reference-panel": { fontFamily: "var(--font-mono)", fontSize: "12px", maxHeight: "220px", overflow: "auto" },
+  ".cm-lsp-reference-panel li[aria-selected]": { backgroundColor: "var(--selected)" },
+  ".cm-definition-link": { cursor: "pointer", textDecoration: "underline", textUnderlineOffset: "3px", color: "light-dark(#0000ff, #3794ff) !important" },
+  ".cm-definition-link *": { color: "inherit !important" },
+  // Everything that reacts to a click shows it.
+  ".cm-tooltip-autocomplete > ul > li, .cm-lsp-reference-panel li, .cm-foldGutter .cm-gutterElement, .cm-foldPlaceholder, .cm-lint-marker, .cm-diagnosticAction, .cm-lsp-documentation a, .cm-panel button, .cm-panel label, .cm-button": { cursor: "pointer" },
+  ".cm-tooltip-hover": { cursor: "auto" }
 })
 export const highlighting = syntaxHighlighting(highlightStyle)
 

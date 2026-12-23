@@ -243,3 +243,5 @@ button.sb-chip:hover { background:var(--hover); color:var(--fg); }
 .ref-chip > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* The layer behind the text must cover exactly the textarea, not the editor's padding around it. */
 .composer .editor > .editor-mirror { inset:10px 18px 0; }
+.top > .top-files { margin-left:auto; flex:none; }
+.top > .top-files.on { background:var(--raised); color:var(--fg); }

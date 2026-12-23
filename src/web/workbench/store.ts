@@ -39,6 +39,8 @@ export interface Tab {
   readonly dirty: boolean
   /** Set when a save found a newer file on disk. */
   readonly conflict?: boolean
+  /** Hunk mode: the file is shown against HEAD or the index, with its changed hunks marked. */
+  readonly hunks?: "HEAD" | "index"
   /** Where to put the caret once the tab is shown. */
   readonly reveal?: { readonly line: number; readonly column: number }
 }
@@ -88,17 +90,18 @@ export const parseLocation = (reference: string) => {
   return { path: match[1]!, reveal: { line, column: Number(match[3] ?? 1) } }
 }
 
-/** Opens (or switches to) a file in the thread's editor panel. */
-export async function openFile(threadId: string, root: string, reference: string) {
+/** Opens (or switches to) a file in the thread's editor panel; `hunks` turns on hunk mode for it. */
+export async function openFile(threadId: string, root: string, reference: string, hunks?: "HEAD" | "index") {
   const { path, reveal } = parseLocation(reference)
   update(threadId, (current) => ({ ...current, open: true, loading: true, error: undefined, focusAt: Date.now() }))
   try {
     const { file } = await workbenchRequest(threadId, { op: "read", root, path })
     update(threadId, (current) => {
       const existing = current.tabs.find((tab) => tab.path === file.path)
+      const extra = { ...(reveal ? { reveal } : {}), ...(hunks ? { hunks } : {}) }
       const tabs = existing
-        ? current.tabs.map((tab) => (tab.path === file.path ? { ...tab, ...(reveal ? { reveal } : {}) } : tab))
-        : [...current.tabs, { ...tabOf(file), ...(reveal ? { reveal } : {}) }]
+        ? current.tabs.map((tab) => (tab.path === file.path ? { ...tab, ...extra } : tab))
+        : [...current.tabs, { ...tabOf(file), ...extra }]
       return { ...current, tabs, active: file.path, loading: false }
     })
   } catch (error) {
@@ -106,7 +109,11 @@ export async function openFile(threadId: string, root: string, reference: string
   }
 }
 
-export const showPanel = (threadId: string, open: boolean) => update(threadId, (current) => ({ ...current, open }))
+export const setHunks = (threadId: string, path: string, hunks: "HEAD" | "index" | undefined) =>
+  updateTab(threadId, path, ({ hunks: _hunks, ...tab }) => (hunks ? { ...tab, hunks } : tab))
+/** Opening the panel also brings it in front of the Browser. */
+export const showPanel = (threadId: string, open: boolean) =>
+  update(threadId, (current) => ({ ...current, open, ...(open ? { focusAt: Date.now() } : {}) }))
 export const activate = (threadId: string, path: string) => update(threadId, (current) => ({ ...current, active: path }))
 export const dismissError = (threadId: string) => update(threadId, (current) => ({ ...current, error: undefined }))
 
@@ -115,7 +122,7 @@ export function closeTab(threadId: string, path: string) {
     const index = current.tabs.findIndex((tab) => tab.path === path)
     const tabs = current.tabs.filter((tab) => tab.path !== path)
     const active = current.active === path ? (tabs[Math.min(index, tabs.length - 1)]?.path ?? undefined) : current.active
-    return { ...current, tabs, active, open: tabs.length > 0 && current.open }
+    return { ...current, tabs, active }
   })
 }
 
@@ -145,7 +152,7 @@ export async function reloadTab(threadId: string, root: string, path: string, di
   if (!tab || (tab.dirty && !discard)) return undefined
   const { file } = await workbenchRequest(threadId, { op: "read", root, path })
   if (file.version === tab.version && !discard) return undefined
-  const next: Tab = { ...tabOf(file), ...(tab.reveal ? { reveal: tab.reveal } : {}) }
+  const next: Tab = { ...tabOf(file), ...(tab.reveal ? { reveal: tab.reveal } : {}), ...(tab.hunks ? { hunks: tab.hunks } : {}) }
   updateTab(threadId, path, () => next)
   return next
 }

@@ -56,7 +56,7 @@ it("opens a file from the chat in a tab, saves edits and reports a file changed 
   await act(async () => render())
   await act(async () => host.querySelector<HTMLButtonElement>(".file-link")!.click())
   await act(async () => render())
-  expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(["a.ts"])
+  expect([...host.querySelectorAll('.wb-tabs [role="tab"]')].map((tab) => tab.textContent)).toEqual(["a.ts"])
   const view = EditorView.findFromDOM(host.querySelector(".cm-editor") as HTMLElement)!
   expect(view.state.doc.toString()).toBe(disk)
   // The link pointed at line 2.

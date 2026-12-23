@@ -13,10 +13,13 @@ interface Props {
   readonly onRename: (title: string) => void
   readonly onOrganize: (thread: Thread, patch: UpdateThreadBody, label: string) => void
   readonly onHarness?: () => void
+  /** Opens or closes the file panel (tree, editor, git). */
+  readonly onFiles?: () => void
+  readonly filesOpen?: boolean
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarness }: Props) {
+export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarness, onFiles, filesOpen }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -158,6 +161,18 @@ export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarn
             Smazat thread
           </button>
         </Popover>
+      )}
+      {thread && onFiles && (
+        <button
+          type="button"
+          className={`icon-btn top-files${filesOpen ? " on" : ""}`}
+          aria-label={filesOpen ? "Zavřít soubory" : "Soubory a git"}
+          aria-pressed={filesOpen}
+          title={filesOpen ? "Zavřít soubory" : "Soubory a git"}
+          onClick={onFiles}
+        >
+          <Icon name="files-tree" size="s" />
+        </button>
       )}
       {thread && menu?.kind === "snooze" && (
         <SnoozeMenu

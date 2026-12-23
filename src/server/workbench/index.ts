@@ -1,5 +1,6 @@
 import type { WorkbenchRequest, WorkbenchResponse } from "../../shared/workbench.ts"
 import { findFiles, grep, readWorkbenchFile, within, WorkbenchError, writeWorkbenchFile } from "./files.ts"
+import { gitShow, gitStatus, listDirectory } from "./git.ts"
 import { LspSessions } from "./lsp.ts"
 
 export { WorkbenchError } from "./files.ts"
@@ -23,6 +24,12 @@ export class Workbench {
         return { op: "files", ...(await findFiles(roots, request.root, request.query, Math.min(Math.max(1, request.limit ?? 50), 500))) }
       case "grep":
         return { op: "grep", ...(await grep(roots, request.root, request.query, request)) }
+      case "list":
+        return { op: "list", ...(await listDirectory(roots, request.root, request.path)) }
+      case "git-status":
+        return { op: "git-status", ...(await gitStatus(roots, request.root)) }
+      case "git-show":
+        return { op: "git-show", ...(await gitShow(roots, request.root, request.path, request.ref)) }
       case "lsp-open": {
         const opened = this.lsp.open(within(roots, request.root), request.language)
         this.owners.set(opened.session, workspaceId)

@@ -3,6 +3,7 @@
 import { HarnessDialog } from "./HarnessDialog.tsx"
 import { Icon } from "./Icon.tsx"
 import { ThreadBrowser, useThreadBrowser } from "./ThreadBrowser.tsx"
+import { showPanel } from "./workbench/store.ts"
 import { useWorkbench, Workbench } from "./workbench/Workbench.tsx"
 
 import { NewThread } from "./NewThread.tsx"
@@ -446,6 +447,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       <main className={!thread || isDraft ? "new-thread-main" : "thread-main"}>
         <Topbar
           onHarness={thread ? () => setHarnessThreadId(thread.id) : undefined}
+          onFiles={thread && !isDraft ? () => showPanel(thread.id, !(workbench.open && showing === "files")) : undefined}
+          filesOpen={workbench.open && showing === "files"}
           thread={isDraft ? undefined : thread}
           heading={thread ? undefined : "Projekty"}
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}

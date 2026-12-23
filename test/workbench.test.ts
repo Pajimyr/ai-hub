@@ -146,3 +146,54 @@ it("serves the workbench from a worker beside its job queue, only for its worksp
     await rm(dir, { recursive: true, force: true })
   }
 }, 30_000)
+
+const run = (cwd: string, ...args: string[]) =>
+  new Promise<void>((done, fail) => {
+    const child = spawn("git", args, { cwd, stdio: "ignore", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
+    child.on("exit", (code) => (code === 0 ? done() : fail(new Error(`git ${args.join(" ")}: ${code}`))))
+  })
+
+it("lists a folder level for the tree: folders first, .git left out", async () => {
+  const repo = await realpath(await mkdtemp(join(root, "tree-")))
+  await mkdir(join(repo, ".git"))
+  await mkdir(join(repo, "b-dir"))
+  await writeFile(join(repo, "a.txt"), "a")
+  await writeFile(join(repo, "c.txt"), "c")
+  const listed = await ask({ op: "list", root, path: repo })
+  expect(listed).toMatchObject({ op: "list", truncated: false })
+  expect(listed.op === "list" && listed.entries.map((entry) => `${entry.type}:${entry.name}`)).toEqual(["dir:b-dir", "file:a.txt", "file:c.txt"])
+  await expect(ask({ op: "list", root, path: outside })).rejects.toThrow("nemá přístup")
+})
+
+it("reports staged, unstaged and untracked files and shows a file as it is in HEAD or the index", async () => {
+  const repo = await realpath(await mkdtemp(join(root, "repo-")))
+  await run(repo, "init", "-q", "-b", "main")
+  await mkdir(join(repo, "src"))
+  await writeFile(join(repo, "src", "a.ts"), "one\ntwo\n")
+  await writeFile(join(repo, "gone.ts"), "bye\n")
+  await run(repo, "add", ".")
+  await run(repo, "commit", "-q", "-m", "init")
+  await writeFile(join(repo, "src", "a.ts"), "one\nTWO\n")
+  await run(repo, "add", "src/a.ts")
+  await writeFile(join(repo, "src", "a.ts"), "one\nTWO\nthree\n")
+  await writeFile(join(repo, "new.ts"), "new\n")
+  await rm(join(repo, "gone.ts"))
+
+  const status = await ask({ op: "git-status", root: repo })
+  expect(status).toMatchObject({ op: "git-status", top: repo, branch: "main" })
+  const files = status.op === "git-status" ? status.files.map((file) => [file.path, file.staged, file.unstaged]) : []
+  expect(files).toEqual(
+    expect.arrayContaining([
+      [join(repo, "src", "a.ts"), "M", "M"],
+      [join(repo, "gone.ts"), " ", "D"],
+      [join(repo, "new.ts"), "?", "?"]
+    ])
+  )
+  expect(await ask({ op: "git-show", root: repo, path: "src/a.ts", ref: "HEAD" })).toEqual({ op: "git-show", content: "one\ntwo\n" })
+  expect(await ask({ op: "git-show", root: repo, path: join(repo, "src", "a.ts"), ref: "index" })).toEqual({ op: "git-show", content: "one\nTWO\n" })
+  // A new file has no base; a deleted one still has its old content.
+  expect(await ask({ op: "git-show", root: repo, path: "new.ts", ref: "HEAD" })).toEqual({ op: "git-show", content: null })
+  expect(await ask({ op: "git-show", root: repo, path: "gone.ts", ref: "HEAD" })).toEqual({ op: "git-show", content: "bye\n" })
+  // Outside a repository there is nothing to report.
+  expect(await ask({ op: "git-status", root })).toMatchObject({ op: "git-status", top: null, files: [] })
+})
