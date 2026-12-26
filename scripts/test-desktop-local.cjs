@@ -104,7 +104,7 @@ app.whenReady().then(async () => {
   const recoveredId = await run(restored, 'fetch("/api/workspaces").then(r=>r.json()).then(view=>view.account.id)')
   if (recoveredId !== original.account.id) throw new Error("Recovered account has a different identity")
   window.destroy()
-  // The floating sidebar slides up from the workspace chip; settings open from it.
+  // The restored account opens settings from its status bar.
   await second.openSettings("Profil")
   await second.wait('!!document.querySelector(".profile-details")', "Profile details missing")
   const fields = await run(restored, 'Array.from(document.querySelectorAll(".profile-details dd"), item=>item.textContent)')
@@ -176,7 +176,7 @@ app.whenReady().then(async () => {
   const independent = await run(bob, 'fetch("/api/workspaces").then(r=>r.json()).then(view=>view.workspaces.some(item=>item.name==="Shared through relay"))')
   if (!independent) throw new Error("Recipient depends on the creator application")
   if (requests.length) throw new Error("Desktop attempted an HTTP request")
-  console.log("Desktop registration (separate phrase step and backup confirmation), recovery through the relay picker with retry preserving input, profile fields, floating sidebar settings, logout, persistent logout, login again, retained data, portable relay invitation between isolated installations, relay add/remove/validation and zero HTTP requests passed.")
+  console.log("Desktop registration (separate phrase step and backup confirmation), recovery through the relay picker with retry preserving input, profile fields, status bar settings, logout, persistent logout, login again, retained data, portable relay invitation between isolated installations, relay add/remove/validation and zero HTTP requests passed.")
   for (const item of windows) if (!item.isDestroyed()) item.destroy()
   await runtime?.dispose(); runtime = undefined
   await recipientRuntime?.dispose(); recipientRuntime = undefined

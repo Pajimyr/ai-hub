@@ -176,11 +176,10 @@ function driver(window) {
       }
       await api.wait(open + ' && !document.querySelector("#sidebar-panel").inert', "Sidebar did not open")
     },
-    /** Opens the settings dialog (from the sidebar) and navigates to a page of it by its title. */
+    /** Opens settings from the status bar and navigates to a page by its title. */
     async openSettings(page) {
       if (!await window.webContents.executeJavaScript('!!document.querySelector("dialog[open].settings")')) {
-        await api.openSidebar()
-        await api.click("Nastavení", "#sidebar-panel")
+        await api.click("Nastavení", ".status-bar")
         await api.wait('!!document.querySelector("dialog[open].settings")', "Settings dialog missing")
       }
       if (page) {
