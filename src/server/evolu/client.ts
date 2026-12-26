@@ -37,14 +37,15 @@ const connect = (): Connection => {
 }
 
 /** Takes the replies that have arrived; failures of background writes are kept for `storageSettled`. */
-const collect = (current: Connection, upTo = Atomics.load(current.signal, 0)): StorageReply | undefined => {
+const collect = (current: Connection, synchronousReply?: number): StorageReply | undefined => {
+  const upTo = synchronousReply ?? Atomics.load(current.signal, 0)
   let last: StorageReply | undefined
   while (current.received < upTo) {
     const reply = receiveMessageOnPort(current.port)?.message as StorageReply | undefined
     if (!reply) break
     current.received++
     last = reply
-    if (current.received < upTo && !reply.ok) current.failure ??= new Error(reply.error)
+    if (current.received !== synchronousReply && !reply.ok) current.failure ??= new Error(reply.error)
   }
   return current.received === upTo ? last : undefined
 }

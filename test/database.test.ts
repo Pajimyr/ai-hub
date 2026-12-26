@@ -141,6 +141,8 @@ it("saves a background document without blocking: a later read sees it and a flu
 it("reports a failed background write from the next flush", async () => {
   const dir = directory()
   writeDocument(dir, "data.json", "not json", { background: true })
+  // Let the failed reply arrive before posting the flush, which can collect it immediately.
+  await new Promise(resolve => setTimeout(resolve, 75))
   await expect(flushDatabase(dir)).rejects.toThrow()
   // The failure is reported once; the storage keeps working.
   await flushDatabase(dir)
