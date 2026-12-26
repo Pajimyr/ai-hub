@@ -1,10 +1,20 @@
 import { homedir } from "node:os"
+import { findExecutable } from "../../core/harness/providers/claude/executable.ts"
 import type { CodexOptions } from "@openai/codex-sdk"
 import type { Options } from "@anthropic-ai/claude-agent-sdk"
 import type { ProviderSettings } from "../../shared/provider-settings.ts"
 import type { HarnessRuntimeInfo, ModelInfo } from "../../shared/schema.ts"
 
 export const providerPath = (path: string) => path.replace(/^~(?=$|\/)/, homedir())
+/** Binary for status probes. An outdated CLI is still probed so its version shows up. */
+export const probeBinary = (id: "codex" | "claude") => {
+  if (id !== "claude") return id
+  try {
+    return findExecutable(id) ?? id
+  } catch {
+    return id
+  }
+}
 export const providerEnvironment = (settings?: ProviderSettings) => {
   const overrides = settings?.environment ?? {}
   return Object.fromEntries(Object.entries({ ...process.env, ...overrides }).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
@@ -35,7 +45,7 @@ export const checkProvider = async (id: "codex" | "claude", settings: ProviderSe
   const { execFile } = await import("node:child_process")
   const { promisify } = await import("node:util")
   const exec = promisify(execFile)
-  const binary = providerPath(settings.binaryPath || id)
+  const binary = providerPath(settings.binaryPath || probeBinary(id))
   const env = id === "codex" ? codexProviderOptions(settings).env : claudeProviderOptions(settings).env
   const options = { env: { ...env, NODE_ENV: process.env.NODE_ENV }, timeout: 10_000, maxBuffer: 1024 * 1024 }
   const version = await exec(binary, ["--version"], options).then(result => result.stdout.trim().split("\n")[0]!.slice(0, 100), () => "")
