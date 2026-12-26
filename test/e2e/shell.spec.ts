@@ -46,9 +46,11 @@ test("has a 28px status bar with real counts and a full-width app", async ({ pag
   await expect(bar.locator("[data-stat=working]")).toBeVisible()
   await expect(bar.locator("[data-stat=snoozed]")).toBeVisible()
   await expect(bar.locator("[data-stat=done]")).toBeVisible()
-  await expect(bar.getByText(/· online|· offline/)).toBeVisible()
-  // There is no session or context percentage source, so none is ever invented.
-  await expect(bar).not.toContainText("%")
+  const worker = bar.getByRole("button", { name: /^Vytížení workeru/ })
+  await expect(worker.getByText(/· online|· offline/)).toBeVisible()
+  await expect(bar.getByText(/^Session |^Context /)).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(bar.getByRole("button", { name: "Nastavení", exact: true })).toBeInViewport({ ratio: 1 })
 })
 
 test("slides the sidebar up from the workspace chip on hover and leaves it on mouse out", async ({ page }) => {

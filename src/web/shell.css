@@ -200,6 +200,12 @@ button.sb-chip:hover { background:var(--hover); color:var(--fg); }
 /* Worker machine load: the same floating panel as the sidebar, anchored to the right edge. */
 .sb-worker-root { min-width:0; }
 .sb-worker-root .sb-worker { max-width:100%; }
+@media (max-width:480px) {
+  .sb-workspace-name { max-width:30vw; }
+  .sb-worker-root { flex-shrink:1; }
+  .sb-worker > span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+  .sb-icon-btn { flex:none; }
+}
 .worker-float { left:auto; right:6px; width:min(640px, calc(100vw - 12px)); }
 .worker-metrics { display:flex; flex-direction:column; min-height:0; font-size:13px; }
 .wm-head { flex:none; display:flex; align-items:center; gap:8px; height:44px; padding:0 14px; border-bottom:1px solid var(--border); }

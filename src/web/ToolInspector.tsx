@@ -56,18 +56,22 @@ export function ToolInspector({ tool, provider, onClose }: { tool: ToolPart; pro
     if (narrow && frame.current && !frame.current.open) frame.current.showModal()
     heading.current?.focus({ preventScroll: true })
   }, [narrow])
+  const dismiss = () => {
+    if (narrow && frame.current?.open) frame.current.close()
+    onClose()
+  }
   const Frame = narrow ? "dialog" : "aside"
   return <Frame className="tool-inspector" aria-label="Detail volání" ref={frame} {...(narrow ? {
-    onCancel: (event: SyntheticEvent) => { event.preventDefault(); onClose() },
+    onCancel: (event: SyntheticEvent) => { event.preventDefault(); dismiss() },
     // A press on the backdrop reaches the dialog itself, outside its own box.
     onClick: (event: MouseEvent<HTMLElement>) => {
       const box = event.currentTarget.getBoundingClientRect()
-      if (event.target === event.currentTarget && (event.clientY < box.top || event.clientY > box.bottom || event.clientX < box.left || event.clientX > box.right)) onClose()
+      if (event.target === event.currentTarget && (event.clientY < box.top || event.clientY > box.bottom || event.clientX < box.left || event.clientX > box.right)) dismiss()
     }
   } : {})} onKeyDown={(event: KeyboardEvent) => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose() }
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); dismiss() }
   }}>
-    <header><span>Detail volání</span><button type="button" className="icon-btn" aria-label="Zavřít detail volání" onClick={onClose}><Icon name="x" /></button></header>
+    <header><span>Detail volání</span><button type="button" className="icon-btn" aria-label="Zavřít detail volání" onClick={dismiss}><Icon name="x" /></button></header>
     <div className="inspector-title">
       <h3 ref={heading} tabIndex={-1}>{tool.name}</h3>
       <p className={`inspector-status tool-${tool.status}`}><Icon name={tool.status === "done" ? "check" : tool.status === "running" ? "clock" : "warn"} size="s" />{statuses[tool.status]}</p>
