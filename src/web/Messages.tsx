@@ -2,16 +2,20 @@ import { isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo,
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import type { Activity, Attachment, Message, Part, ToolPart } from "../shared/schema.ts"
+import { referencedNames } from "../shared/attachment-refs.ts"
 import { AttachmentList } from "./AttachmentList.tsx"
+import { RefChips } from "./RefText.tsx"
 import { CodeLines } from "./CodeLines.tsx"
 import { CopyButton } from "./CopyButton.tsx"
-import { FileLink, FileRoot } from "./FileLink.tsx"
+import { FileLink, FileOpener, FileRoot } from "./FileLink.tsx"
+import { openFile } from "./workbench/store.ts"
 import { isFileReference } from "./files.ts"
 import { DuchIcon } from "./DuchIcon.tsx"
 import { formatDuration, formatTokens } from "./format.ts"
 import { highlight } from "./highlight.ts"
 import { Icon } from "./Icon.tsx"
 import { ToolInspector } from "./ToolInspector.tsx"
+import { useExit } from "./useExit.ts"
 import { splitMentions } from "./triggers.ts"
 
 const shortNames: Record<string, string> = {
@@ -178,10 +182,12 @@ const MessageView = memo(function MessageView({
   readonly onSelect: ToolSelect
   readonly onClose: () => void
 }) {
+  const parts = message.parts ?? [{ type: "text" as const, text: message.text }]
+  const [tool, closing] = useExit(parts.find((part): part is ToolPart => part.type === "tool" && part.id === selectedTool))
   if (message.role === "user") {
     return (
       <article className="msg user">
-        <AttachmentList threadId={threadId} attachments={message.attachments ?? []} />
+        <AttachmentList threadId={threadId} attachments={(message.attachments ?? []).filter((a) => !referencedNames(message.text).has(a.name))} />
         {message.text && (
           <div className="bubble">
             {splitMentions(message.text, message.issues ?? []).map((segment, at) =>
@@ -191,7 +197,8 @@ const MessageView = memo(function MessageView({
                   {segment.text}
                 </a>
               ) : (
-                segment.text
+                // oxlint-disable-next-line react/no-array-index-key
+                <RefChips key={at} text={segment.text} threadId={threadId} attachments={message.attachments ?? []} />
               )
             )}
           </div>
@@ -206,12 +213,10 @@ const MessageView = memo(function MessageView({
     )
   }
   const streaming = message.status === "streaming"
-  const parts = message.parts ?? [{ type: "text" as const, text: message.text }]
   const blocks = blocksOf(parts)
-  const tool = parts.find((part): part is ToolPart => part.type === "tool" && part.id === selectedTool)
   return (
     <article className="msg asst">
-      <div className={`assistant-split${tool ? " inspecting" : ""}`}><div className="assistant-stream">
+      <div className={`assistant-split${tool ? " inspecting" : ""}${closing ? " closing" : ""}`}><div className="assistant-stream">
       {/* Parts only ever get appended or replaced in place, so the index is a stable key. */}
       {blocks.map((block, index) =>
         "tools" in block ? (
@@ -309,6 +314,7 @@ export function Messages({ threadId, cwd, queuedFiles, messages, activity, block
 
   return (
     <FileRoot value={cwd}>
+    <FileOpener value={cwd ? (path) => void openFile(threadId, cwd, path) : undefined}>
     <div
       className="tl"
       ref={box}
@@ -337,6 +343,7 @@ export function Messages({ threadId, cwd, queuedFiles, messages, activity, block
         )}
       </div>
     </div>
+    </FileOpener>
     </FileRoot>
   )
 }

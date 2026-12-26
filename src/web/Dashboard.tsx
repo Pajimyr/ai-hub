@@ -31,6 +31,7 @@ interface Props {
   /** Opens the project picker for a new thread, anchored at the button. */
   readonly onNewThread: (anchor: Anchor) => void
   readonly onAddProject: () => void
+  readonly onAutomation: () => void
 }
 
 const activityIcon: Record<ActivityKind, IconName> = { done: "circle-check", failed: "warn", waiting: "hand", snoozed: "moon", settled: "checks" }
@@ -57,7 +58,7 @@ function Header({ label, count }: { label: string; count?: number }) {
  * The default screen when no thread is open: what runs, what waits, projects and workers of the open
  * workspace. It carries no composer; a new thread starts from the button.
  */
-export function Dashboard({ workspace, threads, projects, approvals, onSelect, onNewThread, onAddProject }: Props) {
+export function Dashboard({ workspace, threads, projects, approvals, onSelect, onNewThread, onAddProject, onAutomation }: Props) {
   const ui = useContext(WorkspaceContext)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -100,6 +101,10 @@ export function Dashboard({ workspace, threads, projects, approvals, onSelect, o
             <h1>{greeting(now)}</h1>
             <p>{subtitle(workspace, stats.working, stats.waiting)}</p>
           </div>
+          <button type="button" className="btn dash-automation" onClick={onAutomation}>
+            <Icon name="workflow" size="s" />
+            Automatizace
+          </button>
           <button type="button" className="dash-new" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}>
             <Icon name="plus" size="x" />
             <span>Nové vlákno</span>

@@ -48,8 +48,7 @@ const workspaceGroups: ReadonlyArray<{ title: string; items: ReadonlyArray<Entry
   {
     title: "Provoz",
     items: [
-      { id: "assignments", title: "Přiřazení workerů", words: "worker přiřadit odebrat schválení zařízení" },
-      { id: "automation", title: "Automatizace", words: "webhook pipelines kroky běhy historie obnova schválení" }
+      { id: "assignments", title: "Přiřazení workerů", words: "worker přiřadit odebrat schválení zařízení" }
     ]
   }
 ]

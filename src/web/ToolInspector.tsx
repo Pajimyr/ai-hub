@@ -3,9 +3,9 @@ import type { ToolPart } from "../shared/schema.ts"
 import { CodeLines } from "./CodeLines.tsx"
 import { highlight } from "./highlight.ts"
 import { Icon } from "./Icon.tsx"
-import { formatCommand, inputBlocks, isShell, outputBlocks, toneOf, type Block } from "./toolContent.ts"
+import { formatCommand, isShell, outputBlocks, toneOf, type Block } from "./toolContent.ts"
 
-const tabs = ["Výsledek", "Vstup", "Metadata"] as const
+const tabs = ["Výsledek", "Metadata"] as const
 const statuses: Record<ToolPart["status"], string> = { running: "Běží", done: "Dokončeno", error: "Chyba", denied: "Odmítnuto", interrupted: "Přerušeno" }
 
 function Code({ code, language, numbers }: Block) {
@@ -56,18 +56,22 @@ export function ToolInspector({ tool, provider, onClose }: { tool: ToolPart; pro
     if (narrow && frame.current && !frame.current.open) frame.current.showModal()
     heading.current?.focus({ preventScroll: true })
   }, [narrow])
+  const dismiss = () => {
+    if (narrow && frame.current?.open) frame.current.close()
+    onClose()
+  }
   const Frame = narrow ? "dialog" : "aside"
   return <Frame className="tool-inspector" aria-label="Detail volání" ref={frame} {...(narrow ? {
-    onCancel: (event: SyntheticEvent) => { event.preventDefault(); onClose() },
+    onCancel: (event: SyntheticEvent) => { event.preventDefault(); dismiss() },
     // A press on the backdrop reaches the dialog itself, outside its own box.
     onClick: (event: MouseEvent<HTMLElement>) => {
       const box = event.currentTarget.getBoundingClientRect()
-      if (event.target === event.currentTarget && (event.clientY < box.top || event.clientY > box.bottom || event.clientX < box.left || event.clientX > box.right)) onClose()
+      if (event.target === event.currentTarget && (event.clientY < box.top || event.clientY > box.bottom || event.clientX < box.left || event.clientX > box.right)) dismiss()
     }
   } : {})} onKeyDown={(event: KeyboardEvent) => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose() }
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); dismiss() }
   }}>
-    <header><span>Detail volání</span><button type="button" className="icon-btn" aria-label="Zavřít detail volání" onClick={onClose}><Icon name="x" /></button></header>
+    <header><span>Detail volání</span><button type="button" className="icon-btn" aria-label="Zavřít detail volání" onClick={dismiss}><Icon name="x" /></button></header>
     <div className="inspector-title">
       <h3 ref={heading} tabIndex={-1}>{tool.name}</h3>
       <p className={`inspector-status tool-${tool.status}`}><Icon name={tool.status === "done" ? "check" : tool.status === "running" ? "clock" : "warn"} size="s" />{statuses[tool.status]}</p>
@@ -84,12 +88,11 @@ export function ToolInspector({ tool, provider, onClose }: { tool: ToolPart; pro
     }}>{tabs.map((label, index) => <button key={label} id={`tool-tab-${index}`} role="tab" type="button" aria-selected={tab === index} aria-controls="tool-panel" tabIndex={tab === index ? 0 : -1} onClick={() => { setTab(index); setNotice("") }}>{label}</button>)}</div>
     <div id="tool-panel" role="tabpanel" aria-labelledby={`tool-tab-${tab}`} tabIndex={0}>
       {tab === 0 && <Blocks blocks={outputBlocks(tool)} empty={tool.status === "running" ? "Čekám na výsledek…" : "Nástroj nevrátil textový výstup."} />}
-      {tab === 1 && <Blocks blocks={inputBlocks(tool)} empty="Vstup nebyl zaznamenán." />}
-      {tab === 2 && <dl><dt>Nástroj</dt><dd>{tool.name}</dd><dt>Stav</dt><dd>{statuses[tool.status]}</dd><dt>Provider</dt><dd>{provider || "Agent"}</dd><dt>ID volání</dt><dd>{tool.id}</dd></dl>}
+      {tab === 1 && <dl><dt>Nástroj</dt><dd>{tool.name}</dd><dt>Stav</dt><dd>{statuses[tool.status]}</dd><dt>Provider</dt><dd>{provider || "Agent"}</dd><dt>ID volání</dt><dd>{tool.id}</dd></dl>}
     </div>
-    {tab < 2 && <button className="inspector-copy" type="button" onClick={() => {
-      void (navigator.clipboard ? navigator.clipboard.writeText(tab === 0 ? tool.output ?? "" : tool.detail || tool.summary) : Promise.reject(new Error("Clipboard unavailable"))).then(() => setNotice("Zkopírováno"), () => setNotice("Kopírování se nezdařilo"))
-    }}>{tab === 0 ? "Kopírovat výstup" : "Kopírovat vstup"}</button>}
+    {tab === 0 && <button className="inspector-copy" type="button" onClick={() => {
+      void (navigator.clipboard ? navigator.clipboard.writeText(tool.output ?? "") : Promise.reject(new Error("Clipboard unavailable"))).then(() => setNotice("Zkopírováno"), () => setNotice("Kopírování se nezdařilo"))
+    }}>Kopírovat výstup</button>}
     {notice && <p role="status">{notice}</p>}
   </Frame>
 }

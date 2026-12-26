@@ -90,7 +90,8 @@ export class RemoteWorkers {
     // Browser MCP URLs must be reachable from the worker; transport itself needs no Hub URL.
     const origin = process.env.AI_HUB_PUBLIC_ORIGIN ?? `http://127.0.0.1:${process.env.PORT ?? 4317}`
     const jobs = result.jobs.map(job => ({ ...job, request: { ...job.request,
-      ...(job.request.browserMcp ? { browserMcp: { ...job.request.browserMcp, url: new URL(job.request.browserMcp.url, origin).href } } : {}) } }))
+      ...(job.request.browserMcp ? { browserMcp: { ...job.request.browserMcp, url: new URL(job.request.browserMcp.url, origin).href } } : {}),
+      ...(job.request.workflowsMcp ? { workflowsMcp: { ...job.request.workflowsMcp, url: new URL(job.request.workflowsMcp.url, origin).href } } : {}) } }))
     const command: WorkerCommand = {
       id: randomUUID(), jobs, workspaces: result.workspaces,
       workflows: this.broker.workflowDispatch?.command(worker.id, { ...state.poll, active: [...state.poll.active, ...jobs.map(job => job.id)] }),

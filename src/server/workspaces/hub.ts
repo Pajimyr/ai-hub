@@ -29,6 +29,11 @@ import { RemoteWorkers } from "./remote-workers.ts"
 import { LocalWorkers } from "./local-workers.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
+import type { SystemMetrics } from "../../shared/metrics.ts"
+import { SystemMonitor } from "../system-metrics.ts"
+import { Workbench, workbenchStatus } from "../workbench/index.ts"
+import type { WorkbenchRequest } from "../../shared/workbench.ts"
+import type { WorkflowsMcp } from "../workflows/mcp.ts"
 
 interface Identity extends Account {
   token: string
@@ -70,7 +75,13 @@ export class WorkspaceHub {
   readonly broker: Broker
   readonly attachmentsReady: Promise<void>
   readonly browsers = new ThreadBrowsers()
+  /** Local workers run in this process, so their machine is this one; sampled only once someone asks. */
+  private machine: SystemMonitor | undefined
+  /** Files and language servers for local workers, which run in this process. */
+  private readonly localWorkbench = new Workbench()
   readonly browserMcp = new BrowserMcp(this.browsers)
+  /** Set by application.ts once the Workflows service (constructed after the hub) exists. */
+  workflowsMcp?: WorkflowsMcp
   readonly runtimes = new Map<string, ReturnType<typeof runtimeFor>>()
   readonly active = new Map<string, { actorId: string; workerId?: string }>()
   constructor(
@@ -251,9 +262,12 @@ export class WorkspaceHub {
         queued: true,
         execute: (provider, request) => {
           const actor = this.active.get(`${id}:${request.threadId}`) ?? this.disk.value.actors[`${id}:${request.threadId}`]
-          return this.browserMcp.turn(id, request, () => !!this.disk.value.workspaces.find(w =>
+          const valid = () => !!this.disk.value.workspaces.find(w =>
             w.id === id && (!actor || !!w.members[actor.actorId]) && modeRank[request.mode] <= modeRank[w.resources.maxMode]
-          ), next => brokerRuntime.execute(provider, next))
+          )
+          return this.browserMcp.turn(id, request, valid, next =>
+            this.workflowsMcp ? this.workflowsMcp.turn(id, actor?.actorId ?? Object.keys(workspace.members)[0]!, next, valid, final => brokerRuntime.execute(provider, final))
+              : brokerRuntime.execute(provider, next))
         },
         get native() { return workspace.kind === "local" && assigned().length === 1 && assigned()[0]!.local === true },
         get remote() { return workspace.kind === "server" || assigned().some(worker => !worker.local) },
@@ -359,7 +373,56 @@ export class WorkspaceHub {
     return this.localWorkers.configure(id, actorId, config, workerId)
   }
   tickLocalWorkers() { return this.localWorkers.tick() }
+  /**
+   * Runs a workbench operation on the machine where the thread's agent works: the worker of its latest
+   * run, else an online worker of the workspace whose directories contain the thread's folder.
+   */
+  async workbench(workspaceId: string, actorId: string, threadId: string, cwd: string, request: WorkbenchRequest): Promise<{ status: number; body: unknown }> {
+    this.role(workspaceId, actorId)
+    const workers = this.broker.disk.value.workers.filter((w) => w.workspaces.includes(workspaceId) && w.approved.includes(workspaceId) && (w.local ? w.enabled !== false : !!w.endpoint))
+    const latest = this.broker.disk.value.jobs.filter((job) => job.workspaceId === workspaceId && job.threadId === threadId && job.workerId).toSorted((a, b) => b.createdAt - a.createdAt)[0]
+    const rootsOf = (w: (typeof workers)[number]) => w.workspaceRoots?.[workspaceId] ?? w.roots
+    const online = (w: (typeof workers)[number]) => w.local || Date.now() - w.lastSeen < 30_000
+    const worker =
+      workers.find((w) => w.id === latest?.workerId) ??
+      workers.find((w) => online(w) && rootsOf(w).some((root) => cwd === root || cwd.startsWith(root.endsWith("/") ? root : `${root}/`))) ??
+      workers.find(online)
+    if (!worker) return { status: 409, body: { error: "Pro tento thread není dostupný žádný worker" } }
+    if (worker.local) {
+      try {
+        return { status: 200, body: await this.localWorkbench.handle(workspaceId, rootsOf(worker), request) }
+      } catch (error) {
+        return { status: workbenchStatus(error), body: { error: error instanceof Error ? error.message : String(error) } }
+      }
+    }
+    const response = await fetch(`${worker.endpoint}/api/worker/workbench`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${worker.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ workspaceId, request }),
+      redirect: "error",
+      signal: AbortSignal.timeout(request.op === "lsp-poll" ? 40_000 : 30_000)
+    }).catch((error: unknown) => {
+      throw new HubError(502, `Worker ${worker.name} neodpovídá: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    // An older worker does not know the workbench yet.
+    if (response.status === 404) return { status: 501, body: { error: `Worker ${worker.name} editor zatím neumí, aktualizujte ho` } }
+    const body = (await response.json().catch(() => ({ error: `Worker vrátil HTTP ${response.status}` }))) as { error?: unknown }
+    // An older worker rejects operations added later (tree, git) as an unknown request.
+    if (response.status === 400 && typeof body.error === "string" && body.error.startsWith('Expected { readonly "op"'))
+      return { status: 501, body: { error: `Worker ${worker.name} tohle ještě neumí, aktualizujte ho` } }
+    return { status: response.status, body }
+  }
+  /** Machine load of a worker the actor can see; `undefined` until the worker has reported any. */
+  workerMetrics(actorId: string, workerId: string): SystemMetrics | undefined {
+    const worker = this.view(actorId).workers.find((w) => w.id === workerId)
+    if (!worker) throw new HubError(404, "Worker neexistuje")
+    if (!worker.local) return this.broker.metrics.get(workerId)
+    this.machine ??= new SystemMonitor().start()
+    return this.machine.latest()
+  }
   async close() {
+    this.machine?.stop()
+    this.localWorkbench.dispose()
     await this.remoteWorkers.close()
     await this.browsers.dispose()
     await this.localWorkers.close()

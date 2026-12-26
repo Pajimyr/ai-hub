@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import type { WorkflowState } from "../src/shared/workflows.ts"
 import type { WorkspacesView } from "../src/shared/workspaces.ts"
 import { WorkspaceContext } from "../src/web/workspace-context.ts"
-import { WorkspaceSettings } from "../src/web/WorkspaceSettings.tsx"
+import { AutomationPage } from "../src/web/AutomationPage.tsx"
 
 afterEach(() => vi.unstubAllGlobals())
 const plugin: WorkflowState["plugins"][number] = {
@@ -35,18 +35,23 @@ const mount = async (state: WorkflowState, currentView = view) => {
     if (body.op === "workflow-save") state.workflows = [{ ...body.definition as WorkflowState["workflows"][number], revision: 1 }]
     return new Response("{}")
   }))
+  if (!("showModal" in HTMLDialogElement.prototype))
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: function (this: HTMLDialogElement) { this.open = true } })
   const host = document.createElement("div")
   document.body.append(host)
   const root = createRoot(host)
-  await act(async () => root.render(<WorkspaceContext value={{ workspace: currentView.workspaces[0], view: currentView, refresh: async () => {}, createRequested: false, now: 0 }}><WorkspaceSettings page="automation" onClose={() => {}} onDirtyChange={() => {}} /></WorkspaceContext>))
+  await act(async () => root.render(<WorkspaceContext value={{ workspace: currentView.workspaces[0], view: currentView, refresh: async () => {}, createRequested: false, now: 0 }}><AutomationPage workspace="Team" dirty={false} onBack={() => {}} onDirtyChange={() => {}} /></WorkspaceContext>))
+  await act(async () => Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === "Workflows")!.click())
+  // Once the Workflows overlay is open, look inside it first: canvas nodes and overlay list items can share a label.
+  const scope = () => host.querySelector(".ac-overlay") ?? host
   const button = (text: string) => {
-    const result = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === text)
+    const result = Array.from(scope().querySelectorAll("button")).find(item => item.textContent?.trim() === text)
     if (!result) throw new Error(`Missing button ${text}`)
     return result
   }
   const click = async (text: string) => act(async () => button(text).click())
   const entry = (text: string) => {
-    const result = Array.from(host.querySelectorAll("button")).find(candidate => candidate.textContent?.trim().startsWith(text))
+    const result = Array.from(scope().querySelectorAll("button")).find(candidate => candidate.textContent?.trim().startsWith(text))
     if (!result) throw new Error(`Missing item ${text}`)
     return result
   }
@@ -97,6 +102,8 @@ it("composes native plugin exports with JSON mapping, blocks invalid JSON and su
         { id: "step2", kind: "workflow", pluginId: "sample", export: "nested", input: { value: "{{outputs.step1.value}}" } }
       ], triggers: [{ id: "manual", kind: "manual", enabled: true }]
     } })
+    // The save confirmation must render inside the open overlay, not behind its fixed scrim.
+    expect(ui.host.querySelector(".ac-overlay")?.textContent).toContain("Workflow uloženo")
     await setValue(ui.field("Vstup ručního běhu JSON"), '{"message":"hello"}')
     await ui.click("Spustit workflow")
     expect(ui.requests[1]).toMatchObject({ op: "workflow-run", id: "triage", input: { message: "hello" } })
@@ -212,9 +219,11 @@ const canvasState = (): WorkflowState => ({
   plugins: [plugin], mainWorkerId: "capable", workflows: [canvasDefinition],
   runs: [{ id: "run-1", workspaceId: "team", workerId: "capable", actorId: "owner", eventId: "event", triggerId: "manual", definition: canvasDefinition, plugins: [plugin], input: {}, createdAt: 1, updatedAt: 2, status: "interrupted" }]
 })
-const pressed = (host: HTMLElement, label: string) => Array.from(host.querySelectorAll("button")).find(item => item.textContent === label)?.getAttribute("aria-pressed")
+// The open Workflows overlay can repeat a label the top-level automation canvas also uses (e.g. "Přiblížit"); look there first.
+const scopeOf = (host: HTMLElement) => host.querySelector(".ac-overlay") ?? host
+const pressed = (host: HTMLElement, label: string) => Array.from(scopeOf(host).querySelectorAll("button")).find(item => item.textContent === label)?.getAttribute("aria-pressed")
 const byLabel = (host: HTMLElement, label: string) => {
-  const result = host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
+  const result = scopeOf(host).querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
   if (!result) throw new Error(`Missing ${label}`)
   return result
 }
@@ -223,7 +232,11 @@ const press = async (host: HTMLElement, label: string) => act(async () => byLabe
 it("opens saved workflows on the canvas and new ones in the form, showing the actual draft", async () => {
   const ui = await mount(canvasState())
   try {
-    await ui.open("Canvas workflow")
+    const overview = ui.host.querySelector('section[aria-label="Canvas workflow"]')!
+    expect([...overview.querySelectorAll(".wfc-node")].map(node => node.getAttribute("aria-label"))).toEqual([
+      "Spouštěč 1: manual", "Spouštěč 2: nightly", "Krok 1: first", "Krok 2: second"
+    ])
+    await act(async () => overview.querySelector<HTMLButtonElement>('[aria-label="Krok 2: second"]')!.click())
     expect(pressed(ui.host, "Canvas")).toBe("true")
     expect(ui.host.querySelector('[role="region"][aria-label="Canvas workflow"]')).not.toBeNull()
     expect(() => ui.field("Název workflow")).toThrow()
@@ -236,7 +249,7 @@ it("opens saved workflows on the canvas and new ones in the form, showing the ac
     expect(byLabel(ui.host, "Spouštěč 2: nightly").textContent).toContain("0 9 * * 1-5 · Europe/Prague")
     expect(byLabel(ui.host, "Spouštěč 2: nightly").textContent).toContain("Vypnuto")
     // Only run-level status exists: the output node reports the latest run, steps carry no execution state.
-    expect(ui.host.querySelector('[role="group"][aria-label="Výstup workflow"]')!.textContent).toContain("Přerušeno")
+    expect(scopeOf(ui.host).querySelector('[role="group"][aria-label="Výstup workflow"]')!.textContent).toContain("Přerušeno")
     expect(first.textContent).not.toMatch(/Přerušeno|Probíhá|Dokončeno/)
     await ui.click("Formulář")
     expect(ui.field("Název workflow").value).toBe("Canvas workflow")
@@ -257,17 +270,18 @@ it("selects a canvas node, jumps to its form card and keeps one draft as the sou
     expect(detail).toContain("sample/nested")
     expect(detail).toContain("region → SERVICE_REGION")
     expect(detail).toContain("Navazuje na")
-    await ui.click("Upravit krok")
+    await setValue(ui.field("ID kroku 2"), "renamed")
+    expect(byLabel(ui.host, "Krok 2: renamed")).toBeTruthy()
+    await ui.click("Celý formulář")
     expect(pressed(ui.host, "Formulář")).toBe("true")
     expect(document.activeElement).toBe(ui.field("ID kroku 2"))
-    await setValue(ui.field("ID kroku 2"), "renamed")
     await setValue(ui.field("Vstup kroku 2 JSON"), '{"value":"{{steps.first.value}}"}')
     await ui.click("Canvas")
     expect(byLabel(ui.host, "Krok 2: renamed")).toBeTruthy()
     expect(byLabel(ui.host, "Krok 2: renamed").textContent).toContain("steps.first.value")
     expect(ui.host.textContent).toContain("Neuložené změny")
     await press(ui.host, "Spouštěč 2: nightly")
-    await ui.click("Upravit spouštěč")
+    await ui.click("Celý formulář")
     expect(document.activeElement).toBe(ui.field("Typ spouštěče 2"))
     expect(ui.requests).toEqual([])
   } finally { await ui.close() }

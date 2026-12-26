@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, StrictMode } from "react"
+import { act, StrictMode, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { afterEach, expect, it, vi } from "vitest"
 import type { WorkspacesView } from "../src/shared/workspaces.ts"
+import { AutomationPage } from "../src/web/AutomationPage.tsx"
 import { SettingsModal } from "../src/web/SettingsModal.tsx"
 import { WorkspaceContext } from "../src/web/workspace-context.ts"
 
@@ -71,6 +72,7 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url: string, init?: RequestInit) => {
+      if (!init?.body) return Response.json({ workflows: [], plugins: [], runs: [] })
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>
       requests.push(request)
       return new Response(
@@ -93,6 +95,11 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
   }
   const click = async (text: string) => act(async () => findButton(text).click())
 
+  function Automation() {
+    const [dirty, setDirty] = useState(false)
+    return <AutomationPage workspace="Team" dirty={dirty} onDirtyChange={setDirty} onBack={onClose} />
+  }
+
   try {
     await act(async () =>
       root.render(
@@ -100,34 +107,18 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
           <WorkspaceContext
             value={{ view, workspace: view.workspaces[0], createRequested: false, now: 0, refresh: async () => {} }}
           >
-            <SettingsModal
-              settings={{
-                defaultProvider: "claude",
-                defaultModel: "demo-fast",
-                defaultMode: "ask",
-                systemPrompt: "",
-                sendKey: "enter",
-                theme: "system"
-              }}
-              harnesses={[]}
-              projects={[]}
-              threads={[]}
-              approvals={{}}
-              initial="automation"
-              onSave={() => {}}
-              onClose={onClose}
-              onError={() => {}}
-            />
+            <Automation />
           </WorkspaceContext>
         </StrictMode>
       )
     )
+    await click("Pipelines")
     await act(async () => host.querySelector<HTMLButtonElement>(".ws-item")!.click())
     await act(async () => host.querySelector<HTMLButtonElement>(".ws-step-open")!.click())
     await fill(host.querySelector<HTMLInputElement>(".ws-variable-field input")!, "https://example.test/changed")
-    await click("Skills")
-    expect(host.querySelector("dialog dialog h2")?.textContent).toBe("Zahodit rozpracované změny?")
-    await act(async () => host.querySelector("dialog dialog")!.dispatchEvent(new Event("close")))
+    await click("Workflows")
+    expect(host.querySelector("dialog h2")?.textContent).toBe("Zahodit změny?")
+    await click("Zrušit")
     expect(onClose).not.toHaveBeenCalled()
     expect(host.querySelector(".ws-variable-field input")).not.toBeNull()
     await click("Použít krok")
@@ -143,6 +134,27 @@ it("protects pipeline drafts, keeps HTTP extensions and enabled state, and guide
       body: { keep: true },
       custom: "preserved"
     })
+    await act(async () => root.render(
+      <WorkspaceContext value={{ view, workspace: view.workspaces[0], createRequested: false, now: 0, refresh: async () => {} }}>
+        <SettingsModal
+          settings={{
+            defaultProvider: "claude",
+            defaultModel: "demo-fast",
+            defaultMode: "ask",
+            systemPrompt: "",
+            sendKey: "enter",
+            theme: "system"
+          }}
+          harnesses={[]}
+          projects={[]}
+          threads={[]}
+          approvals={{}}
+          onSave={() => {}}
+          onClose={onClose}
+          onError={() => {}}
+        />
+      </WorkspaceContext>
+    ))
     // Workers are device settings now, connected from the application group.
     await act(async () => host.querySelector<HTMLButtonElement>('.s-nav button[aria-label="Workery"]')!.click())
     await click("Vzdálené zařízení")

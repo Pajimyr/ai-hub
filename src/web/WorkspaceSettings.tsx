@@ -1,15 +1,13 @@
 import { JoinWorkspace } from "./workspace/Invitation.tsx"
-import { useContext, useEffect, useRef, useState } from "react"
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { canManage, type Workspace } from "../shared/workspaces.ts"
 import { ConfirmDialog } from "./ConfirmDialog.tsx"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { switchWorkspace, workspaceRequest, workspaceAction } from "./workspace-api.ts"
 import { WorkspaceControlsContext, errorText, type WorkspaceControls, type WorkspacePage } from "./workspace/shared.tsx"
-import { WorkspaceGeneral, WorkspaceMembers, WorkspaceMcps, WorkspaceHistory } from "./workspace/Sections.tsx"
+import { WorkspaceGeneral, WorkspaceMembers, WorkspaceMcps } from "./workspace/Sections.tsx"
 import { WorkspaceSkills } from "./workspace/Skills.tsx"
 import { WorkspaceWorkers } from "./workspace/Workers.tsx"
-import { WorkspaceAutomation } from "./workspace/Automation.tsx"
-import { WorkspaceWorkflows } from "./workspace/Workflows.tsx"
 import { WorkspaceWorkerAssignments } from "./workspace/Assignments.tsx"
 import { WorkspacePermissions } from "./workspace/Permissions.tsx"
 import type { Settings } from "../shared/schema.ts"
@@ -28,6 +26,33 @@ export function WorkspaceSettings({
   onNavigate?: (page: WorkspacePage) => void
   onClose: () => void
   onDirtyChange: (dirty: boolean) => void
+}) {
+  const ui = useContext(WorkspaceContext)
+  const manager = canManage(ui?.workspace?.members[ui.view.account.id])
+  return (
+    <WorkspaceSurface onNavigate={onNavigate} onClose={onClose} onDirtyChange={onDirtyChange}>
+      {page === "workspace" && <WorkspaceGeneral />}
+      {page === "members" && <WorkspaceMembers />}
+      {page === "permissions" && settings && onSave && <div className="s-in"><WorkspacePermissions settings={settings} onSave={onSave} /></div>}
+      {page === "mcps" && (manager ? <WorkspaceMcps /> : <p className="empty">MCP spravuje správce workspace.</p>)}
+      {page === "skills" &&
+        (manager ? <WorkspaceSkills /> : <p className="empty">Skills spravuje správce workspace.</p>)}
+      {page === "workers" && <WorkspaceWorkers />}
+      {page === "assignments" && <WorkspaceWorkerAssignments />}
+    </WorkspaceSurface>
+  )
+}
+
+export function WorkspaceSurface({
+  onNavigate,
+  onClose,
+  onDirtyChange,
+  children
+}: {
+  onNavigate?: (page: WorkspacePage) => void
+  onClose: () => void
+  onDirtyChange: (dirty: boolean) => void
+  children: ReactNode
 }) {
   const ui = useContext(WorkspaceContext)
   const latest = useRef(ui)
@@ -99,15 +124,7 @@ export function WorkspaceSettings({
           </div>
         )}
         <fieldset className="ws-surface" disabled={busy} aria-busy={busy}>
-          {page === "workspace" && <WorkspaceGeneral />}
-          {page === "members" && <WorkspaceMembers />}
-          {page === "permissions" && settings && onSave && <div className="s-in"><WorkspacePermissions settings={settings} onSave={onSave} /></div>}
-          {page === "mcps" && (manager ? <WorkspaceMcps /> : <p className="empty">MCP spravuje správce workspace.</p>)}
-          {page === "skills" &&
-            (manager ? <WorkspaceSkills /> : <p className="empty">Skills spravuje správce workspace.</p>)}
-          {page === "workers" && <WorkspaceWorkers />}
-          {page === "assignments" && <WorkspaceWorkerAssignments />}
-          {page === "automation" && <AutomationPage pipelines={manager && workspace.kind === "server"} />}
+          {children}
         </fieldset>
       </div>
       {confirmation && (
@@ -121,31 +138,6 @@ export function WorkspaceSettings({
         />
       )}
     </WorkspaceControlsContext>
-  )
-}
-
-/** Pipelines and the runs they (and agents) produced, as two tabs of one page. */
-function AutomationPage({ pipelines }: { pipelines: boolean }) {
-  const ui = useContext(WorkspaceContext)
-  const [tab, setTab] = useState<"workflows" | "pipelines" | "runs">(pipelines && ui?.workspace?.pipelines.length ? "pipelines" : "workflows")
-  const id = ui?.workspace?.id
-  const waiting = ui ? [...ui.view.runs, ...ui.view.pipelines].filter((item) => item.workspaceId === id && item.status === "approval").length : 0
-  return (
-    <div className="ws-tabbed">
-      <div className="ws-tabs" role="tablist" aria-label="Automatizace">
-        <button type="button" role="tab" aria-selected={tab === "workflows"} onClick={() => setTab("workflows")}>
-          Workflows
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "pipelines"} onClick={() => setTab("pipelines")}>
-          Pipelines
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "runs"} onClick={() => setTab("runs")}>
-          Běhy
-          {waiting > 0 && <span className="ws-tab-badge">{waiting} čeká</span>}
-        </button>
-      </div>
-      <div className="ws-tab-panel" role="tabpanel">{tab === "workflows" ? <WorkspaceWorkflows /> : tab === "runs" ? <WorkspaceHistory /> : pipelines ? <WorkspaceAutomation /> : <p className="empty">Pipelines jsou dostupné správcům serverového workspace.</p>}</div>
-    </div>
   )
 }
 

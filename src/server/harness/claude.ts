@@ -276,10 +276,11 @@ export const runClaude = async (request: TurnRequest, harness = new ClaudeHarnes
     const instructions = request.instructions + (request.resources?.skills.map((skill) => `\n<workspace-skill name="${skill.name}" revision="${skill.revision}">\n${skill.content}\n</workspace-skill>`).join("\n") ?? "")
     harness.commands.configure.run({ state, options: {
       ...claudeProviderOptions(request.providerSettings),
-      ...(request.resources || request.browserMcp ? {
+      ...(request.resources || request.browserMcp || request.workflowsMcp ? {
         mcpServers: {
           ...Object.fromEntries((request.resources?.mcps ?? []).map((m) => [m.name, { type: "http" as const, url: m.url }])),
-          ...(request.browserMcp ? { ai_hub_browser: { type: "http" as const, url: request.browserMcp.url, headers: { Authorization: `Bearer ${request.browserMcp.token}` } } } : {})
+          ...(request.browserMcp ? { ai_hub_browser: { type: "http" as const, url: request.browserMcp.url, headers: { Authorization: `Bearer ${request.browserMcp.token}` } } } : {}),
+          ...(request.workflowsMcp ? { ai_hub_workflows: { type: "http" as const, url: request.workflowsMcp.url, headers: { Authorization: `Bearer ${request.workflowsMcp.token}` } } } : {})
         },
         ...(request.resources ? { strictMcpConfig: true } : {})
       } : {}),

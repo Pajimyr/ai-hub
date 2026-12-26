@@ -1,5 +1,7 @@
-.layout:has(.thread-browser) { grid-template-columns:minmax(0,1fr) max-content; }
-.thread-browser { display:flex; flex-direction:column; position:relative; flex:none; min-width:320px; max-width:min(65vw,max(320px,calc(100vw - 340px))); height:100%; min-height:0; border-left:1px solid var(--border); background:var(--card); }
+/* The Browser and the file editor open on the left; the chat moves right. */
+.layout:has(.thread-browser) { grid-template-columns:max-content minmax(0,1fr); }
+.layout:has(.thread-browser) > main { grid-column:2; }
+.thread-browser { display:flex; flex-direction:column; position:relative; flex:none; min-width:320px; max-width:min(65vw,max(320px,calc(100vw - 340px))); height:100%; min-height:0; border-right:1px solid var(--border); background:var(--card); }
 .browser-head { height:44px; flex:none; padding:0 10px 0 14px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--border); font-size:12px; }
 .browser-head > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .browser-navigation { display:flex; align-items:center; gap:4px; padding:8px; border-bottom:1px solid var(--border); }
@@ -12,12 +14,13 @@
 .browser-foot { padding:8px 12px; color:var(--muted); font:10px var(--font-mono); border-top:1px solid var(--border); }
 .browser-error { color:var(--red); background:var(--red-bg); padding:8px 12px; margin:0; font-size:12px; max-height:120px; overflow:auto; overflow-wrap:anywhere; }
 .browser-progress { color:var(--muted); padding:4px 12px; font-size:11px; }
-.browser-resize { position:absolute; left:-4px; top:0; bottom:0; width:8px; z-index:2; cursor:col-resize; touch-action:none; }
+.browser-resize { position:absolute; right:-4px; top:0; bottom:0; width:8px; z-index:2; cursor:col-resize; touch-action:none; }
 .browser-resize:hover, .browser-resize:focus-visible { background:var(--selected); }
-.layout:has(.thread-browser) > main .tl { padding-right:20px; }
+.layout:has(.thread-browser) > main .tl { padding-left:20px; }
 @media (max-width:1000px) {
   .layout:has(.thread-browser) { grid-template-columns:minmax(0,1fr); }
-  .thread-browser { position:fixed; right:0; top:0; bottom:28px; z-index:30; width:min(600px,100vw)!important; max-width:100vw; box-shadow:-12px 0 32px #00000066; }
+  .layout:has(.thread-browser) > main { grid-column:1; }
+  .thread-browser { position:fixed; left:0; top:0; bottom:28px; z-index:30; width:min(600px,100vw)!important; max-width:100vw; box-shadow:12px 0 32px #00000066; }
   .browser-resize { display:none; }
 }
 
@@ -31,14 +34,47 @@
 .thread-browser.browser-hidden .browser-head { width:100%; height:56px; padding:0; justify-content:center; border-bottom:1px solid var(--border); }
 .browser-rail-page { margin-top:16px; width:32px; height:32px; }
 @media (max-width:1000px) {
-  .layout:has(.browser-hidden) { grid-template-columns:minmax(0,1fr) 48px; }
-  .thread-browser.browser-hidden { position:relative; right:auto; top:auto; z-index:1; }
+  .layout:has(.browser-hidden) { grid-template-columns:48px minmax(0,1fr); }
+  .layout:has(.browser-hidden) > main { grid-column:2; }
+  .thread-browser.browser-hidden { position:relative; left:auto; top:auto; z-index:1; }
 }
 @media (max-width:860px) {
   .layout:has(.thread-browser) { grid-template-columns:minmax(0,1fr); }
-  .layout:has(.browser-hidden) { grid-template-columns:minmax(0,1fr) 48px; }
+  .layout:has(.thread-browser) > main { grid-column:1; }
+  .layout:has(.browser-hidden) { grid-template-columns:48px minmax(0,1fr); }
+  .layout:has(.browser-hidden) > main { grid-column:2; }
+}
+
+/* Opening (or switching to) the panel slides it in from the left edge. */
+@keyframes side-panel-in {
+  from { opacity:0; transform:translateX(-56px) scale(.985); }
+  60% { opacity:1; }
+  to { opacity:1; transform:none; }
+}
+/* Quick start, soft landing: visible, but done in about a third of a second. */
+.thread-browser:not(.browser-hidden) { animation:side-panel-in .34s cubic-bezier(.16, 1, .3, 1); transform-origin:left center; }
+.layout:has(.thread-browser:not(.browser-hidden)) > main { animation:side-chat-in .34s cubic-bezier(.16, 1, .3, 1); }
+@keyframes side-chat-in {
+  from { opacity:.35; transform:translateX(24px); }
+  to { opacity:1; transform:none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thread-browser:not(.browser-hidden), .layout:has(.thread-browser:not(.browser-hidden)) > main { animation:none; }
 }
 
 .browser-viewport > .browser-empty { position:absolute; inset:0; }
 .thread-browser { isolation:isolate; }
 .browser-progress { position:absolute; top:88px; left:0; right:0; z-index:1; pointer-events:none; background:var(--card); }
+
+/* Closing: the panel lifts out of the grid (one layout change up front) and slides away on top of the chat,
+   which has already taken the full width and glides in after it. Only transform and opacity animate, so it stays smooth. */
+@keyframes side-panel-out { from { opacity:1; transform:none; } to { opacity:0; transform:translateX(-35%); } }
+@keyframes side-chat-back { from { opacity:.5; transform:translateX(48px); } to { opacity:1; transform:none; } }
+.layout:has(.thread-browser.closing) { grid-template-columns:minmax(0,1fr); }
+.layout:has(.thread-browser.closing) > main { grid-column:1; animation:side-chat-back .26s cubic-bezier(.16, 1, .3, 1); }
+.thread-browser.closing { position:absolute; left:0; top:0; bottom:28px; z-index:20; pointer-events:none; will-change:transform, opacity; }
+.thread-browser.closing:not(.browser-hidden) { animation:side-panel-out .22s cubic-bezier(.4, 0, .2, 1) forwards; }
+@media (prefers-reduced-motion: reduce) { .thread-browser.closing:not(.browser-hidden), .layout:has(.thread-browser.closing) > main { animation:none; } }
+
+/* The panel header matches the chat's top bar, so both read as one strip. */
+.thread-browser:not(.browser-hidden) > .browser-head { background:var(--sidebar); border-bottom-color:transparent; }

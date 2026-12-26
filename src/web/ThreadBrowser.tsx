@@ -52,11 +52,15 @@ export function useThreadBrowser(threadId: string | undefined) {
   return { state, error, action }
 }
 
-export function ThreadBrowser({ threadId, state, error, action }: {
+export function ThreadBrowser({ threadId, state, error, action, switcher, closing = false }: {
   threadId: string
+  /** Browser/Files switch when the editor is open too. */
+  switcher?: import("react").ReactNode
   state: BrowserState
   error: string
   action: (input: BrowserAction) => Promise<BrowserResponse | undefined>
+  /** Playing the close animation before unmounting. */
+  closing?: boolean
 }) {
   const [address, setAddress] = useState({ source: state.url, value: state.url === "about:blank" ? "" : state.url })
   const url = address.source === state.url ? address.value : state.url === "about:blank" ? "" : state.url
@@ -142,21 +146,21 @@ export function ThreadBrowser({ threadId, state, error, action }: {
   }
   const message = error || frameError || state.error
   return (
-    <aside className={`thread-browser${hidden ? " browser-hidden" : ""}`} aria-label="Browser threadu" style={{ width }}>
+    <aside className={`thread-browser${hidden ? " browser-hidden" : ""}${closing ? " closing" : ""}`} inert={closing} aria-label="Browser threadu" style={{ width }}>
       {!hidden && <div className="browser-resize" role="separator" aria-label="Šířka browseru" aria-orientation="vertical" tabIndex={0} aria-valuemin={320} aria-valuemax={900} aria-valuenow={width} onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return
         event.preventDefault()
-        const next = Math.max(320, Math.min(900, width + (event.key === "ArrowLeft" ? 20 : -20)))
+        const next = Math.max(320, Math.min(900, width + (event.key === "ArrowRight" ? 20 : -20)))
         setWidth(next); localStorage.setItem("ai-hub.browser-width", String(next))
       }} onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
       }} onPointerMove={event => {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
-        const next = Math.max(320, Math.min(900, innerWidth - event.clientX))
+        const next = Math.max(320, Math.min(900, event.clientX - event.currentTarget.parentElement!.getBoundingClientRect().left))
         setWidth(next); localStorage.setItem("ai-hub.browser-width", String(next))
       }} />}
       <header className="browser-head">
-      {!hidden && <><Icon name="browser" size="s" /><span title={state.title}>{state.title || "Browser"}</span></>}
+      {!hidden && <><Icon name="browser" size="s" /><span title={state.title}>{state.title || "Browser"}</span>{switcher}</>}
         <button type="button" className="icon-btn" aria-label={hidden ? "Zobrazit browser" : "Sbalit browser"} title={hidden ? "Rozbalit Browser" : "Sbalit Browser"} onClick={() => setHidden(!hidden)}><Icon name="panel" size="s" /></button>
         {!hidden && <button type="button" className="icon-btn" aria-label="Zavřít browser" onClick={() => void run({ action: "close" })}><Icon name="x" size="s" /></button>}
       </header>

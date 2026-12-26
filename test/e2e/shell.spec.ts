@@ -46,9 +46,11 @@ test("has a 28px status bar with real counts and a full-width app", async ({ pag
   await expect(bar.locator("[data-stat=working]")).toBeVisible()
   await expect(bar.locator("[data-stat=snoozed]")).toBeVisible()
   await expect(bar.locator("[data-stat=done]")).toBeVisible()
-  await expect(bar.getByText(/· online|· offline/)).toBeVisible()
-  // There is no session or context percentage source, so none is ever invented.
-  await expect(bar).not.toContainText("%")
+  const worker = bar.getByRole("button", { name: /^Vytížení workeru/ })
+  await expect(worker.getByText(/· online|· offline/)).toBeVisible()
+  await expect(bar.getByText(/^Session |^Context /)).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(bar.getByRole("button", { name: "Nastavení", exact: true })).toBeInViewport({ ratio: 1 })
 })
 
 test("slides the sidebar up from the workspace chip on hover and leaves it on mouse out", async ({ page }) => {
@@ -72,7 +74,6 @@ test("slides the sidebar up from the workspace chip on hover and leaves it on mo
   expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(Math.min(720, viewport.height - 40))
   await expect(panel).toHaveCSS("border-radius", "6px")
   await expect(page.getByRole("searchbox", { name: "Hledat v threadech" })).toBeVisible()
-  await expect(panel.getByRole("button", { name: "Dashboard" })).toBeVisible()
   await expect(panel.locator(".shelf-done .row").getByText("Původní konverzace")).toBeVisible()
   await page.mouse.move(700, 300)
   await expect(panel).toHaveAttribute("data-open", "false", { timeout: 3000 })
@@ -89,11 +90,15 @@ test("keeps the sidebar open after a click and closes it with Escape", async ({ 
   await page.keyboard.press("Escape")
   await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
   await expect(sidebarChip(page)).toBeFocused()
-  // Selecting a thread from the panel opens it and hides the panel.
+  // Selecting a thread from the panel opens it as a chat window over the page you are on and hides the panel.
   await page.goto("/")
   await sidebarChip(page).click()
   await sidebarPanel(page).locator("[data-thread-id=thread-1]").click()
-  await expect(page.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
+  const chat = page.locator(".chat-window[data-thread=thread-1]")
+  await expect(chat.getByRole("textbox", { name: "Zpráva", exact: true })).toBeVisible()
+  await chat.getByRole("button", { name: "Zvětšit chat" }).click()
+  await expect(chat).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Zmenšit chat do okna" })).toBeVisible()
   await expect(sidebarPanel(page)).toHaveAttribute("data-open", "false")
 })
 

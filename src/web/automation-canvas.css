@@ -1,0 +1,133 @@
+/* Automation canvas: the whole-workspace board of workflows, plugins and pipelines */
+.ac {
+  --ac-line: color-mix(in srgb, var(--input) 82%, var(--border));
+  --ac-accent: light-dark(#5252ce, #a5a9ff);
+  --ac-surface: color-mix(in srgb, var(--card) 97%, var(--fg));
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.ac-viewport {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--sidebar) 45%, var(--bg));
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--fg) 13%, transparent) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  cursor: grab;
+  touch-action: none;
+}
+.ac-viewport:active { cursor: grabbing; }
+.ac-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.ac-item { position: absolute; width: max-content; }
+.ac-item:focus-within { z-index: 1; }
+.ac-workflow-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  max-width: 420px;
+  margin-bottom: 8px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--fg);
+}
+.ac-workflow-title:hover { background: var(--hover); }
+.ac-workflow-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.ac-workflow-title small { color: var(--muted); }
+.ac-graph { display: flex; align-items: center; }
+.ac-graph .wfc-triggers { padding: 0; gap: 12px; }
+.ac-graph :is(.wfc-node, .wfc-ghost) {
+  box-sizing: border-box;
+  height: 76px;
+  width: 112px;
+  padding: 6px 9px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 2px;
+  border-radius: 12px;
+  text-align: center;
+}
+.ac-graph .wfc-step:last-child .wfc-node::after { display: none; }
+.ac-graph .wfc-tile { width: 32px; height: 32px; border-radius: 8px; }
+.ac-graph .wfc-tile svg.i { width: 18px; height: 18px; }
+.ac-graph .wfc-name { width: 100%; }
+.ac-graph .wfc-name strong { font-size: 12px; line-height: 15px; }
+.ac-graph .wfc-name small { line-height: 13px; order: 1; }
+.ac-graph .wfc-status, .ac-graph .wfc-number { display: none; }
+.ac-graph .wfc-meta {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.ac-graph .wfc-link { width: 30px; }
+.ac-graph .wfc-join { width: 42px; }
+
+.ac-node {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 224px;
+  padding: 13px;
+  border: 1px solid var(--ac-line);
+  border-radius: 13px;
+  background: var(--ac-surface);
+  color: var(--fg);
+  text-align: left;
+  box-shadow: 0 1px 2px #0000000a, 0 4px 14px light-dark(#16183b08, #0003);
+  cursor: pointer;
+  touch-action: none;
+}
+.ac-node:hover { border-color: color-mix(in srgb, var(--soft) 64%, var(--ac-line)); }
+.ac-node:active { cursor: grabbing; }
+.ac-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--ac-accent);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.ac-item[data-kind="plugin"] .ac-tile { color: light-dark(#1d63ae, #79baff); }
+.ac-item[data-kind="pipeline"] .ac-tile { color: light-dark(#047857, #51dbac); }
+.ac-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ac-copy strong { display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.ac-copy small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ac-zoom { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 4px; z-index: 2; }
+/* Bottom-left: the workspace heading floats over the top-left corner and can grow wide on narrow screens. */
+.ac-toolbar { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 6px; z-index: 2; }
+.ac-toolbar .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ac-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--muted); pointer-events: none; }
+
+/* A plain styled panel, not a native <dialog>: the workflow editor it hosts opens its own native
+   dialog (full-screen canvas), and nesting a modal <dialog> inside another is unreliable across
+   browsers (Escape closes more than the innermost one). */
+.ac-overlay-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  background: var(--scrim);
+}
+.ac-overlay {
+  position: relative;
+  margin: auto;
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ac-line);
+  border-radius: 14px;
+  background: var(--card);
+}
+.ac-overlay > :not(.ac-overlay-close) { height: 100%; }
+.ac-overlay-close { position: absolute; right: 12px; top: 12px; z-index: 3; }
+
+@media (max-width: 720px) {
+  .ac-overlay { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+}

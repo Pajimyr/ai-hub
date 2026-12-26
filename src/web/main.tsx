@@ -9,6 +9,7 @@ import "./harness.css"
 import "./workspaces.css"
 import "./implementer.css"
 import "./browser.css"
+import "./workbench.css"
 import "./shell.css"
 import "./settings-a.css"
 

@@ -55,6 +55,16 @@ const attempt = (f: () => Promise<unknown>) =>
 export const workspaceRoutes = Layer.mergeAll(
   HttpRouter.add(
     "GET",
+    "/api/workspaces/workers/:id/metrics",
+    Effect.gen(function* () {
+      const hub = yield* Hub,
+        actor = yield* Actor,
+        params = yield* HttpRouter.params
+      return yield* attempt(async () => ({ metrics: hub.workerMetrics(actor.accountId, params.id ?? "") ?? null }))
+    })
+  ),
+  HttpRouter.add(
+    "GET",
     "/api/workspaces/runs/:id",
     Effect.gen(function* () {
       const hub = yield* Hub,

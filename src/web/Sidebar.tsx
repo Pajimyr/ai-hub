@@ -35,9 +35,8 @@ interface Props {
   readonly onSelect: (id: string) => void
   readonly onNewThread: (anchor: Anchor) => void
   readonly onOrganize: Organize
-  readonly onSettings: () => void
-  /** Leaves the open thread and shows the workspace dashboard. */
-  readonly onDashboard: () => void
+  /** Driven from outside (the command bar types into its own field); the sidebar then shows no header. */
+  readonly query?: string
 }
 
 interface RowProps {
@@ -258,54 +257,49 @@ export function Sidebar({
   onSelect,
   onNewThread,
   onOrganize,
-  onSettings,
-  onDashboard
+  query: outside
 }: Props) {
   const ui = useContext(WorkspaceContext)
   const sidebarRef = useRef<HTMLElement>(null)
-  const positions = useRef(new Map<string, { left: number; top: number; section: string }>())
+  const positions = useRef(new Map<string, { left: number; top: number }>())
+  /**
+   * Rows slide to their new place when they move (another shelf, reordering). Positions are taken in
+   * the list's own coordinates, not the window's: scrolling the list, or the list itself moving or
+   * zooming (the float sidebar sliding in, the command bar opening), is not a row moving. It runs on
+   * every render (the clock ticks each second), so measuring against the window made every row jump
+   * after a scroll. The row itself animates; a copy over the page used to hide the real row and could
+   * end up under the command bar's dialog, so threads in Working/Done went missing.
+   */
   useLayoutEffect(() => {
-    const nodes = sidebarRef.current?.querySelectorAll<HTMLElement>("[data-thread-id]")
-    const next = new Map<string, { left: number; top: number; section: string }>()
+    const list = sidebarRef.current?.querySelector<HTMLElement>(".scroll")
+    const box = list?.getBoundingClientRect()
+    if (!list || !box || box.width === 0) {
+      positions.current = new Map()
+      return
+    }
+    const scale = list.offsetWidth > 0 ? box.width / list.offsetWidth : 1
+    const next = new Map<string, { left: number; top: number }>()
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    nodes?.forEach((node) => {
+    list.querySelectorAll<HTMLElement>("[data-thread-id]").forEach((node) => {
       const id = node.dataset.threadId!
-      const previous = positions.current.get(id)
       const rect = node.getBoundingClientRect()
-      const target = { left: rect.left, top: rect.top, section: node.closest(".sec")?.className ?? "" }
-      if (node.getAnimations?.().length) {
-        const animation = node.getAnimations()[0]
-        if (animation?.playState === "running") return
-      }
+      // A running slide offsets the row; its layout place is where the transform ends.
+      const sliding = node.getAnimations?.().find((animation) => animation.playState === "running")
+      const target = sliding && positions.current.has(id)
+        ? positions.current.get(id)!
+        : { left: (rect.left - box.left) / scale + list.scrollLeft, top: (rect.top - box.top) / scale + list.scrollTop }
       next.set(id, target)
-      if (!reduced && previous && (previous.top !== target.top || previous.left !== target.left)) {
-        let moving = node
-        let layer: HTMLElement | undefined
-        if (previous.section !== target.section && typeof node.animate === "function") {
-          layer = document.createElement("div")
-          layer.className = "sidebar sidebar-motion-layer"
-          layer.setAttribute("aria-hidden", "true")
-          Object.assign(layer.style, { position: "fixed", left: `${target.left}px`, top: `${target.top}px`, width: `${rect.width}px`, height: `${rect.height}px` })
-          layer.append(node.cloneNode(true))
-          document.body.append(layer)
-          moving = layer
-          node.style.visibility = "hidden"
-        }
-        const animation = moving.animate?.([
-          { transform: `translate(${previous.left - target.left}px, ${previous.top - target.top}px)`, zIndex: 2 },
-          { transform: "translate(0, 0)", zIndex: 2 }
-        ], { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" })
-        if (layer && animation) {
-          const finish = () => { layer.remove(); node.style.removeProperty("visibility") }
-          animation.addEventListener("finish", finish, { once: true })
-          animation.addEventListener("cancel", finish, { once: true })
-        }
-      }
+      const previous = positions.current.get(id)
+      if (reduced || sliding || !previous || (previous.top === target.top && previous.left === target.left)) return
+      node.animate?.([
+        { transform: `translate(${previous.left - target.left}px, ${previous.top - target.top}px)`, zIndex: 2 },
+        { transform: "translate(0, 0)", zIndex: 2 }
+      ], { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" })
     })
-    for (const [id, position] of positions.current) if (!next.has(id) && sidebarRef.current?.querySelector(`[data-thread-id="${id}"]`)) next.set(id, position)
     positions.current = next
   })
-  const [query, setQuery] = useState("")
+  const [own, setQuery] = useState("")
+  const query = outside ?? own
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves)
   const [moreSettled, setMoreSettled] = useState(false)
   const [menu, setMenu] = useState<Menu>()
@@ -466,7 +460,7 @@ export function Sidebar({
 
   return (
     <aside ref={sidebarRef} className="sidebar" aria-label="Thready">
-      <div className="sb-head">
+      {outside === undefined && <div className="sb-head">
         {workspaceFooter ?? <div className="brand"><DuchIcon fast={false} size={22} />AI Hub</div>}
         <div className="sb-search-row">
           <label className="search">
@@ -487,7 +481,7 @@ export function Sidebar({
           </label>
           <button type="button" className="icon-btn sb-new" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}><Icon name="edit" size="s" /></button>
         </div>
-      </div>
+      </div>}
       <nav className="scroll" aria-label="Thready workspace">
         {total === 0 ? (
           <p className="empty centered">
@@ -508,20 +502,6 @@ export function Sidebar({
           </>
         )}
       </nav>
-      <div className="sb-account">
-        <button type="button" className="account-profile" title={ui?.view.account.name ?? "Profil"} aria-label="Profil a nastavení účtu" onClick={onSettings}><Icon name="user" size="s" /></button>
-        <button
-          type="button"
-          className="sb-dashboard"
-          aria-current={selectedId === undefined ? "page" : undefined}
-          title="Zpět na dashboard"
-          onClick={onDashboard}
-        >
-          <Icon name="grid" size="s" />
-          Dashboard
-        </button>
-        <button type="button" className="icon-btn sb-settings" aria-label="Nastavení" onClick={onSettings}><Icon name="settings" size="s" /></button>
-      </div>
       {menu?.kind === "snooze" && (
         <SnoozeMenu
           anchor={menu.anchor}

@@ -9,6 +9,7 @@ import { HubError, type WorkspaceHub } from "../workspaces/hub.ts"
 import { WorkflowSigner } from "./signing.ts"
 import type { WorkerCommand, WorkerPoll } from "../workspaces/protocol.ts"
 import { inspectPlugin } from "./plugins.ts"
+import { CORE_PLUGIN_ID, withCorePlugin } from "./builtins.ts"
 import { nextCron, validateDefinition } from "./validation.ts"
 import { WorkflowAuthority } from "./authority.ts"
 import { WorkflowSecrets } from "./secrets.ts"
@@ -34,7 +35,7 @@ export class Workflows {
     let authorized = actorId === this.hub.disk.value.accounts[0]?.id
     try { this.authority.role(w, actorId); authorized = true } catch { /* Shared configuration remains readable; private history does not. */ }
     const signingKeys = Object.fromEntries(this.hub.broker.view().filter(worker => !worker.local && (worker.workspaces.includes(workspaceId) || worker.configuredWorkspaces?.includes(workspaceId)) && worker.approved.includes(workspaceId)).map(worker => { const signer = this.signingKey(worker.id); return [worker.id, { name: worker.name, publicKey: signer.publicKey, keyId: signer.keyId }] }))
-    return { canSelectMainWorker: actorId === this.hub.disk.value.accounts[0]?.id && role === "owner", signingKeys, plugins: w.plugins ?? [], workflows: w.workflows ?? [], mainWorkerId: w.mainWorkerId,
+    return { canSelectMainWorker: actorId === this.hub.disk.value.accounts[0]?.id && role === "owner", signingKeys, plugins: withCorePlugin(w.plugins), workflows: w.workflows ?? [], mainWorkerId: w.mainWorkerId,
       runs: authorized ? this.disk.value.runs.filter(run => run.workspaceId === workspaceId) : [] }
   }
   signingKey(workerId: string) {
@@ -128,6 +129,7 @@ export class Workflows {
       case "plugin-install": {
         if (input.trust !== true || typeof input.source !== "string") throw new HubError(400, "Instalace vyžaduje výslovnou důvěru Git pluginu")
         const plugin = await inspectPlugin(input.source, typeof input.revision === "string" ? input.revision : undefined, join(this.hub.dataDir, "plugin-cache"))
+        if (plugin.id === CORE_PLUGIN_ID) throw new HubError(409, "Plugin ID 'core' je vyhrazené pro vestavěné bloky")
         w = this.hub.manage(workspaceId, actorId)
         if (!["owner", "admin"].includes(this.authority.role(w, actorId))) throw new HubError(403, "Oprávnění bylo odebráno")
         plugin.installedBy = actorId
@@ -140,7 +142,7 @@ export class Workflows {
         w.plugins = (w.plugins ?? []).filter(p => p.id !== input.id)
         break
       case "workflow-save": {
-        const definition = validateDefinition(input.definition, w.plugins ?? [])
+        const definition = validateDefinition(input.definition, withCorePlugin(w.plugins))
         const previous = w.workflows?.find(d => d.id === definition.id)
         if (previous && definition.revision !== previous.revision) throw new HubError(409, "Workflow se změnil. Načtěte aktuální verzi.")
         definition.revision = (previous?.revision ?? 0) + 1
@@ -182,9 +184,9 @@ export class Workflows {
     this.authority.validate(w, definition)
     const workerId = w.mainWorkerId
     if (!workerId || !this.eligible(workspaceId, workerId) || !this.authority.trustedConnection(workspaceId, workerId, this.connection(workerId))) throw new HubError(409, "Workspace nemá oprávněný main worker")
-    validateDefinition(definition, w.plugins ?? [])
+    validateDefinition(definition, withCorePlugin(w.plugins))
     const run: WorkflowRun = { id: randomUUID(), workspaceId, workerId, actorId, eventId, triggerId,
-      definition: structuredClone(definition), plugins: structuredClone(w.plugins ?? []), input: structuredClone(input),
+      definition: structuredClone(definition), plugins: structuredClone(withCorePlugin(w.plugins)), input: structuredClone(input),
       createdAt: Date.now(), updatedAt: Date.now(), status: "queued", ...(webhook ? { webhook } : {}) }
     this.disk.value.runs.push(run)
     this.disk.save()

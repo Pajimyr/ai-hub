@@ -575,9 +575,11 @@ function PipelineEditor({
     </>
   )
 }
-export function WorkspaceAutomation() {
+export type AutomationAutoOpen = { kind: "new" } | { kind: "pipeline"; id: string }
+
+export function WorkspaceAutomation({ autoOpen }: { autoOpen?: AutomationAutoOpen } = {}) {
   const { workspace, onDirtyChange } = useWorkspaceControls()
-  const [chosen, setSelected] = useState<string>()
+  const [chosen, setSelected] = useState<string | undefined>(() => autoOpen?.kind === "new" ? "new" : autoOpen?.kind === "pipeline" ? autoOpen.id : undefined)
   const selected = chosen ?? workspace.pipelines[0]?.id
   const [dirty, setDirty] = useState(false)
   const [pending, setPending] = useState<{ id?: string }>()

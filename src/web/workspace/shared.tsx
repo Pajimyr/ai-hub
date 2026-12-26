@@ -3,7 +3,7 @@ import { Icon, type IconName } from "../Icon.tsx"
 import type { ResourceConfig, Workspace } from "../../shared/workspaces.ts"
 import type { WorkspaceUi } from "../workspace-context.ts"
 
-export type WorkspacePage = "workspace" | "members" | "permissions" | "mcps" | "skills" | "workers" | "assignments" | "automation"
+export type WorkspacePage = "workspace" | "members" | "permissions" | "mcps" | "skills" | "workers" | "assignments"
 export const roleLabel = { owner: "Vlastník", admin: "Správce", member: "Člen" }
 export const stateLabel: Record<string, string> = {
   queued: "Ve frontě",
@@ -17,6 +17,8 @@ export const stateLabel: Record<string, string> = {
   unknown: "Neznámý výsledek"
 }
 export const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+/** In the desktop app, location.origin is the non-network ai-hub:// scheme; webhooks need a reachable one. */
+export const webhookOrigin = () => window.aiHubDesktop?.webhookOrigin ?? location.origin
 export interface WorkspaceControls extends WorkspaceUi {
   workspace: Workspace
   owner: boolean

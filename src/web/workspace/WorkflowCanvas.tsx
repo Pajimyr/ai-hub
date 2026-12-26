@@ -1,13 +1,24 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
+import type { WorkflowDefinition } from "../../shared/workflows.ts"
 import { Icon, type IconName } from "../Icon.tsx"
 import { Badge, Dot, type Tone } from "./shared.tsx"
-import { kindLabel, parseJson, plural, triggerLabel, type Draft, type Issues, type NodeDraft, type TriggerDraft } from "./workflowDraft.ts"
+import { draftFor, kindLabel, parseJson, plural, triggerLabel, type Draft, type Issues, type NodeDraft, type TriggerDraft } from "./workflowDraft.ts"
 import "../workflow-canvas.css"
 
 /** Run-level status only: the backend does not report per-step progress, so the canvas never shows any. */
 export interface CanvasRun { label: string; tone: Tone; at: string; revision: number }
 export type CanvasTarget = { kind: "step" | "trigger"; index: number }
-interface Props { viewSwitch: ReactNode; draft: Draft; issues: Issues; manager: boolean; lastRun: CanvasRun | undefined; onEdit: (target: CanvasTarget) => void }
+type SelectTarget = (target: CanvasTarget | undefined) => void
+type ReorderSteps = (from: number, to: number) => void
+interface Props {
+  viewSwitch: ReactNode; draft: Draft; issues: Issues; manager: boolean; lastRun: CanvasRun | undefined
+  initial?: CanvasTarget | "add-step"
+  onEdit: (target: CanvasTarget) => void
+  renderSettings: (target: CanvasTarget, select: SelectTarget) => ReactNode
+  renderPicker?: (select: SelectTarget) => ReactNode
+  onAddTrigger?: () => CanvasTarget
+  onReorder?: ReorderSteps
+}
 
 export const ZOOM_MIN = 0.25
 export const ZOOM_MAX = 2
@@ -44,7 +55,8 @@ function Control({ icon, label, title, disabled, onClick }: { icon: IconName; la
 }
 
 export function WorkflowCanvas(props: Props) {
-  const [selected, setSelected] = useState<CanvasTarget>()
+  const [selected, setSelected] = useState<CanvasTarget | undefined>(() => props.initial === "add-step" ? undefined : props.initial)
+  const [choosing, setChoosing] = useState(props.initial === "add-step")
   const [expanded, setExpanded] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const inline = useRef<HTMLElement>(null)
@@ -63,7 +75,9 @@ export function WorkflowCanvas(props: Props) {
     }
   }, [expanded])
 
-  const body = <CanvasView {...props} selected={selected} select={setSelected} expanded={expanded} toggle={() => setExpanded(!expanded)} />
+  const select: SelectTarget = target => { setChoosing(false); setSelected(target) }
+  const startChoosing = props.renderPicker ? () => { setSelected(undefined); setChoosing(true) } : undefined
+  const body = <CanvasView {...props} selected={selected} select={select} choosing={choosing} startChoosing={startChoosing} expanded={expanded} toggle={() => setExpanded(!expanded)} />
   return expanded ? (
     <dialog ref={dialog} className="wfc-dialog" aria-label="Canvas workflow – velké zobrazení" onClose={() => setExpanded(false)}>
       {body}
@@ -77,10 +91,12 @@ interface ViewProps extends Props {
   expanded: boolean
   toggle: () => void
   selected: CanvasTarget | undefined
-  select: (target: CanvasTarget | undefined) => void
+  select: SelectTarget
+  choosing: boolean
+  startChoosing?: () => void
 }
 
-function CanvasView({ draft, issues, manager, lastRun, viewSwitch, onEdit, expanded, toggle, selected, select }: ViewProps) {
+function CanvasView({ draft, issues, manager, lastRun, viewSwitch, onEdit, renderSettings, renderPicker, onAddTrigger, onReorder, expanded, toggle, selected, select, choosing, startChoosing }: ViewProps) {
   const viewport = useRef<HTMLDivElement>(null)
   const world = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0, availableWidth: 0, availableHeight: 0 })
@@ -140,6 +156,9 @@ function CanvasView({ draft, issues, manager, lastRun, viewSwitch, onEdit, expan
     detail.current!.scrollTop = 0
     world.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true })
   }, [selected])
+  useLayoutEffect(() => {
+    if (choosing) detail.current?.querySelector("input")?.focus({ preventScroll: true })
+  }, [choosing])
   const dismiss = () => {
     world.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true })
     select(undefined)
@@ -198,6 +217,7 @@ function CanvasView({ draft, issues, manager, lastRun, viewSwitch, onEdit, expan
             </div>
           </div>
         ) : viewSwitch}
+        {onAddTrigger && <Control icon="webhook" label="Přidat spouštěč" onClick={() => select(onAddTrigger())} />}
         <div className="wfc-zoom" role="group" aria-label="Přiblížení">
           <Control icon="minus" label="Oddálit" title="Oddálit (−)" disabled={zoom <= ZOOM_MIN} onClick={() => zoomTo(zoom / ZOOM_STEP)} />
           <button type="button" className="wfc-level" aria-label="Obnovit přiblížení na 100 %" title="Obnovit 100 % (0)" onClick={() => zoomTo(1)}>
@@ -210,19 +230,25 @@ function CanvasView({ draft, issues, manager, lastRun, viewSwitch, onEdit, expan
           <button type="button" className="wfc-control wfc-expand" aria-label="Zvětšit canvas na celé okno" title="Zvětšit canvas na celé okno" onClick={toggle}><Icon name="expand" /></button>}
       </div>
       {issues.first && <div className="wfc-problem"><Icon name="warn" size="s" />Definice není platná: {issues.first}</div>}
-      <div className="wfc-board" data-selected={active ? "" : undefined}>
+      <div className="wfc-board" data-selected={active || choosing ? "" : undefined}>
         <div
           ref={viewport} className="wfc-viewport" role="region" aria-label="Canvas workflow" tabIndex={0}
           onKeyDown={onKey} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onLostPointerCapture={() => { drag.current = null }}
         >
           <div className="wfc-stage" style={{ width: size.width * zoom, height: size.height * zoom }}>
             <div className="wfc-world" ref={world} style={{ transform: `scale(${zoom})` }}>
-              <Graph draft={draft} issues={issues} lastRun={lastRun} selected={selected} select={select} />
+              <Graph draft={draft} issues={issues} lastRun={lastRun} selected={selected} select={select} onAddStep={startChoosing}
+                onReorder={onReorder && ((from, to) => { onReorder(from, to); select({ kind: "step", index: to }) })} />
             </div>
           </div>
         </div>
         <aside ref={detail} className="wfc-detail" aria-label="Detail vybrané položky" aria-live="polite">
-          {selected && active ? (
+          {choosing && renderPicker ? (
+            <div className="wfc-picker">
+              <header><h4>Přidat blok</h4><Control icon="x" label="Zavřít výběr bloku" onClick={() => select(undefined)} /></header>
+              {renderPicker(select)}
+            </div>
+          ) : selected && active ? (
             <div className="wfc-card" key={`${selected.kind}-${selected.index}`}>
               <header>
                 <Tile kind={active.kind} />
@@ -234,11 +260,15 @@ function CanvasView({ draft, issues, manager, lastRun, viewSwitch, onEdit, expan
               </header>
               <button type="button" className="btn wfc-edit" onClick={() => onEdit(selected)}>
                 <Icon name={manager ? "edit" : "eye"} size="s" />
-                {manager ? "Upravit" : "Zobrazit"} {step ? "krok" : "spouštěč"}
+                {manager ? "Celý formulář" : step ? "Zobrazit krok" : "Zobrazit spouštěč"}
               </button>
               <div className="wfc-fields">
-                {step && <StepDetail index={selected.index} nodes={draft.nodes} errors={issues.nodes[selected.index]} onSelect={index => select({ kind: "step", index })} />}
-                {trigger && <TriggerDetail trigger={trigger} errors={issues.triggers[selected.index]} />}
+                {manager && renderSettings(selected, select)}
+                <details open={manager ? undefined : true}>
+                  <summary>Mapování a detaily</summary>
+                  {step && <StepDetail index={selected.index} nodes={draft.nodes} errors={issues.nodes[selected.index]} onSelect={index => select({ kind: "step", index })} />}
+                  {trigger && <TriggerDetail trigger={trigger} errors={issues.triggers[selected.index]} />}
+                </details>
               </div>
             </div>
           ) : <div className="wfc-hint">Vyber spouštěč nebo krok pro detail.<span>Posun tažením · Přiblížení <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></span></div>}
@@ -248,11 +278,66 @@ function CanvasView({ draft, issues, manager, lastRun, viewSwitch, onEdit, expan
   )
 }
 
-function Graph({ draft, issues, lastRun, selected, select }: Pick<ViewProps, "draft" | "issues" | "lastRun" | "selected" | "select">) {
+const savedIssues: Issues = { nodes: {}, triggers: {}, first: "" }
+
+export function WorkflowOverview({ definition, onOpen, onAddStep, onReorder }: { definition: WorkflowDefinition; onOpen: SelectTarget; onAddStep?: () => void; onReorder?: ReorderSteps }) {
+  const draft = useMemo(() => draftFor(definition), [definition])
+  return <div className="ac-graph">
+    <Graph draft={draft} issues={savedIssues} lastRun={undefined} selected={undefined} select={onOpen} compact onAddStep={onAddStep} onReorder={onReorder} />
+  </div>
+}
+
+function targetStep(event: PointerEvent<HTMLButtonElement>) {
+  const graph = event.currentTarget.closest(".ac-graph, .wfc-world")
+  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-wfc-step]")
+  return target && graph && target.parentElement === graph ? Number(target.dataset.wfcStep) : undefined
+}
+
+function Graph({ draft, issues, lastRun, selected, select, compact, onAddStep, onReorder }: Pick<ViewProps, "draft" | "issues" | "lastRun" | "selected" | "select" | "onReorder"> & { compact?: boolean; onAddStep?: () => void }) {
+  const reorderable = Boolean(onReorder && draft.nodes.length > 1)
+  const dragging = useRef<{ from: number; pointer: number; x: number; y: number; started: boolean } | undefined>(undefined)
+  const skipClick = useRef(false)
+  const [drop, setDrop] = useState<{ from: number; to?: number }>()
+  const finish = (event: PointerEvent<HTMLButtonElement>, commit: boolean) => {
+    const current = dragging.current
+    if (current?.pointer !== event.pointerId) return
+    dragging.current = undefined
+    setDrop(undefined)
+    if (!current.started || !commit) return
+    const to = targetStep(event)
+    if (to !== undefined && to !== current.from) onReorder?.(current.from, to)
+  }
+  const dragProps = (index: number) => reorderable ? {
+    "data-reorderable": "",
+    "data-dragging": drop?.from === index ? "" : undefined,
+    "data-drop-target": drop?.to === index && drop.from !== index ? "" : undefined,
+    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0 || !event.isPrimary) return
+      event.stopPropagation()
+      skipClick.current = false
+      dragging.current = { from: index, pointer: event.pointerId, x: event.clientX, y: event.clientY, started: false }
+      event.currentTarget.setPointerCapture(event.pointerId)
+    },
+    onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+      const current = dragging.current
+      if (current?.pointer !== event.pointerId) return
+      if (!current.started && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return
+      current.started = true
+      skipClick.current = true
+      const to = targetStep(event)
+      setDrop(previous => previous?.from === current.from && previous.to === to ? previous : { from: current.from, to })
+    },
+    onPointerUp: (event: PointerEvent<HTMLButtonElement>) => finish(event, true),
+    onLostPointerCapture: (event: PointerEvent<HTMLButtonElement>) => finish(event, false),
+    onClickCapture: (event: MouseEvent<HTMLButtonElement>) => {
+      if (event.detail && skipClick.current) event.stopPropagation()
+      skipClick.current = false
+    }
+  } : undefined
   const active = (kind: CanvasTarget["kind"], index: number) => selected?.kind === kind && selected.index === index
   const itemProps = (kind: CanvasTarget["kind"], index: number) => ({
-    "data-wfc-item": "",
-    "aria-pressed": active(kind, index),
+    "data-wfc-item": compact ? undefined : "",
+    "aria-pressed": compact ? undefined : active(kind, index),
     "data-invalid": (kind === "step" ? issues.nodes : issues.triggers)[index] ? "" : undefined,
     onClick: () => select(active(kind, index) ? undefined : { kind, index })
   })
@@ -270,7 +355,7 @@ function Graph({ draft, issues, lastRun, selected, select }: Pick<ViewProps, "dr
               <strong title={trigger.id}>{trigger.id || "Bez ID"}</strong>
             </span>
             <span className="wfc-status"><Dot tone={trigger.enabled ? "ok" : "off"} />{trigger.enabled ? "Zapnuto" : "Vypnuto"}</span>
-            <span className="wfc-meta" title={triggerSummary(trigger)}>{triggerSummary(trigger)}</span>
+            {!compact && <span className="wfc-meta" title={triggerSummary(trigger)}>{triggerSummary(trigger)}</span>}
             {issues.triggers[index] && <span className="wfc-flag"><Icon name="warn" size="s" />Opravit</span>}
           </button>
         ))}
@@ -288,25 +373,29 @@ function Graph({ draft, issues, lastRun, selected, select }: Pick<ViewProps, "dr
         </svg>}
       </div>
       {draft.nodes.map((node, index) => (
-        <div className="wfc-step" key={index}>
-          <button type="button" className="wfc-node" aria-label={`Krok ${index + 1}: ${node.id}`} {...itemProps("step", index)}>
+        <div className="wfc-step" key={index} data-wfc-step={index}>
+          <button type="button" className="wfc-node" aria-label={`Krok ${index + 1}: ${node.id}`} {...itemProps("step", index)} {...dragProps(index)}>
             <Tile kind={node.kind} />
             <span className="wfc-name">
-              <small>{kindLabel[node.kind]}</small>
-              <strong title={node.id}>{node.id || "Bez ID"}</strong>
+              <small>{compact ? node.id : kindLabel[node.kind]}</small>
+              <strong title={compact ? `${node.pluginId}/${node.export}` : node.id}>{compact ? node.export : node.id || "Bez ID"}</strong>
             </span>
             {issues.nodes[index] ? <span className="wfc-flag"><Icon name="warn" size="s" />Opravit</span> : <span className="wfc-number">{index + 1}</span>}
             <span className="wfc-meta mono" title={`${node.pluginId}/${node.export}`}>{node.pluginId}/{node.export}</span>
-            <MappingPreview node={node} />
+            {!compact && <MappingPreview node={node} />}
           </button>
-          <div className="wfc-link" data-active={active("step", index) || active("step", index + 1) ? "" : undefined} aria-hidden="true" />
+          {(!compact || index < draft.nodes.length - 1) &&
+            <div className="wfc-link" data-active={active("step", index) || active("step", index + 1) ? "" : undefined} aria-hidden="true" />}
         </div>
       ))}
       {!last && <>
         <div className="wfc-ghost"><strong>Žádný krok</strong>Přidej krok ve formuláři.</div>
-        <div className="wfc-link" data-off="" aria-hidden="true" />
+        {!compact && <div className="wfc-link" data-off="" aria-hidden="true" />}
       </>}
-      <div className="wfc-out" role="group" aria-label="Výstup workflow">
+      {onAddStep && <div className="wfc-add-block">
+        <Control icon="plus" label={compact ? `Přidat krok do ${draft.name}` : "Přidat krok"} onClick={onAddStep} />
+      </div>}
+      {!compact && <div className="wfc-out" role="group" aria-label="Výstup workflow">
         <Tile kind="output" />
         <span className="wfc-name">
           <small>Výstup</small>
@@ -315,7 +404,7 @@ function Graph({ draft, issues, lastRun, selected, select }: Pick<ViewProps, "dr
         {lastRun ? <span className="wfc-run" title={`Poslední běh · revize ${lastRun.revision}`}>
           <Badge tone={lastRun.tone}>{lastRun.label}</Badge>{lastRun.at}
         </span> : <span className="wfc-meta">Zatím žádný běh</span>}
-      </div>
+      </div>}
     </>
   )
 }
