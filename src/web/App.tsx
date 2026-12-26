@@ -21,10 +21,11 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx"
 import { ChatWindow } from "./ChatWindow.tsx"
 import { CommandBar, type Command } from "./CommandBar.tsx"
 import { closeChatWindow, neighbour, openChatWindow, raiseChatWindow, resizeChatWindow, stepChatWindow, useChatWindows, type Direction } from "./chatWindows.ts"
+import { AutomationPage } from "./AutomationPage.tsx"
 import { Dashboard } from "./Dashboard.tsx"
 import { FolderDialog } from "./FolderDialog.tsx"
 import { Messages } from "./Messages.tsx"
-import { ModeChip, ModelChips, confirmFull } from "./Pickers.tsx"
+import { ModeChip, ModelChip, confirmFull } from "./Pickers.tsx"
 import type { Anchor } from "./Popover.tsx"
 import { ProjectMenu } from "./ProjectMenu.tsx"
 import { SettingsModal } from "./SettingsModal.tsx"
@@ -67,6 +68,9 @@ const typing = (target: EventTarget | null) =>
 export function App({ remote = false, workspaceSettingsRequested = false, onWorkspaceSettingsClose, workspaceFooter }: { remote?: boolean; workspaceSettingsRequested?: boolean; onWorkspaceSettingsClose?: () => void; workspaceFooter?: ReactNode }) {
   const state = useServerState()
   const [wanted, setSelectedId] = useState(() => location.hash.slice(1) || undefined)
+  const [automationOpen, setAutomationOpen] = useState(() => new URLSearchParams(location.search).get("view") === "automation" && !location.hash)
+  const [automationDirty, setAutomationDirty] = useState(false)
+  const [leaveAutomation, setLeaveAutomation] = useState<{ threadId?: string }>()
   const [drafts, setDrafts] = useState<ByThread<string>>({})
   const [files, setFiles] = useState<ByThread<ReadonlyArray<Attachment>>>({})
   const [uploading, setUploading] = useState<ByThread<number>>({})
@@ -188,13 +192,38 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     setError(cause instanceof Error ? cause.message : String(cause))
   }, [])
 
-  const select = useCallback((id: string | undefined) => {
+  const selectThread = useCallback((id: string | undefined) => {
     setSelectedId(id)
+    setAutomationOpen(false)
+    setAutomationDirty(false)
     setError(undefined)
-    history.replaceState(null, "", id ? `#${id}` : location.pathname + location.search)
+    const url = new URL(location.href)
+    if (url.searchParams.get("view") === "automation") url.searchParams.delete("view")
+    url.hash = id ?? ""
+    history.replaceState(null, "", url)
     // Choosing a thread is what the floating sidebar was opened for.
     hidePanel()
   }, [hidePanel])
+
+  const select = useCallback((id: string | undefined) => {
+    if (automationDirty) setLeaveAutomation({ threadId: id })
+    else selectThread(id)
+  }, [automationDirty, selectThread])
+
+  const openAutomation = () => {
+    selectThread(undefined)
+    const url = new URL(location.href)
+    url.searchParams.set("view", "automation")
+    history.replaceState(null, "", url)
+    setAutomationOpen(true)
+  }
+
+  useEffect(() => {
+    if (!automationDirty) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [automationDirty])
 
   const defaults = () => {
     if (!settings) return undefined
@@ -548,14 +577,13 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       : "Napiš zprávu…"
     const chips = (
       <>
-        <ModelChips
+        <ModelChip
           harnesses={harnesses}
           provider={chat.provider}
           model={chat.model}
           effort={chat.effort ?? ""}
           disabled={busy}
-          onChange={(provider, model) => api.updateThread(chat.id, { provider, model }).catch(report)}
-          onEffort={(effort) => api.updateThread(chat.id, { effort }).catch(report)}
+          onChange={(provider, model, effort) => api.updateThread(chat.id, { provider, model, effort }).catch(report)}
         />
         <ModeChip
           provider={chat.provider}
@@ -687,7 +715,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
       { id: "new", label: "Nový thread", icon: "edit", keys: "Ctrl+N", words: "new vytvořit", run: () => newThread(defaultProject()) },
       full && { id: "code", label: workbench.open ? "Zavřít editor" : "Otevřít editor a soubory", icon: "code", keys: ":code", words: "soubory git files", run: () => showPanel(full.id, !workbench.open) },
       full && { id: "min", label: "Zmenšit chat do okna", icon: "shrink", keys: "m", words: "minimize okno", run: () => minimize(full.id) },
-      thread && { id: "dashboard", label: "Dashboard", icon: "grid", words: "domů zpět home", run: () => select(undefined) },
+      (thread || automationOpen) && { id: "dashboard", label: "Dashboard", icon: "grid", words: "domů zpět home", run: () => select(undefined) },
       { id: "menu", label: "Menu AI-Hub", icon: "panel", keys: "Ctrl+B", words: "sidebar thready", run: () => panel.show() },
       { id: "settings", label: "Nastavení", icon: "settings", words: "settings workery", run: () => setSettingsOpen(true) },
       full && { id: "settle", label: "Settle thread", icon: "check", keys: "Ctrl+Shift+S", words: "hotovo archiv", run: () => organize(full, { settled: true }, "Thread settled") },
@@ -709,7 +737,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
     <div className="layout">
       <main className={!thread || isDraft ? "new-thread-main" : "thread-main"} tabIndex={-1} ref={mainRef}
         {...(thread && !isDraft ? { onKeyDown: fullVim.onKeyDown, onFocusCapture: fullVim.onFocusCapture, "data-mode": fullVim.mode } : {})}>
-        <Topbar
+        {!automationOpen && <Topbar
           onHarness={thread ? () => setHarnessThreadId(thread.id) : undefined}
           onMinimize={thread && !isDraft ? () => minimize(thread.id) : undefined}
           onFiles={thread && !isDraft ? () => showPanel(thread.id, !(workbench.open && showing === "files")) : undefined}
@@ -719,7 +747,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onRename={(title) => thread && api.updateThread(thread.id, { title }).catch(report)}
           onOrganize={organize}
           onDelete={setDeleting}
-        />
+        />}
         {thread && (
           <button type="button" className="icon-btn back-to-dashboard" aria-label="Zpět na dashboard" title="Zpět na dashboard" onClick={() => select(undefined)}>
             <Icon name="back" />
@@ -734,7 +762,8 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
             </button>
           </p>
         )}
-        {!thread && (
+        {automationOpen && <AutomationPage workspace={workspaceName} dirty={automationDirty} onDirtyChange={setAutomationDirty} onBack={() => select(undefined)} />}
+        {!thread && !automationOpen && (
           <Dashboard
             workspace={workspaceName}
             threads={threads}
@@ -743,6 +772,7 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
             onSelect={select}
             onNewThread={setNewMenu}
             onAddProject={() => setFolder("add")}
+            onAutomation={openAutomation}
           />
         )}
         {thread && isDraft && <NewThread threads={threads} projects={projects} approvals={state.approvals} sendKey={settings.sendKey} onSelect={select} composer={composer} />}
@@ -871,6 +901,16 @@ export function App({ remote = false, workspaceSettingsRequested = false, onWork
           onSave={(next) => api.saveSettings(next).catch(report)}
           onClose={() => { setSettingsOpen(false); onWorkspaceSettingsClose?.() }}
           onError={report}
+        />
+      )}
+      {leaveAutomation && (
+        <ConfirmDialog
+          title="Zahodit změny?"
+          message="Rozpracované změny v automatizaci nejsou uložené."
+          confirm="Zahodit změny"
+          danger
+          onConfirm={() => selectThread(leaveAutomation.threadId)}
+          onClose={() => setLeaveAutomation(undefined)}
         />
       )}
       {deleting && (

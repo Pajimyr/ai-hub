@@ -71,3 +71,41 @@
   .wf-step { grid-template-columns: minmax(0, 1fr); }
   .wf-index { display: none; }
 }
+
+.dash-header .dash-automation { display:inline-flex; align-items:center; gap:7px; height:34px; }
+.automation-page {
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  min-height:0;
+  position:relative;
+}
+/* Floats over the full-bleed canvas instead of reserving its own row, so the canvas fills the screen. */
+.automation-heading {
+  position:absolute;
+  left:16px;
+  top:16px;
+  z-index:3;
+  display:flex;
+  align-items:center;
+  gap:14px;
+  padding:8px 14px;
+  border:1px solid var(--border);
+  border-radius:var(--r-card);
+  background:color-mix(in srgb, var(--card) 90%, transparent);
+  box-shadow:var(--shadow);
+  backdrop-filter:blur(8px);
+}
+.automation-heading > .btn { display:inline-flex; align-items:center; gap:6px; flex:none; }
+.automation-heading > div { min-width:0; }
+.automation-heading h1 { margin:0; font-size:16px; font-weight:600; }
+.automation-heading p { margin:1px 0 0; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
+.automation-page > .workspace-settings { height:100%; flex:1; overflow:hidden; }
+.automation-page .ws-tabs { padding-inline:16px; }
+.automation-page .ws-tab-panel > .empty { margin:0; padding:20px; }
+.automation-page .ws-list { padding:8px; }
+@media (max-width:600px) {
+  .automation-heading { left:10px; top:10px; gap:8px; padding:6px 10px; }
+  .automation-heading h1 { font-size:14px; }
+  .automation-page .ws-tabs { gap:12px; padding-inline:12px; }
+}

@@ -75,6 +75,7 @@ export class LocalWorkers {
       mkdirSync(cwd, { recursive: true, mode: 0o700 })
       return this.runtime.execute(id, { ...request, cwd, signal,
         ...(request.browserMcp ? { browserMcp: { ...request.browserMcp, url: new URL(request.browserMcp.url, `http://127.0.0.1:${process.env.PORT ?? 4317}`).href } } : {}),
+        ...(request.workflowsMcp ? { workflowsMcp: { ...request.workflowsMcp, url: new URL(request.workflowsMcp.url, `http://127.0.0.1:${process.env.PORT ?? 4317}`).href } } : {}),
         providerSettings: structuredClone(worker.providerSettings?.[id]),
         skillsRoot: request.resources ? materializeSkills(request.resources, join(this.dataDir, "workspaces", workspaceId, "skill-snapshots")) : request.skillsRoot })
     })

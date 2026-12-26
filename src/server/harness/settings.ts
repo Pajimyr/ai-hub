@@ -48,5 +48,6 @@ export const checkProvider = async (id: "codex" | "claude", settings: ProviderSe
 
 export const codexDiscoveryOptions = (settings?: ProviderSettings) => {
   const options = codexProviderOptions(settings)
-  return { binaryPath: options.codexPathOverride, env: { ...options.env, NODE_ENV: process.env.NODE_ENV }, configOverrides: options.configOverrides }
+  // Without a profile `options.env` is undefined; spawning with only NODE_ENV would drop PATH and fail with ENOENT.
+  return { binaryPath: options.codexPathOverride, env: { ...(options.env ?? process.env), NODE_ENV: process.env.NODE_ENV }, configOverrides: options.configOverrides }
 }

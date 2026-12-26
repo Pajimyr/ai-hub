@@ -9,6 +9,7 @@ import { HarnessRuntime, HarnessRuntimeLive } from "./harness/index.ts"
 import { Hub, WorkspaceHub } from "./workspaces/hub.ts"
 import { databaseMiddleware, PipelineService, workspaceGuard, workspaceRoutes } from "./workspaces/http.ts"
 import { Workflows } from "./workflows/service.ts"
+import { WorkflowsMcp } from "./workflows/mcp.ts"
 import { workflowRoutes, WorkflowService } from "./workflows/routes.ts"
 import { Pipelines } from "./workspaces/pipelines.ts"
 import { workbenchRoutes } from "./workbench/routes.ts"
@@ -22,6 +23,7 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
     await hub.attachmentsReady
     const pipelines = new Pipelines(hub)
     const workflows = new Workflows(hub)
+    hub.workflowsMcp = new WorkflowsMcp(workflows)
     await flushDatabase(dataDir)
     let ticking = false
     // Picks up changes from other processes and devices. Reading blocks the process, so reads (the UI
@@ -58,7 +60,10 @@ export const createApplication = (dataDir: string, token: string, harnessLayer: 
       refresh(request.method !== "GET" && request.method !== "HEAD")
       const selected = new URL(request.url).searchParams.get("workspace") ?? "local"
       if (hub.runtimes.has(selected)) await hub.runtime(selected).runPromise((await hub.chat(selected)).refreshData)
-      return new URL(request.url).pathname === "/api/browser/mcp" ? hub.browserMcp.handle(request) : web.handler(request)
+      const pathname = new URL(request.url).pathname
+      if (pathname === "/api/browser/mcp") return hub.browserMcp.handle(request)
+      if (pathname === "/api/workflows/mcp") return hub.workflowsMcp!.handle(request)
+      return web.handler(request)
     },
     dispose: async () => {
       const { hub, pipelines, timer, web } = await initialized

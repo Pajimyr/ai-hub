@@ -102,7 +102,7 @@ it("does not open on touch hover and dismisses a pinned panel with an outside pr
 })
 
 const dashboard = (over: Partial<Parameters<typeof Dashboard>[0]> = {}) => (
-  <Dashboard workspace="Lokální workspace" threads={[]} projects={[]} approvals={{}} onSelect={vi.fn()} onNewThread={vi.fn()} onAddProject={vi.fn()} {...over} />
+  <Dashboard workspace="Lokální workspace" threads={[]} projects={[]} approvals={{}} onSelect={vi.fn()} onNewThread={vi.fn()} onAddProject={vi.fn()} onAutomation={vi.fn()} {...over} />
 )
 
 it("shows honest empty states instead of sample data", async () => {

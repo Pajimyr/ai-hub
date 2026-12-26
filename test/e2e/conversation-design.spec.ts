@@ -64,3 +64,28 @@ test("Pen variant C opens tool details and keeps a 48px Browser rail", async ({ 
   await expect(inspector).toHaveCount(0)
   await expect(row).toBeFocused()
 })
+
+test("model picker saves effort from the reasoning panel on desktop and phone", async ({ page }) => {
+  await loginBrowser(page)
+  await page.goto("/?view=thread#thread-1")
+  const model = page.getByRole("button", { name: /^Model:/ })
+  const levels = page.getByRole("group", { name: "Reasoning pro Demo rychlé" })
+  for (const [width, level] of [[1280, "Vysoký"], [390, "Výchozí"]] as const) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect(model.getByText("Demo rychlé", { exact: true })).toBeVisible()
+    await model.click()
+    const modelRow = page.getByRole("menuitemradio", { name: "Demo rychlé" })
+    const modelBox = await modelRow.boundingBox()
+    const levelsBox = await levels.boundingBox()
+    expect(levelsBox!.x).toBeGreaterThanOrEqual(modelBox!.x + modelBox!.width)
+    const saved = page.waitForResponse(result => new URL(result.url()).pathname === "/api/threads/thread-1" && result.request().method() === "PATCH")
+    await levels.getByRole("button", { name: level }).click()
+    expect((await saved).ok()).toBe(true)
+    await page.reload()
+    await expect(model).toHaveAccessibleName(`Model: Demo rychlé, Reasoning: ${level}`)
+    await expect(model.locator("svg circle")).toBeVisible()
+    await model.click()
+    await expect(levels.getByRole("button", { name: level })).toHaveAttribute("aria-pressed", "true")
+    await page.keyboard.press("Escape")
+  }
+})

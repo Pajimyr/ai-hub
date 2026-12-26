@@ -360,6 +360,7 @@ export class Broker {
             prompt: request.prompt,
             instructions: request.instructions,
             ...(request.browserMcp ? { browserMcp: request.browserMcp } : {}),
+            ...(request.workflowsMcp ? { workflowsMcp: request.workflowsMcp } : {}),
             resume: request.resume,
             cwd: request.cwd,
             mode: request.mode,

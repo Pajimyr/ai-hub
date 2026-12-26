@@ -33,6 +33,7 @@ import type { SystemMetrics } from "../../shared/metrics.ts"
 import { SystemMonitor } from "../system-metrics.ts"
 import { Workbench, workbenchStatus } from "../workbench/index.ts"
 import type { WorkbenchRequest } from "../../shared/workbench.ts"
+import type { WorkflowsMcp } from "../workflows/mcp.ts"
 
 interface Identity extends Account {
   token: string
@@ -79,6 +80,8 @@ export class WorkspaceHub {
   /** Files and language servers for local workers, which run in this process. */
   private readonly localWorkbench = new Workbench()
   readonly browserMcp = new BrowserMcp(this.browsers)
+  /** Set by application.ts once the Workflows service (constructed after the hub) exists. */
+  workflowsMcp?: WorkflowsMcp
   readonly runtimes = new Map<string, ReturnType<typeof runtimeFor>>()
   readonly active = new Map<string, { actorId: string; workerId?: string }>()
   constructor(
@@ -259,9 +262,12 @@ export class WorkspaceHub {
         queued: true,
         execute: (provider, request) => {
           const actor = this.active.get(`${id}:${request.threadId}`) ?? this.disk.value.actors[`${id}:${request.threadId}`]
-          return this.browserMcp.turn(id, request, () => !!this.disk.value.workspaces.find(w =>
+          const valid = () => !!this.disk.value.workspaces.find(w =>
             w.id === id && (!actor || !!w.members[actor.actorId]) && modeRank[request.mode] <= modeRank[w.resources.maxMode]
-          ), next => brokerRuntime.execute(provider, next))
+          )
+          return this.browserMcp.turn(id, request, valid, next =>
+            this.workflowsMcp ? this.workflowsMcp.turn(id, actor?.actorId ?? Object.keys(workspace.members)[0]!, next, valid, final => brokerRuntime.execute(provider, final))
+              : brokerRuntime.execute(provider, next))
         },
         get native() { return workspace.kind === "local" && assigned().length === 1 && assigned()[0]!.local === true },
         get remote() { return workspace.kind === "server" || assigned().some(worker => !worker.local) },

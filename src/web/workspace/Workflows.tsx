@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { terminalWorkflowStatuses, type WorkflowDefinition, type WorkflowRun, type WorkflowState, type WorkflowTrigger } from "../../shared/workflows.ts"
+import { CORE_PLUGIN_ID, terminalWorkflowStatuses, type WorkflowDefinition, type WorkflowRun, type WorkflowState, type WorkflowTrigger } from "../../shared/workflows.ts"
 import { CopyButton } from "../CopyButton.tsx"
 import { Icon } from "../Icon.tsx"
 import { workspaceRequest } from "../workspace-api.ts"
-import { Badge, Callout, Dot, Field, ListAdd, Panel, Split, Switch, errorText, useReportDirty, useWorkspaceControls, type Tone } from "./shared.tsx"
+import { Badge, Callout, Dot, Field, ListAdd, Panel, Split, Switch, errorText, useReportDirty, useWorkspaceControls, webhookOrigin, type Tone } from "./shared.tsx"
 import {
-  draftFor, exportKey, exportsOf, handlersOf, insideString, kindLabel, newDraft, parseJson, plural, runLabel, slugFor, validateDraft,
+  draftFor, exportKey, exportsOf, handlersOf, insideString, kindLabel, moveStep, newDraft, parseJson, plural, runLabel, slugFor, validateDraft,
   type Draft, type ExportOption, type HandlerOption, type Issues, type NodeDraft, type TriggerDraft
 } from "./workflowDraft.ts"
 import { WorkflowCanvas, type CanvasTarget } from "./WorkflowCanvas.tsx"
@@ -19,7 +19,12 @@ const runTone = (status: string): Tone => status === "success" ? "ok" : status =
 const when = (at: number) => new Date(at).toLocaleString("cs", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })
 const isActive = (run: WorkflowRun) => !terminalWorkflowStatuses.includes(run.status)
 
-export function WorkspaceWorkflows() {
+/** Lets a caller (e.g. the canvas) land directly on a given pane without going through its own list. */
+type BlockFocus = { kind: CanvasTarget["kind"]; id: string } | "add-step"
+type StepDrop = { sourceId: string; targetId: string; after: boolean }
+export type WorkflowsAutoOpen = { kind: "new"; canvas?: boolean } | { kind: "workflow"; id: string; focus?: BlockFocus; drop?: StepDrop } | { kind: "plugins"; source?: string }
+
+export function WorkspaceWorkflows({ autoOpen }: { autoOpen?: WorkflowsAutoOpen } = {}) {
   const { workspace, view, manager, owner, busy, run, confirm, onDirtyChange, now } = useWorkspaceControls()
   const path = `/api/workspaces/workflows?workspace=${encodeURIComponent(workspace.id)}`
   const [state, setState] = useState<WorkflowState>(emptyState)
@@ -30,6 +35,7 @@ export function WorkspaceWorkflows() {
   const [baseline, setBaseline] = useState("")
   const [idTouched, setIdTouched] = useState(false)
   const [editorView, setEditorView] = useState<EditorView>("form")
+  const [canvasInitial, setCanvasInitial] = useState<CanvasTarget | "add-step">()
   const dirty = Boolean(draft && JSON.stringify(draft) !== baseline)
   useReportDirty(onDirtyChange, dirty)
   const load = useCallback(async () => {
@@ -54,13 +60,24 @@ export function WorkspaceWorkflows() {
     await workspaceRequest(path, body)
     return load()
   }, notice)
-  const open = (definition?: WorkflowDefinition) => {
-    const next = definition ? draftFor(definition) : newDraft()
+  const open = (definition?: WorkflowDefinition, canvas = Boolean(definition?.nodes.length), focus?: BlockFocus, drop?: StepDrop) => {
+    const original = definition ? draftFor(definition) : newDraft()
+    let next = original
+    if (drop && manager) {
+      const from = original.nodes.findIndex(node => node.id === drop.sourceId)
+      const target = original.nodes.findIndex(node => node.id === drop.targetId)
+      if (from >= 0 && target >= 0 && from !== target) {
+        const to = target - Number(from < target) + Number(drop.after)
+        next = { ...original, nodes: moveStep(original.nodes, from, to) }
+      }
+    }
     setDraft(next)
     setEditingId(definition?.id)
-    setBaseline(JSON.stringify(next))
+    setBaseline(JSON.stringify(original))
     setIdTouched(Boolean(definition))
-    setEditorView(definition?.nodes.length ? "canvas" : "form")
+    setEditorView(canvas ? "canvas" : "form")
+    const index = focus && focus !== "add-step" ? (focus.kind === "step" ? next.nodes : next.triggers).findIndex(item => item.id === focus.id) : -1
+    setCanvasInitial(focus === "add-step" ? focus : focus && index >= 0 ? { kind: focus.kind, index } : undefined)
     setPicked("editor")
   }
   /** Opens a workflow (or a new one); only replacing a different unsaved draft asks first. */
@@ -74,11 +91,24 @@ export function WorkspaceWorkflows() {
     setDraft(base)
     setIdTouched(Boolean(editingId))
   }
+  useEffect(() => {
+    if (!autoOpen) return
+    let cancelled = false
+    void load().then(next => {
+      if (cancelled) return
+      if (autoOpen.kind === "new") open(undefined, autoOpen.canvas)
+      else if (autoOpen.kind === "workflow") { const found = next.workflows.find(item => item.id === autoOpen.id); if (found) open(found, true, autoOpen.focus, autoOpen.drop) }
+      else setPicked("setup")
+    })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const workers = view.workers.filter(worker => worker.enabled !== false && !worker.local && worker.endpoint && worker.workflowCapability === 1 && (!state.signingKeys?.[worker.id] || worker.workflowKeyId === state.signingKeys[worker.id]!.keyId || worker.workflowKeyIds?.includes(state.signingKeys[worker.id]!.keyId)) && worker.workspaces.includes(workspace.id) && worker.approved.includes(workspace.id) && workspace.members[worker.ownerId])
   const selectedWorker = view.workers.find(worker => worker.id === state.mainWorkerId)
   const exports = useMemo(() => exportsOf(state.plugins), [state.plugins])
   const handlers = useMemo(() => handlersOf(state.plugins), [state.plugins])
-  const ready = Boolean(state.mainWorkerId) && state.plugins.length > 0
+  const gitPlugins = useMemo(() => state.plugins.filter(plugin => plugin.id !== CORE_PLUGIN_ID), [state.plugins])
+  const ready = Boolean(state.mainWorkerId)
   const pane: Pane = picked === "editor" && !draft ? (ready ? "history" : "setup") : picked ?? (ready ? "history" : "setup")
   const runs = useMemo(() => state.runs.toSorted((a, b) => b.createdAt - a.createdAt), [state.runs])
   const active = runs.filter(isActive).length
@@ -113,7 +143,7 @@ export function WorkspaceWorkflows() {
         <div className="ws-list-head wf-list-gap">Prostředí</div>
         <button type="button" className="ws-item" aria-current={pane === "setup" ? "true" : undefined} onClick={() => setPicked("setup")}>
           <strong className="wf-name"><Dot tone={ready ? "ok" : "warn"} /><span>Worker a pluginy</span></strong>
-          <small>{state.mainWorkerId ? workerName : "bez workeru"} · {plural(state.plugins.length, ["plugin", "pluginy", "pluginů"])}</small>
+          <small>{state.mainWorkerId ? workerName : "bez workeru"} · {plural(gitPlugins.length, ["plugin", "pluginy", "pluginů"])}</small>
         </button>
         <button type="button" className="ws-item" aria-current={pane === "history" ? "true" : undefined} onClick={() => setPicked("history")}>
           <strong className="wf-name"><Dot tone={active ? "warn" : "off"} /><span>Běhy workflow</span></strong>
@@ -123,10 +153,10 @@ export function WorkspaceWorkflows() {
     >
       <div className="wk wf">
         {loadError && <div className="wf-alert" role="alert">{loadError}</div>}
-        {pane === "setup" && <SetupPane now={now} state={state} workers={workers} selectedWorker={selectedWorker} owner={owner} manager={manager} busy={busy} path={path} run={run} load={load} mutate={mutate} confirm={confirm} />}
+        {pane === "setup" && <SetupPane now={now} state={state} workers={workers} selectedWorker={selectedWorker} owner={owner} manager={manager} busy={busy} path={path} run={run} load={load} mutate={mutate} confirm={confirm} installOpen={autoOpen?.kind === "plugins"} installSource={autoOpen?.kind === "plugins" ? autoOpen.source : undefined} />}
         {pane === "history" && <HistoryPane runs={runs} workflows={state.workflows} manager={manager} workerName={id => view.workers.find(worker => worker.id === id)?.name ?? id} mutate={mutate} onCreate={manager ? () => select() : undefined} ready={ready} onSetup={() => setPicked("setup")} />}
         {pane === "editor" && draft && checked && <EditorPane
-          view={editorView} setView={setEditorView} draft={draft} setDraft={setDraft} issues={checked.issues} valid={Boolean(checked.definition)} dirty={dirty} idTouched={idTouched} setIdTouched={setIdTouched}
+          view={editorView} setView={next => { setCanvasInitial(undefined); setEditorView(next) }} canvasInitial={canvasInitial} draft={draft} setDraft={setDraft} issues={checked.issues} valid={Boolean(checked.definition)} dirty={dirty} idTouched={idTouched} setIdTouched={setIdTouched}
           definition={selectedDefinition} exports={exports} handlers={handlers} state={state} runs={runs} manager={manager} busy={busy} path={path}
           workspaceId={workspace.id} workerName={id => view.workers.find(worker => worker.id === id)?.name ?? id}
           save={save} reset={reset} run={run} load={load} mutate={mutate} onSetup={() => setPicked("setup")} onHistory={() => setPicked("history")}
@@ -159,11 +189,11 @@ function Hero({ title, subtitle, badges, actions }: { title: string; subtitle?: 
 
 /* ---------- Worker, plugins and secrets ---------- */
 
-function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, path, run, load, mutate, confirm }: {
+function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, path, run, load, mutate, confirm, installOpen, installSource }: {
   now: number; state: WorkflowState; workers: ReturnType<typeof useWorkspaceControls>["view"]["workers"]; selectedWorker: ReturnType<typeof useWorkspaceControls>["view"]["workers"][number] | undefined
-  owner: boolean; manager: boolean; busy: boolean; path: string; run: Run; load: () => Promise<WorkflowState>; mutate: Mutate; confirm: Confirm
+  owner: boolean; manager: boolean; busy: boolean; path: string; run: Run; load: () => Promise<WorkflowState>; mutate: Mutate; confirm: Confirm; installOpen?: boolean; installSource?: string
 }) {
-  const [source, setSource] = useState("")
+  const [source, setSource] = useState(installSource ?? "")
   const [revision, setRevision] = useState("")
   const [trust, setTrust] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
@@ -173,8 +203,9 @@ function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, 
   const [secretName, setSecretName] = useState("")
   const [secretValue, setSecretValue] = useState("")
   const sourceField = useRef<HTMLDivElement>(null)
-  const formShown = formOpen || !state.plugins.length
-  const updating = state.plugins.some(plugin => plugin.source === source.trim())
+  const gitPlugins = state.plugins.filter(plugin => plugin.id !== CORE_PLUGIN_ID)
+  const formShown = formOpen || Boolean(installOpen) || !gitPlugins.length
+  const updating = gitPlugins.some(plugin => plugin.source === source.trim())
   const online = selectedWorker ? now - selectedWorker.lastSeen <= 15_000 : false
   const prepare = (plugin: WorkflowState["plugins"][number]) => {
     setSource(plugin.source); setRevision(""); setTrust(false); setFormOpen(true)
@@ -201,8 +232,8 @@ function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, 
           {(!owner || state.canSelectMainWorker === false) && <p className="wk-hint">Hlavní worker přiděluje provozovatel tohoto serveru s rolí vlastníka workspace.</p>}
           {!workers.length && <Callout tone="warn">Nejdřív připoj a přiřaď vzdálený worker s podporou workflows v nastavení workerů.</Callout>}
         </Panel>
-        <Panel title="Git pluginy" hint="Každý běh si připne konkrétní commit pluginu." flush actions={manager && state.plugins.length > 0 && !formShown ? <button className="btn" type="button" onClick={() => { setSource(""); setRevision(""); setTrust(false); setFormOpen(true) }}>Přidat plugin</button> : undefined}>
-          {state.plugins.map(plugin => <div key={plugin.id} className="wk-provider">
+        <Panel title="Git pluginy" hint="Každý běh si připne konkrétní commit pluginu. Vestavěné bloky (echo, text, math, podmínka) jsou dostupné vždy, bez instalace." flush actions={manager && gitPlugins.length > 0 && !formShown ? <button className="btn" type="button" onClick={() => { setSource(""); setRevision(""); setTrust(false); setFormOpen(true) }}>Přidat plugin</button> : undefined}>
+          {gitPlugins.map(plugin => <div key={plugin.id} className="wk-provider">
             <div className="wk-provider-copy">
               <strong>{plugin.manifest.name}</strong>
               <p className="wf-source">{plugin.source} · <code title={plugin.revision}>{plugin.revision.slice(0, 8)}</code></p>
@@ -213,7 +244,7 @@ function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, 
               <button className="btn" type="button" aria-label={`Odebrat plugin ${plugin.id}`} onClick={() => confirm("Odebrat plugin?", "Nové běhy používající tento plugin se nespustí. Historické běhy si zachovají připnutou revizi.", "Odebrat plugin", () => mutate({ op: "plugin-remove", id: plugin.id }, "Plugin odebrán"))}>Odebrat</button>
             </div>}
           </div>)}
-          {!state.plugins.length && <p className="wk-empty-line">Zatím není nainstalovaný žádný plugin.{manager ? " Přidej Git repozitář s workflow pluginem." : " Plugin přidá správce workspace."}</p>}
+          {!gitPlugins.length && <p className="wk-empty-line">Zatím není nainstalovaný žádný Git plugin.{manager ? " Přidej Git repozitář s workflow pluginem." : " Plugin přidá správce workspace."}</p>}
           {manager && formShown && <form className="wf-install" onSubmit={event => { event.preventDefault(); if (!trust) return; void run(async () => { await workspaceRequest(path, { op: "plugin-install", source, ...(revision.trim() ? { revision: revision.trim() } : {}), trust: true }); setSource(""); setRevision(""); setTrust(false); setFormOpen(false); await load() }, updating ? "Plugin aktualizován" : "Plugin nainstalován") }}>
             <div className="wf-two" ref={sourceField}>
               <Field label="Git repozitář pluginu">{props => <input {...props} required value={source} placeholder="https://github.com/team/plugin.git" onChange={event => setSource(event.target.value)} />}</Field>
@@ -223,7 +254,7 @@ function SetupPane({ now, state, workers, selectedWorker, owner, manager, busy, 
             <label className="ws-check"><input type="checkbox" checked={trust} onChange={event => setTrust(event.target.checked)} /> Důvěřuji tomuto repozitáři a povoluji spuštění jeho kódu na workeru.</label>
             <div className="wf-actions">
               <button type="submit" className="btn pri" disabled={busy || !trust || !source.trim()}>{updating ? "Aktualizovat plugin" : "Nainstalovat plugin"}</button>
-              {state.plugins.length > 0 && <button type="button" className="btn ghost" onClick={() => { setFormOpen(false); setSource(""); setRevision(""); setTrust(false) }}>Zavřít</button>}
+              {gitPlugins.length > 0 && <button type="button" className="btn ghost" onClick={() => { setFormOpen(false); setSource(""); setRevision(""); setTrust(false) }}>Zavřít</button>}
             </div>
           </form>}
         </Panel>
@@ -295,6 +326,7 @@ function HistoryPane({ runs, workflows, manager, workerName, mutate, onCreate, r
 
 interface EditorProps {
   view: EditorView; setView: (view: EditorView) => void
+  canvasInitial?: CanvasTarget | "add-step"
   draft: Draft; setDraft: (draft: Draft) => void; issues: Issues; valid: boolean; dirty: boolean; idTouched: boolean; setIdTouched: (touched: boolean) => void
   definition: WorkflowDefinition | undefined; exports: ExportOption[]; handlers: HandlerOption[]; state: WorkflowState; runs: WorkflowRun[]
   manager: boolean; busy: boolean; path: string; workspaceId: string; workerName: (id: string) => string
@@ -302,23 +334,28 @@ interface EditorProps {
 }
 
 function EditorPane(props: EditorProps) {
-  const { view, setView, draft, setDraft, issues, valid, dirty, idTouched, setIdTouched, definition, exports, handlers, state, runs, manager, busy, path, workspaceId, workerName, save, reset, run, load, mutate, onSetup, onHistory, onDelete } = props
+  const { view, setView, canvasInitial, draft, setDraft, issues, valid, dirty, idTouched, setIdTouched, definition, exports, handlers, state, runs, manager, busy, path, workspaceId, workerName, save, reset, run, load, mutate, onSetup, onHistory, onDelete } = props
   const updateNode = (index: number, patch: Partial<NodeDraft>) => setDraft({ ...draft, nodes: draft.nodes.map((node, at) => at === index ? { ...node, ...patch } : node) })
   const updateTrigger = (index: number, patch: Partial<TriggerDraft>) => setDraft({ ...draft, triggers: draft.triggers.map((trigger, at) => at === index ? { ...trigger, ...patch } : trigger) })
-  const move = (index: number, by: -1 | 1) => {
-    const nodes = [...draft.nodes]
-    const target = index + by
-    ;[nodes[index], nodes[target]] = [nodes[target]!, nodes[index]!]
-    setDraft({ ...draft, nodes })
-  }
-  const addStep = () => {
-    const first = exports[0]
-    if (!first) return
+  const reorder = (from: number, to: number) => setDraft({ ...draft, nodes: moveStep(draft.nodes, from, to) })
+  const addStep = (chosen = exports[0]): CanvasTarget | undefined => {
+    if (!chosen || draft.nodes.length >= 50) return
     const previous = draft.nodes.at(-1)
     const value = previous ? `{{outputs.${previous.id}.value}}` : "{{input.value}}"
-    setDraft({ ...draft, nodes: [...draft.nodes, { id: uniqueId("step", draft.nodes.map(node => node.id), draft.nodes.length + 1), kind: first.kind, pluginId: first.pluginId, export: first.name, inputText: `{"value":"${value}"}`, config: [] }] })
+    setDraft({ ...draft, nodes: [...draft.nodes, { id: uniqueId("step", draft.nodes.map(node => node.id), draft.nodes.length + 1), kind: chosen.kind, pluginId: chosen.pluginId, export: chosen.name, inputText: `{"value":"${value}"}`, config: [] }] })
+    return { kind: "step", index: draft.nodes.length }
   }
-  const addTrigger = () => setDraft({ ...draft, triggers: [...draft.triggers, { id: uniqueId("trigger", draft.triggers.map(trigger => trigger.id), draft.triggers.length + 1), kind: "webhook", enabled: false, auth: "bearer", inputText: "{}" }] })
+  const addTrigger = (): CanvasTarget => {
+    setDraft({ ...draft, triggers: [...draft.triggers, { id: uniqueId("trigger", draft.triggers.map(trigger => trigger.id), draft.triggers.length + 1), kind: "webhook", enabled: false, auth: "bearer", inputText: "{}" }] })
+    return { kind: "trigger", index: draft.triggers.length }
+  }
+  const stepCard = (index: number, select?: (target: CanvasTarget | undefined) => void) => <StepCard key={index} index={index} node={draft.nodes[index]!} previous={draft.nodes.slice(0, index).map(item => item.id)} exports={exports} errors={issues.nodes[index]} last={index === draft.nodes.length - 1}
+    onChange={patch => updateNode(index, patch)} onMove={by => { reorder(index, index + by); select?.({ kind: "step", index: index + by }) }} onRemove={() => { setDraft({ ...draft, nodes: draft.nodes.filter((_, at) => at !== index) }); select?.(undefined) }} />
+  const triggerCard = (index: number, select?: (target: CanvasTarget | undefined) => void) => {
+    const trigger = draft.triggers[index]!
+    return <TriggerCard key={index} index={index} trigger={trigger} errors={issues.triggers[index]} handlers={handlers} url={`${webhookOrigin()}/api/webhooks/workflows/${workspaceId}/${draft.id}/${trigger.id}`} saved={Boolean(definition)} onSetup={onSetup}
+      onChange={patch => updateTrigger(index, patch)} onRemove={() => { setDraft({ ...draft, triggers: draft.triggers.filter((_, at) => at !== index) }); select?.(undefined) }} />
+  }
   const changeName = (name: string) => setDraft({ ...draft, name, ...(!definition && !idTouched ? { id: slugFor(name) || draft.id } : {}) })
   const mine = runs.filter(item => item.definition.id === definition?.id).slice(0, 3)
   const latest = mine[0]
@@ -352,7 +389,14 @@ function EditorPane(props: EditorProps) {
         badges={<><Badge tone={draft.enabled ? "ok" : "off"}>{draft.enabled ? "Zapnuto" : "Vypnuto"}</Badge>{dirty && <Badge tone="warn">Neuložené změny</Badge>}</>}
       />
       <div className="wk-scroll">
-        {view === "form" ? viewSwitch : <WorkflowCanvas key={definition?.id} viewSwitch={viewSwitch} draft={draft} issues={issues} manager={manager} onEdit={edit}
+        {view === "canvas" && !definition && manager && <Field label="Název workflow" error={issues.name}>{p => <input {...p} value={draft.name} onChange={event => changeName(event.target.value)} />}</Field>}
+        {view === "form" ? viewSwitch : <WorkflowCanvas key={definition?.id} viewSwitch={viewSwitch} draft={draft} issues={issues} manager={manager} onEdit={edit} initial={canvasInitial}
+          onReorder={manager && !busy ? reorder : undefined}
+          onAddTrigger={manager && !busy && draft.triggers.length < 20 ? addTrigger : undefined}
+          renderPicker={manager && !busy && draft.nodes.length < 50 ? select => <BlockPicker exports={exports} onSetup={onSetup} onPick={chosen => select(addStep(chosen))} /> : undefined}
+          renderSettings={(target, select) => <fieldset className="wf-fields wfc-block-fields" disabled={busy}><ol className="wf-steps">
+            {target.kind === "step" ? stepCard(target.index, select) : triggerCard(target.index, select)}
+          </ol></fieldset>}
           lastRun={latest ? { label: runLabel[latest.status] ?? latest.status, tone: runTone(latest.status), at: when(latest.createdAt), revision: latest.definition.revision } : undefined} />}
         {definition && <RunPanel definition={definition} dirty={dirty} ready={Boolean(state.mainWorkerId)} busy={busy} path={path} run={run} load={load} onSetup={onSetup} />}
         {!manager && <Callout>Úpravy workflow provádí správce workspace. Uložené workflow můžeš spustit.</Callout>}
@@ -366,23 +410,21 @@ function EditorPane(props: EditorProps) {
           </Panel>
           <Panel title="Kroky" hint="Provádějí se shora dolů. Výstup kroku je dostupný dalším krokům." flush>
             {draft.nodes.length > 0 && <ol className="wf-steps">
-              {draft.nodes.map((node, index) => <StepCard key={index} index={index} node={node} previous={draft.nodes.slice(0, index).map(item => item.id)} exports={exports} errors={issues.nodes[index]} last={index === draft.nodes.length - 1}
-                onChange={patch => updateNode(index, patch)} onMove={by => move(index, by)} onRemove={() => setDraft({ ...draft, nodes: draft.nodes.filter((_, at) => at !== index) })} />)}
+              {draft.nodes.map((_, index) => stepCard(index))}
             </ol>}
             {!draft.nodes.length && <div className="wf-empty">
               <strong>Workflow zatím nemá žádný krok</strong>
               <p>{exports.length ? "Krok volá nástroj, krok nebo workflow z nainstalovaného pluginu." : "Nejdřív nainstaluj plugin, ze kterého půjde krok vybrat."}</p>
             </div>}
             <div className="wf-add">
-              <button type="button" className="btn" disabled={!exports.length || draft.nodes.length >= 50} onClick={addStep}><Icon name="plus" size="s" />Přidat krok</button>
+              <button type="button" className="btn" disabled={!exports.length || draft.nodes.length >= 50} onClick={() => addStep()}><Icon name="plus" size="s" />Přidat krok</button>
               {!exports.length && <button type="button" className="ws-link" onClick={onSetup}>Přidat plugin</button>}
               {issues.general && <small className="wk-error">{issues.general}</small>}
             </div>
           </Panel>
           <Panel title="Spouštěče" hint="Kdy se workflow spustí. Bez zapnutého spouštěče ho nikdo nezavolá." flush>
             {draft.triggers.length > 0 && <ol className="wf-steps wf-triggers">
-              {draft.triggers.map((trigger, index) => <TriggerCard key={index} index={index} trigger={trigger} errors={issues.triggers[index]} handlers={handlers} url={`${location.origin}/api/webhooks/workflows/${workspaceId}/${draft.id}/${trigger.id}`} saved={Boolean(definition)} onSetup={onSetup}
-                onChange={patch => updateTrigger(index, patch)} onRemove={() => setDraft({ ...draft, triggers: draft.triggers.filter((_, at) => at !== index) })} />)}
+              {draft.triggers.map((_, index) => triggerCard(index))}
             </ol>}
             {!draft.triggers.length && <div className="wf-empty"><strong>Žádný spouštěč</strong><p>Workflow nepůjde spustit ručně ani automaticky.</p></div>}
             <div className="wf-add"><button type="button" className="btn" disabled={draft.triggers.length >= 20} onClick={addTrigger}><Icon name="plus" size="s" />Přidat spouštěč</button></div>
@@ -402,6 +444,23 @@ function EditorPane(props: EditorProps) {
       </footer>}
     </>
   )
+}
+
+function BlockPicker({ exports, onSetup, onPick }: { exports: ExportOption[]; onSetup: () => void; onPick: (option: ExportOption) => void }) {
+  const [search, setSearch] = useState("")
+  const query = search.trim().toLowerCase()
+  const choices = exports.filter(option => `${option.name} ${option.pluginName} ${kindLabel[option.kind]}`.toLowerCase().includes(query))
+  if (!exports.length) return <button type="button" className="btn" onClick={onSetup}>Přidat plugin</button>
+  return <>
+    <input type="search" aria-label="Najít blok" placeholder="Najít blok…" value={search} onChange={event => setSearch(event.target.value)} />
+    <ul className="wfc-block-options">
+      {choices.map(option => <li key={option.key}><button type="button" onClick={() => onPick(option)}>
+        <Icon name={option.kind === "step" ? "code" : option.kind} size="s" />
+        <strong>{option.name}</strong><small>{option.pluginName}</small>
+      </button></li>)}
+    </ul>
+    {!choices.length && <small>Žádný odpovídající blok</small>}
+  </>
 }
 
 const uniqueId = (prefix: string, taken: string[], start: number) => {

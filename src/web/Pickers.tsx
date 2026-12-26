@@ -1,3 +1,4 @@
+import { ProviderIcon } from "./ProviderIcon.tsx"
 import { useState } from "react"
 import type { ModelInfo, PermissionMode, HarnessId, HarnessRuntimeInfo } from "../shared/schema.ts"
 import { Icon, type IconName } from "./Icon.tsx"
@@ -35,88 +36,142 @@ export const modeLabel = (provider: HarnessId, mode: PermissionMode) =>
 
 export const confirmFull = "Agent bude moct spouštět cokoli a měnit libovolné soubory bez ptaní."
 
-export const modelLabel = (harnesses: ReadonlyArray<HarnessRuntimeInfo>, provider: HarnessId, model: string) =>
-  harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)?.label ?? model
-
 interface MenuProps {
   readonly harnesses: ReadonlyArray<HarnessRuntimeInfo>
   readonly provider: HarnessId
   readonly model: string
-  /** Empty string is the CLI default. */
   readonly effort: string
-  readonly onChange: (provider: HarnessId, model: string) => void
-  readonly onEffort: (effort: string) => void
+  readonly onChange: (provider: HarnessId, model: string, effort?: string) => void
   readonly onDone: () => void
 }
 
-const modelButton = (m: ModelInfo, model: string, pick: (id: string) => void) => (
-  <button key={m.id} type="button" className="mi" role="menuitemradio" aria-pressed={m.id === model} title={m.description} onClick={() => pick(m.id)}>
-    {m.label}
-  </button>
-)
+/** The mark at the end of the chosen item. */
+const tick = (on: boolean) => on && <Icon name="check" size="x" className="tick" />
 
-/** Provider and model side by side, effort underneath, like the T3 picker. */
-export function ModelMenu({ harnesses, provider, model, effort, onChange, onEffort, onDone }: MenuProps) {
+/** Provider rail, searchable model list, and details of the model under the pointer. */
+export function ModelMenu({ harnesses, provider, model, effort, onChange, onDone }: MenuProps) {
   const [shown, setShown] = useState(harnesses.some(p => p.id === provider) ? provider : harnesses[0]?.id ?? provider)
-  const models = harnesses.find((p) => p.id === shown)?.models ?? []
-  const current = harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)
+  const [query, setQuery] = useState("")
+  const [hovered, setHovered] = useState<string>()
+  const harness = harnesses.find((p) => p.id === shown)
+  const chosen = shown === provider ? model : undefined
+  const q = query.trim().toLowerCase()
+  const models = (harness?.models ?? []).filter((m) => !q || m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+  const current = models.filter((m) => !m.older)
   const older = models.filter((m) => m.older)
+  const unknown = shown === provider && !q && !harness?.models.some((m) => m.id === model)
+  const detail = models.find((m) => m.id === hovered) ?? models.find((m) => m.id === chosen) ?? models[0]
+  const selected = harness?.models.find((m) => m.id === chosen)
+  const selectedEffort = selected?.efforts.includes(effort) ? effort : ""
+  const pick = (id: string, nextEffort?: string) => {
+    onChange(shown, id, nextEffort)
+    if (nextEffort !== undefined || !harness?.models.find((m) => m.id === id)?.efforts.length) onDone()
+  }
+  const row = (m: ModelInfo) => (
+    <button
+      key={m.id}
+      type="button"
+      className="mi"
+      role="menuitemradio"
+      aria-pressed={m.id === chosen}
+      disabled={!harness?.available}
+      title={m.description || m.id}
+      onMouseEnter={() => setHovered(m.id)}
+      onFocus={() => setHovered(m.id)}
+      onClick={() => pick(m.id)}
+    >
+      <span className="lbl">{m.label}</span>
+      {tick(m.id === chosen)}
+    </button>
+  )
   return (
     <div className="mm">
-      <div className="col">
-        <div className="ph">Provider workeru</div>
-        {!harnesses.length && <p className="empty">Zapni worker a povol providery v Nastavení → Workery.</p>}
+      <nav className="mm-rail" aria-label="Provider">
         {harnesses.map((p) => (
           <button
             key={p.id}
             type="button"
-            className="mi"
-            role="menuitemradio"
+            className="mm-prov"
             aria-pressed={p.id === shown}
-            disabled={!p.available}
-            onClick={() => setShown(p.id)}
+            aria-label={p.name}
+            title={p.available ? p.name : `${p.name} – nenainstalováno`}
+            data-off={p.available ? undefined : ""}
+            onClick={() => {
+              setShown(p.id)
+              setHovered(undefined)
+            }}
           >
-            {p.name}
-            {!p.available && <span className="d">nenainstalováno</span>}
+            <ProviderIcon id={p.id} />
+            {p.id === provider && <i aria-hidden="true" />}
           </button>
         ))}
+      </nav>
+      <div className="mm-list">
+        <label className="mm-search">
+          <Icon name="search" size="s" />
+          <input
+            // oxlint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+            placeholder={`Hledat v ${harness?.name ?? "modelech"}…`}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              const first = models[0]
+              if (event.key === "Enter" && first && harness?.available) {
+                event.preventDefault()
+                pick(first.id)
+              }
+            }}
+          />
+        </label>
+        <div className="mm-items">
+          {!harnesses.length && <p className="empty">Zapni worker a povol providery v Nastavení → Workery.</p>}
+          {unknown && (
+            <button type="button" className="mi" aria-pressed="true">
+              <span className="lbl">{model}</span>
+              {tick(true)}
+            </button>
+          )}
+          {current.map(row)}
+          {older.length > 0 && <div className="ph">Starší</div>}
+          {older.map(row)}
+          {harness && models.length === 0 && <p className="empty">Nic nenalezeno.</p>}
+        </div>
+        {harness && !harness.available && <p className="mm-note">{harness.name} není na workeru nainstalovaný. Nastavení → Workery.</p>}
       </div>
-      <div className="col">
-        <div className="ph">Model</div>
-        {shown === provider && !current && (
-          <button type="button" className="mi" aria-pressed="true">
-            {model}
-          </button>
-        )}
-        {models.filter((m) => !m.older).map((m) =>
-          modelButton(m, shown === provider ? model : "", (id) => {
-            onChange(shown, id)
-            onDone()
-          })
-        )}
-        {older.length > 0 && <div className="ph">Starší</div>}
-        {older.map((m) =>
-          modelButton(m, shown === provider ? model : "", (id) => {
-            onChange(shown, id)
-            onDone()
-          })
-        )}
-        {current && current.efforts.length > 0 && shown === provider && (
+      <aside className="mm-detail">
+        {selected && selected.efforts.length > 0 ? (
           <>
-            <div className="ph">Effort</div>
-            <div className="seg">
-              <button type="button" aria-pressed={effort === ""} onClick={() => onEffort("")}>
-                Výchozí
-              </button>
-              {current.efforts.map((e) => (
-                <button key={e} type="button" aria-pressed={effort === e} onClick={() => onEffort(e)}>
-                  {effortNames[e] ?? e}
+            <div className="mm-detail-head">
+              <strong>Reasoning</strong>
+              <span title={selected.label}>{selected.label}</span>
+            </div>
+            <div className="mm-levels" role="group" aria-label={`Reasoning pro ${selected.label}`}>
+              {["", ...selected.efforts].map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className="mi"
+                  aria-pressed={selectedEffort === level}
+                  disabled={!harness?.available}
+                  onClick={() => pick(selected.id, level)}
+                >
+                  <span className="lbl">{level ? (effortNames[level] ?? level) : "Výchozí"}</span>
+                  {tick(selectedEffort === level)}
                 </button>
               ))}
             </div>
           </>
+        ) : detail ? (
+          <div className="mm-summary">
+            <strong>{detail.label}</strong>
+            <code>{detail.id}</code>
+            {detail.description && <p>{detail.description}</p>}
+          </div>
+        ) : (
+          <p className="empty">Žádný model.</p>
         )}
-      </div>
+      </aside>
     </div>
   )
 }
@@ -127,74 +182,57 @@ interface ChipProps {
   readonly model: string
   readonly effort: string
   readonly disabled?: boolean
-  readonly onChange: (provider: HarnessId, model: string) => void
-  readonly onEffort: (effort: string) => void
+  readonly onChange: (provider: HarnessId, model: string, effort?: string) => void
 }
 
-/** Model chip and effort chip in the composer footer. */
-export function ModelChips({ harnesses, provider, model, effort, disabled, onChange, onEffort }: ChipProps) {
+const signalArcs = ["M8.5 15a5 5 0 0 1 7 0", "M5.5 11.5a9.5 9.5 0 0 1 13 0", "M2 8a15 15 0 0 1 20 0"]
+
+function ReasoningSignal({ efforts, effort }: { efforts: ReadonlyArray<string>; effort: string }) {
+  const strength = (efforts.indexOf(effort) + 1) / efforts.length * signalArcs.length
+  return (
+    <svg className="i" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="18.5" r="1.5" fill="currentColor" stroke="none" opacity={strength > 0 ? 1 : 0.3} />
+      {signalArcs.map((d, index) => (
+        <path key={d} d={d} opacity={0.2 + 0.8 * Math.min(1, Math.max(0, strength - index))} />
+      ))}
+    </svg>
+  )
+}
+
+/** Model and effort picker in the composer footer. */
+export function ModelChip({ harnesses, provider, model, effort, disabled, onChange }: ChipProps) {
   const [menu, setMenu] = useState<{ anchor: Anchor }>()
-  const [effortMenu, setEffortMenu] = useState<{ anchor: Anchor }>()
-  const current = harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)
+  const selected = harnesses.find((p) => p.id === provider)?.models.find((m) => m.id === model)
+  const label = selected?.label ?? model
+  const efforts = selected?.efforts ?? []
+  const effortLabel = efforts.includes(effort) ? (effortNames[effort] ?? effort) : "Výchozí"
+  const description = efforts.length ? `Model: ${label}, Reasoning: ${effortLabel}` : `Model: ${label}`
   return (
     <>
       <button
         type="button"
-        className="chip"
+        className="chip model-chip"
         disabled={disabled}
         aria-expanded={menu !== undefined}
         aria-haspopup="menu"
-        aria-label={`Model: ${modelLabel(harnesses, provider, model)}`}
-        data-tip={`Model: ${modelLabel(harnesses, provider, model)} – změnit provider a model`}
+        aria-label={description}
+        data-tip={`${description} – změnit provider, model a effort`}
         onClick={(event) => setMenu({ anchor: anchorOf(event.currentTarget) })}
       >
         <Icon name="spark" />
+        <span>{label}</span>
+        {efforts.length > 0 && <ReasoningSignal efforts={efforts} effort={effort} />}
       </button>
-      {current && current.efforts.length > 0 && (
-        <button
-          type="button"
-          className="chip"
-          disabled={disabled}
-          aria-expanded={effortMenu !== undefined}
-          aria-haspopup="menu"
-          aria-label={`Effort: ${effort ? (effortNames[effort] ?? effort) : "Výchozí"}`}
-          data-tip={`Effort: ${effort ? (effortNames[effort] ?? effort) : "Výchozí"} – jak důkladně model přemýšlí`}
-          onClick={(event) => setEffortMenu({ anchor: anchorOf(event.currentTarget) })}
-        >
-          <Icon name="gauge" />
-        </button>
-      )}
       {menu && (
-        <Popover anchor={menu.anchor} up onClose={() => setMenu(undefined)} label="Model">
+        <Popover anchor={menu.anchor} up className="chip-pop" onClose={() => setMenu(undefined)} label="Model">
           <ModelMenu
             harnesses={harnesses}
             provider={provider}
             model={model}
             effort={effort}
             onChange={onChange}
-            onEffort={onEffort}
             onDone={() => setMenu(undefined)}
           />
-        </Popover>
-      )}
-      {effortMenu && current && (
-        <Popover anchor={effortMenu.anchor} up onClose={() => setEffortMenu(undefined)} label="Effort">
-          <div className="ph">Effort</div>
-          {["", ...current.efforts].map((e) => (
-            <button
-              key={e}
-              type="button"
-              className="mi"
-              role="menuitemradio"
-              aria-pressed={effort === e}
-              onClick={() => {
-                onEffort(e)
-                setEffortMenu(undefined)
-              }}
-            >
-              {e ? (effortNames[e] ?? e) : "Výchozí"}
-            </button>
-          ))}
         </Popover>
       )}
     </>
@@ -226,7 +264,7 @@ export function ModeChip({ provider, mode, disabled, onChange, onRisk }: ModePro
         <Icon name={modeIcons[mode]} />
       </button>
       {menu && (
-        <Popover anchor={menu.anchor} up onClose={() => setMenu(undefined)} label="Oprávnění">
+        <Popover anchor={menu.anchor} up className="chip-pop" onClose={() => setMenu(undefined)} label="Oprávnění">
           <div className="ph">Oprávnění</div>
           {modeOrder.map((id) => (
             <button
@@ -242,7 +280,8 @@ export function ModeChip({ provider, mode, disabled, onChange, onRisk }: ModePro
                 else onChange(id)
               }}
             >
-              {modeLabel(provider, id)}
+              <span className="lbl">{modeLabel(provider, id)}</span>
+              {tick(id === mode)}
             </button>
           ))}
         </Popover>

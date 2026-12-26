@@ -20,7 +20,7 @@ interface Props {
   readonly running: boolean
   readonly hasQueued: boolean
   readonly sendKey: Settings["sendKey"]
-  /** Model, effort and permission chips, shown in the footer. */
+  /** Model and permission chips, shown in the footer. */
   readonly chips: ReactNode
   readonly placeholder: string
   /** Why writing is not possible right now; the box is then locked. */
