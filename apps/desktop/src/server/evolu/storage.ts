@@ -1,5 +1,6 @@
 import type { WorkerInfo } from "../../shared/workspaces.ts"
 import * as E from "@evolu/common"
+import { createHash } from "node:crypto"
 import { storageRecordId as stableId, storageJson as json } from "../../shared/evolu/records.ts"
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -73,10 +74,21 @@ export async function openStorage(directory: string) {
   for (const row of await db.loadQuery(query(q => q.selectFrom("workspaceAccess").selectAll().where("isDeleted", "is not", E.sqliteTrue)))) {
     if (row.secret && row.workspaceId) { const shared = E.createSharedOwner(row.secret); workspaceOwners.set(row.workspaceId, shared); sync.add(shared) }
   }
-  const rows = async (table: Table, scope?: string): Promise<ObjectValue[]> => {
+  const rawRows = async (table: Table, scope?: string): Promise<ObjectValue[]> => {
     // Kysely's union table types share these columns, and selectAll keeps their payloads.
     const result = await db.loadQuery(query(q => q.selectFrom(table).selectAll().where("isDeleted", "is not", E.sqliteTrue)))
     return (result as unknown as ObjectValue[]).filter(row => scope === undefined || row.scope === scope)
+  }
+  const rows = async (table: Table, scope?: string): Promise<ObjectValue[]> => {
+    const records = await rawRows(table, scope)
+    if (table !== "workRun" || !records.some(row => row.payloadRevision)) return records
+    const chunks = await rawRows("workRunChunk")
+    return records.map(row => {
+      if (!row.payloadRevision) return row
+      const parts = chunks.filter(chunk => chunk.workRunId === row.id && chunk.revision === row.payloadRevision).toSorted((a, b) => Number(a.position) - Number(b.position))
+      if (parts.length !== row.payloadChunks || parts.some((part, index) => part.position !== index)) throw new Error("Work run payload is incomplete; retry after synchronization")
+      return { ...row, payload: Buffer.from(parts.map(part => String(part.data)).join(""), "base64").toString("utf8") }
+    })
   }
   const put = (table: Table, value: ObjectValue, own: Owner = owner) => new Promise<void>((resolve, reject) => {
     sync.add(own)
@@ -85,6 +97,23 @@ export async function openStorage(directory: string) {
   const erase = (table: Table, row: ObjectValue, own: Owner = owner) => new Promise<void>((resolve, reject) => {
     mutations.update(table, { id: row.id, isDeleted: E.sqliteTrue }, { owner: own, onSuccess: resolve, onError: reject })
   })
+  const putWorkRun = async (value: ObjectValue, own: Owner) => {
+    const payload = String(value.payload)
+    const oldChunks = (await rawRows("workRunChunk")).filter(chunk => chunk.workRunId === value.id)
+    // Keep each mutation comfortably below Evolu's byte limit, including UTF-8 input.
+    // Publish the revision only once every chunk is durable.
+    let revision: string | null = null
+    if (Buffer.byteLength(payload, "utf8") > 256_000) {
+      revision = createHash("sha256").update(payload).digest("hex")
+      const encoded = Buffer.from(payload, "utf8").toString("base64")
+      const count = Math.ceil(encoded.length / 256_000)
+      for (let position = 0; position < count; position++) {
+        await put("workRunChunk", { id: stableId("workRunChunk", `${value.id}:${revision}:${position}`), workRunId: value.id, revision, position, data: encoded.slice(position * 256_000, (position + 1) * 256_000), isDeleted: E.sqliteFalse }, own)
+      }
+      await put("workRun", { ...value, payload: null, payloadRevision: revision, payloadChunks: count }, own)
+    } else await put("workRun", { ...value, payloadRevision: null, payloadChunks: null }, own)
+    for (const chunk of oldChunks) if (chunk.revision !== revision) await erase("workRunChunk", chunk, own)
+  }
   const workspaceOwner = async (sourceId: string) => {
     const id = stableId("workspace", sourceId)
     let shared = workspaceOwners.get(id)
@@ -167,9 +196,14 @@ export async function openStorage(directory: string) {
         throw new Error("Workflow revision is immutable; increment its revision before saving changes")
       if (baseline?.get(id) === payload || (old && old.payload === payload && old.ordinal === index)) continue
       const ownOwner = await own(v)
-      writes.push(put(table, { id, scope: partition, sourceId: key, ordinal: index, payload, ...fields, isDeleted: E.sqliteFalse }, ownOwner))
+      const record = { id, scope: partition, sourceId: key, ordinal: index, payload, ...fields, isDeleted: E.sqliteFalse }
+      writes.push(table === "workRun" ? putWorkRun(record, ownOwner) : put(table, record, ownOwner))
     }
-    for (const row of previous) if (table !== "workspaceWorkflowRevision" && !retained.has(String(row.id)) && (!baseline || baseline.has(String(row.id)))) writes.push(erase(table, row, await own(object(JSON.parse(String(row.payload))))))
+    for (const row of previous) if (table !== "workspaceWorkflowRevision" && !retained.has(String(row.id)) && (!baseline || baseline.has(String(row.id)))) {
+      const ownOwner = await own(object(JSON.parse(String(row.payload))))
+      writes.push(erase(table, row, ownOwner))
+      if (table === "workRun") for (const chunk of await rawRows("workRunChunk")) if (chunk.workRunId === row.id) writes.push(erase("workRunChunk", chunk, ownOwner))
+    }
     await Promise.all(writes)
   }
   const values = async (scope: string, name: string, table: Table) => {

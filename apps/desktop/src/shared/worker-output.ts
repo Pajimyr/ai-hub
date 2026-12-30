@@ -44,4 +44,3 @@ export const WorkerOutput = Schema.Struct({
   approval: Schema.optionalKey(Approval),
   done: Schema.optionalKey(Schema.Boolean)
 })
-

@@ -106,6 +106,8 @@ const openWindow = async () => {
     if (event.sender !== window.webContents || !trustedUpdateSender(event, origin)) throw new Error("Nedůvěryhodný požadavek na otevření souboru")
     return openFile(shell, cwd, path)
   })
+  // Not a secret: just the loopback port number where /api/webhooks/* is reachable from outside Electron's own scheme.
+  ipcMain.on("webhook:origin", (event) => { event.returnValue = localApp?.webhookOrigin })
   setupUpdates()
   await window.loadURL(`${origin}/`)
   if (process.connected && typeof process.send === "function") process.send({ type: "ai-hub-window-ready" }, () => {})

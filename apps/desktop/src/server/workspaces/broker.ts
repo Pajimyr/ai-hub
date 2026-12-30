@@ -10,6 +10,7 @@ import type { ApprovalRequest, HarnessEvent, TurnRequest } from "../harness/type
 import type { WorkerCommand, WorkerPoll } from "./protocol.ts"
 import { sameToken } from "../guard.ts"
 import { Disk } from "./disk.ts"
+import type { SystemMetrics } from "../../shared/metrics.ts"
 
 export interface Job extends WorkRun {
   request: Omit<TurnRequest, "signal" | "emit" | "ask" | "files"> & {
@@ -18,7 +19,14 @@ export interface Job extends WorkRun {
   resources: ResourceConfig
   events: HarnessEvent[]
   approval?: { id: string; request: ApprovalRequest; decision?: Decision }
+  /** When the Hub first saw the job finished; its bulky data is dropped a while after. */
+  finishedAt?: number
+  /** Events dropped from a finished job; offsets from the worker still count them. */
+  compacted?: number
 }
+const FINISHED = new Set<Job["status"]>(["done", "interrupted", "abandoned", "cancelled"])
+/** Long enough for a restarted Hub to recover a reply from the job's events. */
+const KEEP_FINISHED = 10 * 60_000
 interface Worker extends WorkerInfo {
   token: string
   pendingCommand?: WorkerCommand
@@ -48,9 +56,10 @@ export class Broker {
     readonly dataDir: string,
     readonly changed: () => void = () => {}
   ) {
-    this.disk = new Disk(join(dataDir, "workers.json"), () => ({ workers: [], jobs: [] }))
+    // Saved on every worker sync; the sync flushes before it sends anything that relies on the save.
+    this.disk = new Disk(join(dataDir, "workers.json"), () => ({ workers: [], jobs: [] }), { background: true })
     // Publish connection details for assignments created before this projection existed.
-    this.disk.save()
+    this.disk.save(true)
   }
   register(ownerId: string, name: string) {
     const worker: Worker = {
@@ -74,7 +83,8 @@ export class Broker {
   refreshShared() {
     // UI polling and nested worker views share one refresh within the relay polling interval.
     const now = Date.now()
-    if (now - this.sharedRefreshedAt < 500) return
+    // Reading blocks the process; borrowed workers change rarely.
+    if (now - this.sharedRefreshedAt < 2000) return
     this.sharedRefreshedAt = now
     const saved = readDocument(this.dataDir, "workers.json")
     if (!saved) return
@@ -146,6 +156,7 @@ export class Broker {
       os: input.os,
       lastSeen: Date.now()
     })
+    if (input.metrics) this.metrics.set(worker.id, input.metrics)
     // A worker restarted without the agent. Its original job is never silently reassigned.
     for (const job of this.disk.value.jobs)
       if (job.workerId === worker.id && job.status === "running" && !input.active.includes(job.id)) {
@@ -205,6 +216,7 @@ export class Broker {
       delete job.reason
       jobs.push(job)
     }
+    this.compact()
     this.disk.save()
     return {
       jobs,
@@ -226,6 +238,8 @@ export class Broker {
   ) {
     const job = this.disk.value.jobs.find((j) => j.id === id && j.workerId === worker.id)
     if (!job) throw new Error("Běh nepatří workeru")
+    // Its events were already delivered and dropped; nothing the worker resends is new.
+    if (job.compacted !== undefined) return { offset: Math.max(offset + events.length, job.compacted) }
     if (!Number.isInteger(offset) || offset < 0 || offset > job.events.length)
       throw new Error("Neplatné pořadí událostí")
     job.events.push(...events.slice(Math.max(0, job.events.length - offset)))
@@ -234,6 +248,21 @@ export class Broker {
     if (done && job.status === "running") job.status = "done"
     this.disk.save()
     return { offset: job.events.length }
+  }
+  /**
+   * workers.json is saved several times a second while workers sync, synchronously in the Hub's
+   * process. Every event and attachment of every past job made it grow with each turn until saving
+   * froze the app, so a finished job keeps only its summary.
+   */
+  compact(now = Date.now()) {
+    for (const job of this.disk.value.jobs) {
+      if (!FINISHED.has(job.status) || job.compacted !== undefined) continue
+      job.finishedAt ??= now
+      if (now - job.finishedAt < KEEP_FINISHED || this.listeners.has(job.id)) continue
+      job.compacted = job.events.length
+      job.events = []
+      job.request = { ...job.request, files: job.request.files.map((file) => ({ ...file, data: "" })) }
+    }
   }
   deliver(job: Job) {
     const listener = this.listeners.get(job.id)
@@ -255,6 +284,8 @@ export class Broker {
     }
   }
   readonly asking = new Set<string>()
+  /** Latest machine load reported by each remote worker; kept in memory only, it is stale after a restart anyway. */
+  readonly metrics = new Map<string, SystemMetrics>()
   runtime(
     workspaceId: string,
     infos: ReadonlyArray<HarnessRuntimeInfo>,
@@ -329,6 +360,7 @@ export class Broker {
             prompt: request.prompt,
             instructions: request.instructions,
             ...(request.browserMcp ? { browserMcp: request.browserMcp } : {}),
+            ...(request.workflowsMcp ? { workflowsMcp: request.workflowsMcp } : {}),
             resume: request.resume,
             cwd: request.cwd,
             mode: request.mode,

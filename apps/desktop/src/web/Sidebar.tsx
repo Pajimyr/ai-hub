@@ -1,11 +1,12 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type RefObject, type ReactNode } from "react"
 import type { Activity, Approval, ProjectInfo, Thread, UpdateThreadBody } from "../shared/schema.ts"
-import { badgeOf, groupThreads, sectionOf, type Badge, type Section } from "../shared/threads.ts"
+import { badgeOf, groupThreads, isRunning, sectionOf, type Badge, type Section } from "../shared/threads.ts"
 import { WorkspaceContext } from "./workspace-context.ts"
 import { DuchIcon } from "./DuchIcon.tsx"
 import { Icon } from "./Icon.tsx"
 import { anchorOf, Popover, pointAnchor, type Anchor } from "./Popover.tsx"
 import { searchThreads } from "./search.ts"
+import { threadWorker } from "./shell-data.ts"
 import { SnoozeMenu, when } from "./SnoozeMenu.tsx"
 
 export const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "/"
@@ -34,9 +35,8 @@ interface Props {
   readonly onSelect: (id: string) => void
   readonly onNewThread: (anchor: Anchor) => void
   readonly onOrganize: Organize
-  readonly onHide: () => void
-  readonly onSettings: () => void
-  readonly onResize: (width: number) => void
+  /** Driven from outside (the command bar types into its own field); the sidebar then shows no header. */
+  readonly query?: string
 }
 
 interface RowProps {
@@ -50,6 +50,8 @@ interface RowProps {
   readonly profile: string | undefined
   readonly now: number
   readonly selected: boolean
+  /** One line instead of two: pinned, snoozed and settled rows of the boosted sidebar. */
+  readonly compact: boolean
   readonly menuOpen: boolean
   readonly dragging: boolean
   readonly marked: boolean
@@ -74,6 +76,7 @@ function ThreadRow({
   profile,
   now,
   selected,
+  compact,
   menuOpen,
   dragging,
   marked,
@@ -102,7 +105,7 @@ function ThreadRow({
   }
   return (
     <div
-      className={["row", needs && "attn", menuOpen && "menuopen", dragging && "drag", marked && "ins"].filter(Boolean).join(" ")}
+      className={["row", compact && "compact", needs && "attn", menuOpen && "menuopen", dragging && "drag", marked && "ins"].filter(Boolean).join(" ")}
       data-thread-id={thread.id}
       role="button"
       tabIndex={0}
@@ -132,6 +135,19 @@ function ThreadRow({
       onDragOver={() => section === "pinned" && onDragOverRow()}
       onDrop={onDropBefore}
     >
+      {compact ? (
+        <div className="main">
+          {section === "pinned" && (
+            <span className={`thread-state ${state}`}>
+              <Icon name={state === "working" ? "loader" : state === "done" ? "check" : state === "failed" || state === "approval" ? "warn" : state === "idle" ? "circle-check" : "bell"} size="x" />
+            </span>
+          )}
+          <span className="t">{thread.title}</span>
+          {section === "pinned" && <span className="thread-pj">{project}</span>}
+          <time className="thread-age">{section === "snoozed" && thread.snoozedUntil ? when(thread.snoozedUntil) : age}</time>
+          {snippet && <span className="snippet">{snippet}</span>}
+        </div>
+      ) : (
       <div className="main">
         <div className="thread-title-line">
           <span className="t">{thread.title}</span>
@@ -149,6 +165,7 @@ function ThreadRow({
         </div>
         {snippet && <span className="snippet">{snippet}</span>}
       </div>
+      )}
       <div className="slot">
         <span className="acts">
           {section === "settled" ? (
@@ -229,17 +246,6 @@ const readShelves = (): Record<string, boolean> => {
   }
 }
 
-/** Follows the pointer horizontally until it is released. */
-const trackPointer = (onMove: (x: number) => void) => {
-  const move = (e: PointerEvent) => onMove(e.clientX)
-  const up = () => {
-    window.removeEventListener("pointermove", move)
-    window.removeEventListener("pointerup", up)
-  }
-  window.addEventListener("pointermove", move)
-  window.addEventListener("pointerup", up)
-}
-
 export function Sidebar({
   workspaceFooter,
   threads,
@@ -251,55 +257,49 @@ export function Sidebar({
   onSelect,
   onNewThread,
   onOrganize,
-  onHide,
-  onSettings,
-  onResize
+  query: outside
 }: Props) {
   const ui = useContext(WorkspaceContext)
   const sidebarRef = useRef<HTMLElement>(null)
-  const positions = useRef(new Map<string, { left: number; top: number; section: string }>())
+  const positions = useRef(new Map<string, { left: number; top: number }>())
+  /**
+   * Rows slide to their new place when they move (another shelf, reordering). Positions are taken in
+   * the list's own coordinates, not the window's: scrolling the list, or the list itself moving or
+   * zooming (the float sidebar sliding in, the command bar opening), is not a row moving. It runs on
+   * every render (the clock ticks each second), so measuring against the window made every row jump
+   * after a scroll. The row itself animates; a copy over the page used to hide the real row and could
+   * end up under the command bar's dialog, so threads in Working/Done went missing.
+   */
   useLayoutEffect(() => {
-    const nodes = sidebarRef.current?.querySelectorAll<HTMLElement>("[data-thread-id]")
-    const next = new Map<string, { left: number; top: number; section: string }>()
+    const list = sidebarRef.current?.querySelector<HTMLElement>(".scroll")
+    const box = list?.getBoundingClientRect()
+    if (!list || !box || box.width === 0) {
+      positions.current = new Map()
+      return
+    }
+    const scale = list.offsetWidth > 0 ? box.width / list.offsetWidth : 1
+    const next = new Map<string, { left: number; top: number }>()
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    nodes?.forEach((node) => {
+    list.querySelectorAll<HTMLElement>("[data-thread-id]").forEach((node) => {
       const id = node.dataset.threadId!
-      const previous = positions.current.get(id)
       const rect = node.getBoundingClientRect()
-      const target = { left: rect.left, top: rect.top, section: node.closest(".sec")?.className ?? "" }
-      if (node.getAnimations?.().length) {
-        const animation = node.getAnimations()[0]
-        if (animation?.playState === "running") return
-      }
+      // A running slide offsets the row; its layout place is where the transform ends.
+      const sliding = node.getAnimations?.().find((animation) => animation.playState === "running")
+      const target = sliding && positions.current.has(id)
+        ? positions.current.get(id)!
+        : { left: (rect.left - box.left) / scale + list.scrollLeft, top: (rect.top - box.top) / scale + list.scrollTop }
       next.set(id, target)
-      if (!reduced && previous && (previous.top !== target.top || previous.left !== target.left)) {
-        let moving = node
-        let layer: HTMLElement | undefined
-        if (previous.section !== target.section && typeof node.animate === "function") {
-          layer = document.createElement("div")
-          layer.className = "sidebar sidebar-motion-layer"
-          layer.setAttribute("aria-hidden", "true")
-          Object.assign(layer.style, { position: "fixed", left: `${target.left}px`, top: `${target.top}px`, width: `${rect.width}px`, height: `${rect.height}px` })
-          layer.append(node.cloneNode(true))
-          document.body.append(layer)
-          moving = layer
-          node.style.visibility = "hidden"
-        }
-        const animation = moving.animate?.([
-          { transform: `translate(${previous.left - target.left}px, ${previous.top - target.top}px)`, zIndex: 2 },
-          { transform: "translate(0, 0)", zIndex: 2 }
-        ], { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" })
-        if (layer && animation) {
-          const finish = () => { layer.remove(); node.style.removeProperty("visibility") }
-          animation.addEventListener("finish", finish, { once: true })
-          animation.addEventListener("cancel", finish, { once: true })
-        }
-      }
+      const previous = positions.current.get(id)
+      if (reduced || sliding || !previous || (previous.top === target.top && previous.left === target.left)) return
+      node.animate?.([
+        { transform: `translate(${previous.left - target.left}px, ${previous.top - target.top}px)`, zIndex: 2 },
+        { transform: "translate(0, 0)", zIndex: 2 }
+      ], { duration: 220, easing: "cubic-bezier(0.2, 0, 0, 1)" })
     })
-    for (const [id, position] of positions.current) if (!next.has(id) && sidebarRef.current?.querySelector(`[data-thread-id="${id}"]`)) next.set(id, position)
     positions.current = next
   })
-  const [query, setQuery] = useState("")
+  const [own, setQuery] = useState("")
+  const query = outside ?? own
   const [shelves, setShelves] = useState<Record<string, boolean>>(readShelves)
   const [moreSettled, setMoreSettled] = useState(false)
   const [menu, setMenu] = useState<Menu>()
@@ -356,7 +356,7 @@ export function Sidebar({
   const dragged = drag ? threads.find((t) => t.id === drag) : undefined
   const draggedFrom = dragged ? sectionOf(dragged, now) : undefined
 
-  const rows = (list: ReadonlyArray<Thread>, section: Section) =>
+  const rows = (list: ReadonlyArray<Thread>, section: Section, compact = false) =>
     list.map((thread) => (
       <ThreadRow
         key={thread.id}
@@ -367,12 +367,11 @@ export function Sidebar({
         activity={activity[thread.id]}
         now={now}
         {...(() => {
-          const run = ui?.view.runs.filter((item) => item.threadId === thread.id && item.workspaceId === ui.workspace?.id).toSorted((a, b) => b.createdAt - a.createdAt)[0]
-          const worker = ui?.view.workers.find((item) => item.id === run?.workerId)
-          const localWorker = worker?.local ?? !run?.workerId
-          return { worker: localWorker ? "PC" : worker?.name ?? "Nepřiřazený", localWorker, profile: worker?.providerSettings?.[thread.provider]?.displayName || undefined }
+          const { name, local, profile } = threadWorker(ui?.view, ui?.workspace, thread)
+          return { worker: name, localWorker: local, profile }
         })()}
         selected={thread.id === selectedId}
+        compact={compact}
         menuOpen={menu?.thread.id === thread.id}
         dragging={drag === thread.id}
         marked={section === "pinned" && drag !== undefined && before === thread.id && drag !== thread.id}
@@ -411,7 +410,7 @@ export function Sidebar({
     const verb = over === section && draggedFrom ? verbFor(draggedFrom, section) : undefined
     const inner = (
       <>
-        {shelf && <Icon name={shelf === "working" ? "loader" : shelf === "snoozed" ? "clock" : "checks"} size="s" className={shelf === "working" ? "working-spinner" : undefined} />}
+        {shelf && <Icon name={shelf === "working" ? "loader" : shelf === "snoozed" ? "clock" : shelf === "pinned" ? "pin" : shelf === "done" ? "circle-check" : "checks"} size="s" className={shelf === "working" ? "working-spinner" : undefined} />}
         <span>{title}</span>
         {verb && <span className="verb">{verb}</span>}
         {count !== undefined && <span className="n">{count}</span>}
@@ -427,9 +426,10 @@ export function Sidebar({
     )
   }
 
-  const shelf = (key: "working" | "snoozed" | "settled", title: string, list: ReadonlyArray<Thread>, section: Section) => {
-    if (list.length === 0) return null
-    const open = searching || (shelves[key] ?? key !== "settled")
+  const shelf = (key: "pinned" | "working" | "done" | "snoozed" | "settled", title: string, list: ReadonlyArray<Thread>, section: Section) => {
+    const dropping = key === "pinned" && list.length === 0 && drag !== undefined
+    if (list.length === 0 && !dropping) return null
+    const open = searching || dropping || (shelves[key] ?? key !== "settled")
     const cut = key === "settled" && !moreSettled && !searching && list.length > SETTLED_SHOWN
     const shown = cut ? list.slice(0, SETTLED_SHOWN) : list
     return (
@@ -440,7 +440,8 @@ export function Sidebar({
         {head(section, title, list.length, key)}
         {open && (
           <div className="rows">
-            {rows(shown, section)}
+            {dropping && <div className="drop-ph">Přetáhni sem pro připnutí</div>}
+            {rows(shown, section, key !== "working" && key !== "done")}
             {cut && (
               <button type="button" className="more" onClick={() => setMoreSettled(true)}>
                 Zobrazit další ({list.length - SETTLED_SHOWN})
@@ -452,35 +453,36 @@ export function Sidebar({
     )
   }
 
-  const nothing = sections.pinned.length + sections.active.length + sections.working.length + sections.snoozed.length + sections.settled.length === 0
+  // Active threads split by whether the agent runs: Working (also while it waits for the user) and Done.
+  const working = [...sections.working, ...sections.active.filter(isRunning)]
+  const done = sections.active.filter((t) => !isRunning(t))
+  const nothing = sections.pinned.length + done.length + working.length + sections.snoozed.length + sections.settled.length === 0
 
   return (
     <aside ref={sidebarRef} className="sidebar" aria-label="Thready">
-      <div className="sb-head">
+      {outside === undefined && <div className="sb-head">
         {workspaceFooter ?? <div className="brand"><DuchIcon fast={false} size={22} />AI Hub</div>}
-        <button type="button" className="icon-btn" title="Skrýt sidebar (Ctrl+B)" aria-label="Skrýt sidebar" onClick={onHide}>
-          <Icon name="panel" />
-        </button>
-      </div>
-      <div className="sb-search-row"><label className="search">
-        <Icon name="search" size="s" />
-        <input
-          ref={searchRef}
-          type="search"
-          aria-label="Hledat v threadech"
-          placeholder="Hledat thready"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return
-            event.stopPropagation()
-            setQuery("")
-          }}
-        />
-      </label>
-        <button type="button" className="icon-btn" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}><Icon name="edit" /></button>
-      </div>
-      <nav className="scroll" aria-label="Pinned a Active">
+        <div className="sb-search-row">
+          <label className="search">
+            <Icon name="search" size="s" />
+            <input
+              ref={searchRef}
+              type="search"
+              aria-label="Hledat v threadech"
+              placeholder="Hledat thready"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return
+                event.stopPropagation()
+                setQuery("")
+              }}
+            />
+          </label>
+          <button type="button" className="icon-btn sb-new" title="Nový thread (Ctrl+N)" aria-label="Nový thread" onClick={(event) => onNewThread(anchorOf(event.currentTarget))}><Icon name="edit" size="s" /></button>
+        </div>
+      </div>}
+      <nav className="scroll" aria-label="Thready workspace">
         {total === 0 ? (
           <p className="empty centered">
             Zatím žádné thready.
@@ -489,50 +491,17 @@ export function Sidebar({
           </p>
         ) : (
           <>
-            {(sections.pinned.length > 0 || searching === false) && (
-              <section
-                className={["sec", droppable("pinned") ? "can" : "", over === "pinned" ? "over" : "", sections.pinned.length === 0 && drag === undefined ? "hidden" : ""].filter(Boolean).join(" ")}
-                {...dropProps("pinned")}
-              >
-                {head("pinned", "Připnuté")}
-                <div className="rows">
-                  {sections.pinned.length === 0 && drag !== undefined && <div className="drop-ph">Přetáhni sem pro připnutí</div>}
-                  {rows(sections.pinned, "pinned")}
-                </div>
-              </section>
-            )}
-            <section
-              className={["sec", droppable("active") ? "can" : "", over === "active" ? "over" : ""].filter(Boolean).join(" ")}
-              {...dropProps("active")}
-            >
-              {head("active", "Aktivní", sections.active.length)}
-              <div className="rows">
-                {rows(sections.active, "active")}
-              </div>
-            </section>
+            {shelf("pinned", "Připnuté", sections.pinned, "pinned")}
+            <div className="dock">
+              {shelf("working", "Working", working, "active")}
+              {shelf("done", "Done", done, "active")}
+              {shelf("snoozed", "Snoozed", sections.snoozed, "snoozed")}
+              {shelf("settled", "Settled", sections.settled, "settled")}
+            </div>
             {searching && nothing && <p className="empty">Nic nenalezeno pro „{query}“.</p>}
           </>
         )}
       </nav>
-      <div className="dock">
-        {shelf("working", "Working", sections.working, "active")}
-        {shelf("snoozed", "Snoozed", sections.snoozed, "snoozed")}
-        {shelf("settled", "Settled", sections.settled, "settled")}
-      </div>
-      <div className="sb-account">
-        <button type="button" className="account-profile" title={ui?.view.account.name ?? "Profil"} aria-label="Profil a nastavení účtu" onClick={onSettings}><Icon name="user" size="s" /></button>
-        <button type="button" className="icon-btn" aria-label="Nastavení" onClick={onSettings}><Icon name="settings" size="s" /></button>
-      </div>
-      <div
-        className="resize"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Šířka sidebaru"
-        onPointerDown={(event) => {
-          event.preventDefault()
-          trackPointer(onResize)
-        }}
-      />
       {menu?.kind === "snooze" && (
         <SnoozeMenu
           anchor={menu.anchor}

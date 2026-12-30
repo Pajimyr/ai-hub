@@ -1,5 +1,6 @@
+import { ProviderIcon } from "../ProviderIcon.tsx"
 import { useId, useMemo, useState, type KeyboardEvent } from "react"
-import { Icon, type IconName } from "../Icon.tsx"
+import { Icon } from "../Icon.tsx"
 import type { HarnessId, HarnessRuntimeInfo, ModelInfo } from "../../shared/schema.ts"
 import type { WorkerInfo } from "../../shared/workspaces.ts"
 import { emptyProviderSettings, MASKED_ENV, type ProviderSettings } from "../../shared/provider-settings.ts"
@@ -7,7 +8,6 @@ import { Badge, Callout, Dot, Field, Switch, useReportDirty, useWorkspaceControl
 
 type Health = NonNullable<WorkerInfo["providerHealth"]>[string]
 
-const providerIcon = (id: string): IconName => (id === "claude" ? "spark" : id === "codex" ? "term" : "sliders")
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 const CLAUDE_ARGS = ["chrome", "no-chrome", "debug", "debug-file", "max-budget-usd", "max-turns", "fallback-model"]
 const DEFAULT_MODEL: ModelInfo = { id: "default", label: "Podle nastavení CLI", efforts: [] }
@@ -56,7 +56,7 @@ export function ProviderRoster({
         return (
           <li key={provider.id} className="wk-provider" data-off={enabled ? undefined : ""}>
             <span className="wk-tile" aria-hidden="true">
-              <Icon name={providerIcon(provider.id)} />
+              <ProviderIcon id={provider.id} />
             </span>
             <div className="wk-provider-copy">
               <strong>{settings?.displayName.trim() || provider.name}</strong>
@@ -278,7 +278,7 @@ export function ProviderProfileEditor({
     <div className="wk wk-profile">
       <header className="wk-hero">
         <span className="wk-tile big" aria-hidden="true">
-          <Icon name={providerIcon(id)} />
+          <ProviderIcon id={id} />
         </span>
         <div className="wk-hero-copy">
           <button type="button" className="wk-crumb" onClick={() => dirty ? confirm("Zahodit neuložené změny?", "Změny profilu, které jsi neuložil, se ztratí.", "Zahodit změny", async () => onClose()) : onClose()}>

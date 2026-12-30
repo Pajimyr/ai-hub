@@ -7,6 +7,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import { installedPluginSchema, pluginManifestSchema, type InstalledPlugin, type PluginManifest } from "../../shared/workflows.ts"
 import type { PluginContext, PluginExports, PluginFactory } from "../../shared/plugin-sdk.ts"
+import { CORE_PLUGIN_ID, CORE_PLUGIN_SOURCE, createCorePlugin } from "./builtins.ts"
 
 const exec = promisify(execFile)
 const git = async (args: string[], cwd?: string) => (await exec("git", ["-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never", ...args], {
@@ -109,6 +110,11 @@ export async function loadPlugins(installations: InstalledPlugin[], cacheDir: st
     context.signal?.throwIfAborted()
     const installation = installedPluginSchema.parse(raw)
     if (plugins.has(installation.id) || installation.id !== installation.manifest.id) throw new Error("Duplicate or mismatched plugin ID")
+    if (installation.id === CORE_PLUGIN_ID && installation.source === CORE_PLUGIN_SOURCE) {
+      // Built-in steps ship with the worker code itself; no Git fetch, no operator trust needed.
+      plugins.set(installation.id, { installation, create: createCorePlugin })
+      continue
+    }
     if (!sources.includes("*") && !sources.includes(installation.source)) throw new Error(`Worker operator has not trusted plugin source ${installation.source}`)
     let directory = join(cacheDir, sourceKey(installation.source), installation.revision)
     try { await lstat(directory) } catch {

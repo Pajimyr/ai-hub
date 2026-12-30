@@ -8,14 +8,20 @@ import { SnoozeMenu, when } from "./SnoozeMenu.tsx"
 interface Props {
   /** Absent in a new thread that is still a draft. */
   readonly thread: Thread | undefined
-  readonly onToggleSidebar: () => void
+  /** What the bar says when no thread is open; a draft keeps "Nový thread". */
+  readonly heading?: string
   readonly onRename: (title: string) => void
   readonly onOrganize: (thread: Thread, patch: UpdateThreadBody, label: string) => void
   readonly onHarness?: () => void
+  /** Opens or closes the file panel (tree, editor, git). */
+  readonly onFiles?: () => void
+  /** Shrinks the chat into a floating window and goes back where you were. */
+  readonly onMinimize?: () => void
+  readonly filesOpen?: boolean
   readonly onDelete: (thread: Thread) => void
 }
 
-export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete, onHarness }: Props) {
+export function Topbar({ thread, heading, onRename, onOrganize, onDelete, onHarness, onFiles, filesOpen, onMinimize }: Props) {
   const [menu, setMenu] = useState<{ kind: "thread" | "snooze"; anchor: Anchor }>()
   const [renaming, setRenaming] = useState(false)
   const [now] = useState(Date.now)
@@ -34,13 +40,10 @@ export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete
 
   return (
     <header className="top">
-      <button type="button" className="icon-btn" title="Sidebar (Ctrl+B)" aria-label="Sidebar" onClick={onToggleSidebar}>
-        <Icon name="panel" />
-      </button>
       <div className="crumb">
         {!thread ? (
           <span className="ttl">
-            <span style={{ color: "var(--muted)" }}>Nový thread</span>
+            <span className={heading ? undefined : "muted"}>{heading ?? "Nový thread"}</span>
           </span>
         ) : renaming ? (
           <input
@@ -75,7 +78,6 @@ export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete
           </button>
         )}
       </div>
-      {thread && onHarness && <button type="button" className="icon-btn top-agent" aria-label="Správa agenta" title="Správa agenta" onClick={onHarness}><Icon name="settings" /></button>}
       {thread && menu?.kind === "thread" && (
         <Popover anchor={menu.anchor} onClose={() => setMenu(undefined)} label="Thread">
           {section === "pinned" ? (
@@ -113,6 +115,19 @@ export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete
             </button>
           )}
           <hr />
+          {onHarness && (
+            <button
+              type="button"
+              className="mi"
+              onClick={() => {
+                setMenu(undefined)
+                onHarness()
+              }}
+            >
+              <Icon name="settings" size="s" />
+              Správa agenta
+            </button>
+          )}
           <button
             type="button"
             className="mi"
@@ -148,6 +163,23 @@ export function Topbar({ thread, onToggleSidebar, onRename, onOrganize, onDelete
             Smazat thread
           </button>
         </Popover>
+      )}
+      {thread && onFiles && (
+        <button
+          type="button"
+          className={`icon-btn top-files${filesOpen ? " on" : ""}`}
+          aria-label={filesOpen ? "Zavřít soubory" : "Soubory a git"}
+          aria-pressed={filesOpen}
+          title={filesOpen ? "Zavřít soubory" : "Soubory a git"}
+          onClick={onFiles}
+        >
+          <Icon name="files-tree" size="s" />
+        </button>
+      )}
+      {thread && onMinimize && (
+        <button type="button" className="icon-btn top-minimize" aria-label="Zmenšit chat do okna" title="Zmenšit do okna" onClick={onMinimize}>
+          <Icon name="shrink" size="s" />
+        </button>
       )}
       {thread && menu?.kind === "snooze" && (
         <SnoozeMenu

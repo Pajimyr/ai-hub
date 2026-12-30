@@ -38,6 +38,11 @@
   "overrides": {
     "@evolu/nodejs": {
       "ws": "8.23.2"
-    }
+    },
+    "intelephense": {
+      "basic-ftp": "6.2.8",
+      "protobufjs": "8.8.1"
+    },
+    "domutils": "4.1.2"
   }
 }

@@ -64,7 +64,7 @@ describe("workflow validation and durable dispatch", () => {
       expect(accepted.status).toBe(200)
       expect(accepted.data.status).toBe("queued")
       expect((await request({ op: "workflow-run", id: "hello", eventId: "manual-one", input: {} })).data.id).toBe(accepted.data.id)
-      expect(accepted.data.plugins[0].revision).toBe(plugin.revision)
+      expect(accepted.data.plugins.find((p: InstalledPlugin) => p.id === plugin.id).revision).toBe(plugin.revision)
       const poll = { capacity: 1, workspaces: ["local"], roots: [], providers: [], active: [], workflowCapability: 1 as const, workflowActive: [] }
       expect(service.command(second.id, poll).jobs).toHaveLength(0)
       const offered = service.command(worker.id, poll)

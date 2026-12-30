@@ -102,21 +102,6 @@ export const outputBlocks = (tool: ToolPart): ReadonlyArray<Block> => {
   ]
 }
 
-export const inputBlocks = (tool: ToolPart): ReadonlyArray<Block> => {
-  const input = tool.detail || tool.summary
-  if (!input) return []
-  if (isShell(tool.name)) return [{ code: formatCommand(input), language: "shellscript" }]
-  const [path = "", ...rest] = input.split("\n\n")
-  const body = rest.join("\n\n")
-  if (tool.name === "Edit" && body) return [{ label: path, code: body }]
-  if (tool.name === "Write" && body) {
-    const language = languageOf(path)
-    return [{ label: path, code: body, ...(language ? { language } : {}) }]
-  }
-  if (tool.name === "ExitPlanMode") return [{ code: input, language: "markdown" }]
-  return [plainBlock(input)]
-}
-
 /** What a plain output line says: an added or removed line, a failure, a changed file. */
 export const toneOf = (line: string): string | undefined => {
   if (/^\+(?!\+\+)|^\s?(A|\?\?) /.test(line)) return "add"

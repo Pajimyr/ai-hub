@@ -19,7 +19,8 @@ export const storageSchema = {
   project: { id: id("Project"), ...source, name: String, path: String },
   thread: { id: id("Thread"), ...source, title: String, projectId: nullOr(String) },
   message: { id: id("Message"), ...source, threadId: String, position: Int, role: String, text: String },
-  workRun: { id: id("WorkRun"), ...source, workspaceId: String, threadId: String, status: String },
+  workRun: { id: id("WorkRun"), ...source, workspaceId: String, threadId: String, status: String, payloadRevision: nullOr(String), payloadChunks: nullOr(Int) },
+  workRunChunk: { id: id("WorkRunChunk"), workRunId: String, revision: String, position: Int, data: String },
   pipelineRun: { id: id("PipelineRun"), ...source, workspaceId: String, threadId: String, status: String },
   workflowRun: { id: id("WorkflowRun"), ...source, workspaceId: String, workflowId: String, workerId: String, status: String },
   // Only process metadata (tokens, queue cursors, routing flags), never entire domain collections.

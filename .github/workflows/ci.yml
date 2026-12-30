@@ -46,6 +46,11 @@ jobs:
       - name: Install Chromium for thread browser integration tests
         run: npx playwright-core install --with-deps chromium
 
+      - name: Install ripgrep for workbench integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ripgrep
+
       - name: Test Evolu hub and SQLite execution worker storage
         run: npm test
 

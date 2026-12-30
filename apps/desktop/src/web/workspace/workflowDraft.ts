@@ -1,10 +1,20 @@
 import { workflowDefinitionSchema, type InstalledPlugin, type WorkflowDefinition, type WorkflowNode, type WorkflowTrigger } from "../../shared/workflows.ts"
+import { workflowMappingIssue } from "../../shared/workflow-mapping.ts"
 
 /** Editable shape of a workflow: JSON inputs stay text and config aliases stay rows until they are saved. */
 export interface ConfigRow { alias: string; ref: string }
 export type NodeDraft = Omit<WorkflowNode, "input" | "configRefs"> & { inputText: string; config: ConfigRow[] }
 export type TriggerDraft = Omit<WorkflowTrigger, "input"> & { inputText: string }
 export type Draft = Omit<WorkflowDefinition, "nodes" | "triggers"> & { nodes: NodeDraft[]; triggers: TriggerDraft[] }
+
+export function moveStep(nodes: NodeDraft[], from: number, to: number) {
+  const moved = nodes[from]
+  if (!moved || !nodes[to] || from === to) return nodes
+  const next = [...nodes]
+  next.splice(from, 1)
+  next.splice(to, 0, moved)
+  return next
+}
 export type ExportKind = WorkflowNode["kind"]
 export interface ExportOption { key: string; pluginId: string; pluginName: string; kind: ExportKind; name: string }
 export interface HandlerOption { key: string; pluginId: string; name: string }
@@ -76,7 +86,13 @@ export function validateDraft(draft: Draft, plugins: InstalledPlugin[], workflow
   if (!draft.nodes.length) issues.general = "Přidej alespoň jeden krok."
   const nodeIds = new Set<string>()
   draft.nodes.forEach((node, index) => {
-    if (!parseJson(node.inputText).ok) put(issues.nodes, index, "input", "Vstup není platný JSON.")
+    const input = parseJson(node.inputText)
+    if (!input.ok) put(issues.nodes, index, "input", "Vstup není platný JSON.")
+    else {
+      const mapping = workflowMappingIssue(input.value, nodeIds)
+      if (mapping?.kind === "reference") put(issues.nodes, index, "input", `Mapování ${mapping.path} musí odkazovat na vstup nebo výstup předchozího kroku.`)
+      if (mapping?.kind === "syntax") put(issues.nodes, index, "input", "Mapování vstupu není platné.")
+    }
     if (nodeIds.has(node.id)) put(issues.nodes, index, "id", "Toto ID už používá jiný krok.")
     nodeIds.add(node.id)
     if (!exportsNow.has(exportKey(node))) put(issues.nodes, index, "export", "Export už není dostupný. Vyber jiný nebo znovu nainstaluj plugin.")
@@ -104,8 +120,8 @@ export function validateDraft(draft: Draft, plugins: InstalledPlugin[], workflow
   })
   const own = Object.keys(issues.nodes).length + Object.keys(issues.triggers).length + Number(Boolean(issues.id || issues.general))
   let definition: WorkflowDefinition | undefined
-  const jsonBroken = draft.nodes.some((_, index) => issues.nodes[index]?.input) || draft.triggers.some((_, index) => issues.triggers[index]?.input)
-  if (!jsonBroken) {
+  const inputIssue = draft.nodes.some((_, index) => issues.nodes[index]?.input) || draft.triggers.some((_, index) => issues.triggers[index]?.input)
+  if (!inputIssue) {
     const parsed = workflowDefinitionSchema.safeParse({
       ...draft,
       nodes: draft.nodes.map(({ inputText, config, ...node }) => ({ ...node, input: JSON.parse(inputText) as unknown, ...configRefs(config) })),

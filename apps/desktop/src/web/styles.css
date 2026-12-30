@@ -10,7 +10,6 @@
   --fs-s: 12px;
   --fs-xs: 11px;
   --col: 46rem;
-  --sbw: 16rem;
 
   --bg: light-dark(#fcfcfc, #121214);
   --sidebar: light-dark(#f5f5f6, #0e0e10);
@@ -116,8 +115,8 @@ dialog p { margin: 0 0 14px; color: var(--soft); }
 .dialog-bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 14px; }
 
 /* App shell */
-.layout { display: grid; grid-template-columns: var(--sbw) minmax(0, 1fr); height: 100dvh; position: relative; }
-.layout.collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+/* No permanent sidebar: the content takes the full width and a 28px status bar sits below it. */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 28px; height: 100dvh; position: relative; }
 main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .loading { margin: auto; text-align: center; padding: 24px; color: var(--muted); }
 
@@ -267,9 +266,6 @@ button.ttl:hover { background: var(--hover); }
 
 .duch { flex-shrink: 0; object-fit: contain; }
 
-@media (max-width: 860px) {
-  .layout, .layout.collapsed { grid-template-columns: minmax(0, 1fr); }
-}
 @media (prefers-reduced-motion: reduce) {
   .shimmer, .toast .bar, .duch { animation: none; }
 }

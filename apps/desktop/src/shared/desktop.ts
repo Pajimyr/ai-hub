@@ -20,6 +20,9 @@ declare global {
       readonly updates: DesktopUpdates
       /** Opens a file mentioned in a thread; resolves to an error message or an empty string. */
       readonly files?: { readonly open: (cwd: string, path: string) => Promise<string> }
+      /** Plain HTTP origin where this desktop app's own /api/webhooks/* routes are reachable, since
+       *  the app itself is served over the non-network ai-hub:// scheme. Unset if the listener failed to start. */
+      readonly webhookOrigin?: string
     }
   }
 }

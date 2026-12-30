@@ -6,6 +6,22 @@ const visitStrings = (value: unknown, visit: (text: string) => void): void => {
   else if (Array.isArray(value)) for (const item of value) visitStrings(item, visit)
   else if (value !== null && typeof value === "object") for (const item of Object.values(value)) visitStrings(item, visit)
 }
+export function workflowMappingIssue(input: unknown, previous: ReadonlySet<string>) {
+  let issue: { kind: "reference"; path: string } | { kind: "syntax" } | undefined
+  visitStrings(input, text => {
+    if (issue) return
+    for (const match of text.matchAll(tokens)) {
+      const path = match[1]!
+      const [scope, id] = path.split(".")
+      if (scope === "input" || (["outputs", "steps"].includes(scope!) && id && previous.has(id))) continue
+      issue = { kind: "reference", path }
+      return
+    }
+    if (text.replace(tokens, "").includes("{{")) issue = { kind: "syntax" }
+  })
+  return issue
+}
+
 export function validateWorkflowDefinition(raw: unknown, plugins: InstalledPlugin[]): WorkflowDefinition {
   const definition = workflowDefinitionSchema.parse(raw)
   const previous = new Set<string>()
@@ -14,14 +30,9 @@ export function validateWorkflowDefinition(raw: unknown, plugins: InstalledPlugi
     const plugin = plugins.find(candidate => candidate.id === node.pluginId)
     const kind = node.kind === "tool" ? "tools" : node.kind === "step" ? "steps" : "workflows"
     if (!plugin?.manifest.exports[kind].includes(node.export)) throw new Error(`Unknown ${node.kind} export ${node.pluginId}/${node.export}`)
-    visitStrings(node.input, text => {
-      for (const match of text.matchAll(tokens)) {
-        const [scope, id] = match[1]!.split(".")
-        if (scope !== "input" && !(["outputs", "steps"].includes(scope!) && id && previous.has(id)))
-          throw new Error(`Mapping ${match[1]} must reference input or a previous node output`)
-      }
-      if (text.replace(tokens, "").includes("{{")) throw new Error("Invalid workflow mapping")
-    })
+    const issue = workflowMappingIssue(node.input, previous)
+    if (issue?.kind === "reference") throw new Error(`Mapping ${issue.path} must reference input or a previous node output`)
+    if (issue?.kind === "syntax") throw new Error("Invalid workflow mapping")
     previous.add(node.id)
   }
   const triggerIds = definition.triggers.map(trigger => trigger.id)

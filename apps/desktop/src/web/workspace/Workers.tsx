@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Icon, type IconName } from "../Icon.tsx"
 import { ConfirmDialog } from "../ConfirmDialog.tsx"
+import { isOnline } from "../shell-data.ts"
 import type { HarnessId } from "../../shared/schema.ts"
 import type { WorkerInfo } from "../../shared/workspaces.ts"
 import { ProviderProfileEditor, ProviderRoster, type Tab } from "./ProviderSettings.tsx"
@@ -8,7 +9,6 @@ import { Callout, Dot, Field, ListAdd, Panel, Split, Switch, useReportDirty, use
 
 /* ---------- Shared helpers ---------- */
 
-const isOnline = (worker: WorkerInfo, now: number) => (worker.local ? !!worker.enabled : now - worker.lastSeen < 10_000)
 const rowText = (worker: WorkerInfo, now: number) =>
   `${worker.local ? "lokální" : "vzdálený"} · ${isOnline(worker, now) ? "online" : worker.local ? "vypnutý" : "offline"}`
 const rowTone = (worker: WorkerInfo, now: number): Tone => (isOnline(worker, now) ? "ok" : "off")

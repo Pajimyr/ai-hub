@@ -1,6 +1,9 @@
 import { z } from "zod"
 
 export const exportName = z.string().regex(/^[a-zA-Z][\w-]{0,79}$/)
+/** Reserved plugin id/source for the always-available, no-install steps. Real Git plugins may not use this id. */
+export const CORE_PLUGIN_ID = "core"
+export const CORE_PLUGIN_SOURCE = "built-in"
 export const pluginManifestSchema = z.object({
   apiVersion: z.literal(1), id: exportName, name: z.string().min(1).max(100),
   entry: z.string().regex(/^[\w./-]+\.mjs$/),

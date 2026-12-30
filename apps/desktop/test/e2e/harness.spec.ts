@@ -6,9 +6,15 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/?view=thread#thread-1")
 })
 
+/** Agent settings live in the thread menu under the title in the top bar. */
+const openAgentSettings = async (page: import("@playwright/test").Page) => {
+  await page.locator(".top .crumb .ttl").click()
+  await page.getByRole("button", { name: "Správa agenta", exact: true }).click()
+}
+
 test("shows provider limitations without calling unsupported discovery", async ({ page }) => {
   await page.route("**/harness*", (route) => route.fulfill({ json: { available: true, capabilities: {} } }))
-  await page.getByRole("button", { name: "Správa agenta", exact: true }).click()
+  await openAgentSettings(page)
   const dialog = page.getByRole("dialog", { name: "Správa agenta" })
   await expect(dialog.getByRole("button", { name: "Zhutnit kontext", exact: true })).toBeDisabled()
   await dialog.getByRole("tab", { name: "Sessions", exact: true }).click()
@@ -34,7 +40,7 @@ test("browses native sessions and history and dispatches fork, resume and struct
     } })
   })
   const open = async () => {
-    await page.getByRole("button", { name: "Správa agenta", exact: true }).click()
+    await openAgentSettings(page)
     return page.getByRole("dialog", { name: "Správa agenta" })
   }
   let dialog = await open()

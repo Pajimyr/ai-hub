@@ -16,4 +16,3 @@ export type ApprovalRequest = Omit<Approval, "id"> & {
   /** Identical keys are auto-allowed after "allow for this chat". */
   readonly rememberKey?: string
 }
-

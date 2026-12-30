@@ -9,6 +9,7 @@ window.addEventListener("wheel", (event) => {
 
 contextBridge.exposeInMainWorld("aiHubDesktop", {
   files: { open: (cwd, path) => ipcRenderer.invoke("files:open", cwd, path) },
+  webhookOrigin: ipcRenderer.sendSync("webhook:origin"),
   updates: {
     getState: () => ipcRenderer.invoke("updates:state"),
     check: () => ipcRenderer.invoke("updates:check"),

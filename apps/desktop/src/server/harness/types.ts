@@ -10,6 +10,7 @@ export type StoredFile = Attachment & { readonly path: string }
 
 export interface TurnRequest {
   readonly browserMcp?: { readonly url: string; readonly token: string }
+  readonly workflowsMcp?: { readonly url: string; readonly token: string }
   readonly providerSettings?: import("../../shared/provider-settings.ts").ProviderSettings
   readonly execution?: import("../../shared/harness.ts").HarnessExecution
   readonly project?: boolean

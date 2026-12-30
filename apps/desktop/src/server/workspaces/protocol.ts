@@ -2,6 +2,7 @@ import { WorkerOutput } from "../../shared/worker-output.ts"
 export { WorkerOutput } from "../../shared/worker-output.ts"
 import { Schema } from "effect"
 import { HarnessId } from "../../shared/schema.ts"
+import { SystemMetrics } from "../../shared/metrics.ts"
 
 const Model = Schema.Struct({
   id: Schema.String,
@@ -30,7 +31,9 @@ export const WorkerPoll = Schema.Struct({
   os: Schema.optionalKey(Schema.String),
   providerHealth: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ available: Schema.Boolean, version: Schema.String, authenticated: Schema.Boolean, models: Schema.optionalKey(Schema.Array(Model)), checkedAt: Schema.Number }))),
   providers: Schema.Array(HarnessDescriptor),
-  active: Schema.Array(Schema.String)
+  active: Schema.Array(Schema.String),
+  /** Load of the worker machine; older workers do not send it. */
+  metrics: Schema.optionalKey(SystemMetrics)
 })
 
 /** Commands are persisted on the Hub and deduplicated durably by the worker. */

@@ -80,16 +80,25 @@ function InstalledSkill({ skill }: { skill: Skill }) {
       <div className="ws-fields ws-scroll">
         <SkillFacts skill={skill} />
         <SkillContent key={skill.revision} skill={skill} />
-        <hr />
+        <section className="ws-block">
         <h3>Aktualizace</h3>
-        <p>Aktualizaci nejprve porovnáš. Nainstalovaná kopie se změní až po potvrzení.</p>
-        {!workspace.resources.sources.includes(skill.source) ? (
-          <p>Pro kontrolu aktualizace nejprve přidej zdrojový repozitář mezi katalogy.</p>
-        ) : (
-          <button className="btn" disabled={checking} onClick={() => void check()}>
-            {checking ? "Kontroluji…" : "Zkontrolovat aktualizaci"}
-          </button>
-        )}
+        <div className="ws-box">
+          <div className="ws-row">
+            <div className="txt">
+              <div className="t">Kontrola aktualizace</div>
+              <div className="d">
+                {!workspace.resources.sources.includes(skill.source)
+                  ? "Pro kontrolu aktualizace nejprve přidej zdrojový repozitář mezi katalogy."
+                  : "Aktualizaci nejprve porovnáš. Nainstalovaná kopie se změní až po potvrzení."}
+              </div>
+            </div>
+            {workspace.resources.sources.includes(skill.source) && (
+              <button className="btn" disabled={checking} onClick={() => void check()}>
+                {checking ? "Kontroluji…" : "Zkontrolovat aktualizaci"}
+              </button>
+            )}
+          </div>
+        </div>
         {error && <p role="alert">{error}</p>}
         {checked && candidate?.revision === skill.revision && (
           <p role="status">Kopie odpovídá aktuální revizi katalogu.</p>
@@ -126,8 +135,11 @@ function InstalledSkill({ skill }: { skill: Skill }) {
             </button>
           </div>
         )}
-        <hr />
+        </section>
+        <section className="ws-block">
         <h3>Kopírovat do jiného workspace</h3>
+        <div className="ws-box">
+          <div className="ws-row">
         <label>
           Cílový workspace
           <select value={target} onChange={(event) => setTarget(event.target.value)}>
@@ -159,6 +171,9 @@ function InstalledSkill({ skill }: { skill: Skill }) {
         >
           Kopírovat skill
         </button>
+          </div>
+        </div>
+        </section>
       </div>
       <footer className="ws-footer">
         <button

@@ -1,10 +1,12 @@
 /* Workflow canvas */
-.wfc, .wfc-dialog {
+.wfc, .wfc-dialog, .ac-graph {
   --wfc-line: color-mix(in srgb, var(--input) 82%, var(--border));
   --wfc-wire: light-dark(#979ca9, #666b79);
   --wfc-accent: light-dark(#5252ce, #a5a9ff);
   --wfc-ink: color-mix(in srgb, var(--fg) 35%, var(--muted));
   --wfc-surface: color-mix(in srgb, var(--card) 97%, var(--fg));
+}
+.wfc, .wfc-dialog {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -109,20 +111,38 @@ dialog.wfc-dialog::backdrop { background: var(--scrim); }
 .wfc-join path[data-off] { stroke-dasharray: 4 5; }
 .wfc-link[data-active] { color: var(--wfc-accent); }
 .wfc-join path[data-active] { stroke: var(--wfc-accent); }
-.wfc-node::after {
+/* n8n-style input/output pins on every node, not just where a wire happens to land. */
+.wfc-node::before, .wfc-node::after {
   content: "";
   position: absolute;
-  right: -4px;
   top: 50%;
   transform: translateY(-50%);
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   background: var(--card);
   border: 1.5px solid var(--wfc-wire);
   border-radius: 50%;
   z-index: 1;
 }
-.wfc-node[aria-pressed="true"]::after { background: var(--wfc-accent); border-color: var(--wfc-accent); }
+.wfc-node::before { left: -5px; }
+.wfc-node::after { right: -5px; }
+.wfc-trigger::before { display: none; }
+.wfc-node[aria-pressed="true"]::after, .wfc-node[aria-pressed="true"]::before { background: var(--wfc-accent); border-color: var(--wfc-accent); }
+.wfc-node:hover::before, .wfc-node:hover::after { transform: translateY(-50%) scale(1.25); }
+/* The terminal output node only ever receives a wire, mirroring a step's left pin. */
+.wfc-out::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 8px;
+  background: var(--card);
+  border: 1.5px solid var(--wfc-wire);
+  border-radius: 50%;
+  z-index: 1;
+}
 
 .wfc-node, .wfc-out, .wfc-ghost {
   position: relative;
@@ -142,6 +162,9 @@ dialog.wfc-dialog::backdrop { background: var(--scrim); }
 .wfc-trigger { width: 232px; }
 .wfc-node { scroll-margin: 12px; }
 .wfc-node:hover { border-color: color-mix(in srgb, var(--soft) 64%, var(--wfc-line)); }
+.wfc-node[data-reorderable] { cursor: grab; touch-action: none; user-select: none; }
+.wfc-node[data-dragging] { cursor: grabbing; opacity: 0.55; }
+.wfc-node[data-drop-target] { outline: 2px dashed var(--wfc-accent); outline-offset: 3px; }
 .wfc-node[data-invalid] { border-color: var(--amber); }
 .wfc-node[aria-pressed="true"] {
   border-color: var(--wfc-accent);
@@ -211,6 +234,7 @@ dialog.wfc-dialog::backdrop { background: var(--scrim); }
   .wfc-trigger[aria-pressed="true"] { z-index: 1; }
   .wfc-trigger .wfc-meta, .wfc-trigger::after, .wfc-join svg { display: none; }
   .wfc-node::after { top: auto; right: 50%; bottom: -5px; transform: translateX(50%); }
+  .wfc-node::before, .wfc-out::before { top: -5px; left: 50%; transform: translateX(-50%); }
   .wfc-link { width: auto; height: 30px; }
   .wfc-link::before, .wfc-join:has(svg)::before { display: block; top: 0; left: 50%; height: 100%; width: 0; border-width: 0 0 0 1.5px; border-left-style: solid; transform: translateX(-50%); }
   .wfc-link[data-off]::before { border-left-style: dashed; }
@@ -220,15 +244,50 @@ dialog.wfc-dialog::backdrop { background: var(--scrim); }
   .wfc-out .wfc-run { flex-direction: column; gap: 2px; padding: 0; border: 0; height: auto; }
 }
 
+.wfc-world .wfc-node {
+  width: 168px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 5px;
+  padding: 11px 12px;
+  text-align: center;
+}
+.wfc-world .wfc-node .wfc-tile { grid-row: auto; }
+.wfc-world .wfc-node .wfc-name { width: 100%; display: grid; }
+.wfc-world .wfc-node :is(.wfc-number, .wfc-status, .wfc-flag) { position: absolute; top: 8px; right: 8px; }
+.wfc-world .wfc-node :is(.wfc-meta, .wfc-maps) { grid-column: 1 / -1; max-width: 100%; margin: 0; }
+.wfc-world .wfc-node .wfc-maps { padding: 0; border: 0; height: auto; min-height: 20px; font-size: 10px; }
+.wfc-world .wfc-node .wfc-status { font-size: 0; }
 .wfc-detail { min-width: 0; flex: none; border-top: 1px solid var(--border); background: var(--card); }
+.wfc-add-block { display: grid; place-items: center; position: relative; align-self: stretch; padding: 0 12px; }
+.wfc-add-block::before { content: ""; position: absolute; inset: 50% auto auto 0; width: 12px; border-top: 1px dashed var(--wfc-wire); }
+.wfc-add-block .wfc-control { border: 1px dashed var(--wfc-wire); background: var(--wfc-surface); color: var(--wfc-accent); }
+.wfc-picker { display: grid; gap: 10px; padding: 12px 16px; }
+.wfc-picker header { display: flex; justify-content: space-between; align-items: center; }
+.wfc-picker h4 { margin: 0; font-size: 13px; }
+.wfc-block-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+.wfc-block-options button { display: flex; gap: 8px; align-items: center; width: 100%; padding: 8px; text-align: left; border: 1px solid var(--border); border-radius: 7px; }
+.wfc-block-options button:hover { background: var(--hover); }
+.wfc-block-options small { margin-left: auto; color: var(--muted); }
+.wfc-block-fields .wf-step { grid-template-columns: minmax(0, 1fr); padding: 0 0 12px; }
+.wfc-block-fields .wf-step-head { grid-template-columns: minmax(0, 1fr); }
+.wfc-block-fields .wf-index { display: none; }
+.wfc-block-fields .wf-tools { padding-top: 0; min-height: 0; }
+.wfc-fields > details > summary { cursor: pointer; margin-bottom: 8px; color: var(--muted); }
+@container canvas (max-width: 920px) {
+  .wfc-world .wfc-node { width: 320px; }
+  .wfc-world .wfc-trigger { width: 318px; }
+  .wfc-add-block { padding: 8px 0; }
+  .wfc-add-block::before { inset: 0 auto auto 50%; width: 0; height: 8px; border-top: 0; border-left: 1px dashed var(--wfc-wire); }
+}
 .wfc-hint { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; font-size: 11.5px; color: var(--wfc-ink); }
 .wfc-hint span { display: none; }
 .wfc-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px 10px; padding: 14px; }
 .wfc-card header { display: flex; align-items: center; min-width: 0; gap: 10px; }
 .wfc-card .wfc-name { flex: 1; }
 .wfc-card .wfc-name h4 { overflow-wrap: anywhere; }
-.wfc-card .wfc-edit { justify-content: center; min-height: 34px; padding: 0 12px; border-radius: 7px; color: var(--on-accent); background: var(--accent); font-size: 12px; }
-.wfc-card .wfc-edit:hover { background: color-mix(in srgb, var(--accent) 87%, var(--on-accent)); }
+.wfc-card .wfc-edit { justify-content: center; min-height: 34px; padding: 0 12px; border-radius: 7px; color: var(--soft); font-size: 12px; }
+.wfc-card .wfc-edit:hover { background: var(--hover); color: var(--fg); }
 .wfc-fields { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--border); padding-top: 12px; font-size: 12px; color: var(--fg); }
 .wfc-fields dl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 10px 16px; margin: 0; }
 .wfc-fields dt, .wfc-label, .wfc-muted { color: var(--wfc-ink); }

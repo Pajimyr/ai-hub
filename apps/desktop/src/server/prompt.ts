@@ -1,12 +1,19 @@
 import type { Attachment, IssueRef, Message } from "../shared/schema.ts"
 import { slashCommand } from "./harness/util.ts"
+import { plainRefs, referencedNames, resolveRefs } from "../shared/attachment-refs.ts"
 
 type PathOf = (attachment: Attachment) => string
 
 const body = (message: Message, pathOf: PathOf): string => {
   if (!message.parts) {
-    const files = (message.attachments ?? []).map((a) => `(attached file: ${pathOf(a)})`)
-    return [message.text, ...files].filter(Boolean).join("\n")
+    const attachments = message.attachments ?? []
+    const referenced = referencedNames(message.text)
+    const text = resolveRefs(message.text, (name) => {
+      const attachment = attachments.find((a) => a.name === name)
+      return attachment && pathOf(attachment)
+    })
+    const files = attachments.filter((a) => !referenced.has(a.name)).map((a) => `(attached file: ${pathOf(a)})`)
+    return [text, ...files].filter(Boolean).join("\n")
   }
   return message.parts
     .map((part) => part.type === "text" ? part.text : `(tool ${part.name}: ${part.summary} – ${part.status})`)
@@ -52,6 +59,6 @@ export const withIssues = (text: string, issues: ReadonlyArray<IssueRef>): strin
 }
 
 export const titleFrom = (text: string): string => {
-  const line = text.trim().split("\n")[0] ?? ""
+  const line = plainRefs(text).trim().split("\n")[0] ?? ""
   return line.length > 60 ? `${line.slice(0, 57)}…` : line
 }

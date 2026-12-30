@@ -7,7 +7,7 @@ import { Empty, Heading, Item, ListAdd, roleLabel, shortTime, Split, stateLabel,
 export function WorkspaceGeneral() {
   const { workspace, view, owner, manager, action, run, confirm, createRequested } = useWorkspaceControls()
   const [name, setName] = useState(workspace.name)
-  // "Nový workspace" in the switcher opens this page with the form below.
+  // "Přidat workspace" in the switcher opens this page with the form below.
   const creating = createRequested
   const [newName, setNewName] = useState("")
   const [kind, setKind] = useState<Workspace["kind"]>("local")
