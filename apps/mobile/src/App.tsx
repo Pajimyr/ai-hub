@@ -26,6 +26,7 @@ import {
   BrandMark,
   Button,
   Glass,
+  GlassBackdrop,
   Icon,
   IconButton,
   Notice,
@@ -77,6 +78,7 @@ function Root() {
     <SafeAreaView
       style={[styles.screen, { backgroundColor: palette.background }]}
     >
+      <GlassBackdrop />
       {!!error && (
         <Text accessibilityRole="alert" style={{ color: palette.danger }}>
           {error}
@@ -165,19 +167,18 @@ function Restore({
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        <View
+        <Glass
           style={{
-            width: 64,
-            height: 64,
+            width: 80,
+            height: 80,
             borderRadius: 22,
-            backgroundColor: palette.panel,
             alignItems: "center",
             justifyContent: "center",
             marginBottom: 20,
           }}
         >
-          <BrandMark size={48} />
-        </View>
+          <BrandMark size={56} />
+        </Glass>
         <Text
           style={{ color: palette.accent, fontWeight: "700", letterSpacing: 3 }}
         >
@@ -189,49 +190,61 @@ function Restore({
         <Text style={[styles.body, { color: palette.muted }]}>
           Zadej obnovovací frázi svého Evolu účtu.
         </Text>
-        <TextInput
-          accessibilityLabel="Mnemonic"
-          placeholder="Obnovovací fráze"
-          value={mnemonic}
-          onChangeText={setMnemonic}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          spellCheck={false}
-          textContentType="none"
-          style={inputStyle}
-          placeholderTextColor={palette.muted}
-        />
-        <Button
-          label={
-            advanced ? "Skrýt nastavení relaye" : "Pokročilé · Evolu relay"
-          }
-          onPress={() => setAdvanced(!advanced)}
-        />
-        {advanced && (
+        <Glass style={{ padding: 22, gap: 18, marginTop: 12 }}>
+          <Text
+            style={{
+              color: palette.text,
+              fontSize: 13,
+              fontWeight: "600",
+              letterSpacing: 1,
+            }}
+          >
+            OBNOVOVACÍ FRÁZE
+          </Text>
           <TextInput
-            accessibilityLabel="Evolu relay"
-            placeholder="wss://relay.example.com/"
-            value={relay}
-            onChangeText={setRelay}
+            accessibilityLabel="Mnemonic"
+            placeholder="Obnovovací fráze"
+            value={mnemonic}
+            onChangeText={setMnemonic}
+            secureTextEntry
             autoCapitalize="none"
             autoCorrect={false}
-            keyboardType="url"
+            spellCheck={false}
+            textContentType="none"
             style={inputStyle}
             placeholderTextColor={palette.muted}
           />
-        )}
-        <Text style={{ color: palette.muted }}>
-          Identita zůstává v zabezpečeném úložišti tohoto zařízení.
-        </Text>
-        <Button
-          primary
-          label={pending ? "Otevírám…" : "Obnovit účet"}
-          disabled={pending || !mnemonic.trim()}
-          onPress={() => {
-            void restore()
-          }}
-        />
+          <Button
+            label={
+              advanced ? "Skrýt nastavení relaye" : "Pokročilé · Evolu relay"
+            }
+            onPress={() => setAdvanced(!advanced)}
+          />
+          {advanced && (
+            <TextInput
+              accessibilityLabel="Evolu relay"
+              placeholder="wss://relay.example.com/"
+              value={relay}
+              onChangeText={setRelay}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              style={inputStyle}
+              placeholderTextColor={palette.muted}
+            />
+          )}
+          <Text style={{ color: palette.muted }}>
+            Identita zůstává v zabezpečeném úložišti tohoto zařízení.
+          </Text>
+          <Button
+            primary
+            label={pending ? "Otevírám…" : "Obnovit účet"}
+            disabled={pending || !mnemonic.trim()}
+            onPress={() => {
+              void restore()
+            }}
+          />
+        </Glass>
         {!!error && (
           <Text accessibilityRole="alert" style={{ color: palette.danger }}>
             {error}
@@ -364,12 +377,14 @@ function Hub({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
       {...gesture.panHandlers}
     >
-      <View
+      <Glass
         style={[
           styles.row,
           {
             paddingHorizontal: 16,
             paddingVertical: 6,
+            marginHorizontal: 16,
+            marginTop: 8,
             justifyContent: "space-between",
             flexWrap: "nowrap",
           },
@@ -416,7 +431,7 @@ function Hub({
           fallback="◎"
           onPress={() => setSheet("profile")}
         />
-      </View>
+      </Glass>
       {!!error && (
         <Text
           accessibilityRole="alert"
@@ -518,7 +533,11 @@ function Hub({
                       onPress={() => open(item.id)}
                       style={({ pressed }) => ({
                         paddingVertical: 12,
-                        borderBottomWidth: 0.5,
+                        paddingHorizontal: 16,
+                        marginBottom: 10,
+                        borderRadius: 24,
+                        backgroundColor: palette.panel,
+                        borderWidth: 0.5,
                         borderColor: palette.border,
                         opacity: pressed ? 0.5 : 1,
                         gap: 4,

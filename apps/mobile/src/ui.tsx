@@ -25,8 +25,8 @@ export function usePalette() {
   return dark
     ? {
         dark,
-        background: "#101014",
-        panel: "#1c1c22",
+        background: "#101323",
+        panel: "rgba(36, 42, 65, 0.72)",
         text: "#f6f5fa",
         muted: "#a3a0af",
         accent: "#b6a1ed",
@@ -35,8 +35,8 @@ export function usePalette() {
       }
     : {
         dark,
-        background: "#f5f4f8",
-        panel: "#ffffff",
+        background: "#edf0fa",
+        panel: "rgba(255, 255, 255, 0.65)",
         text: "#1d1830",
         muted: "#615a74",
         accent: "#5435aa",
@@ -79,13 +79,81 @@ export function Glass({
     isGlassEffectAPIAvailable()
   ) {
     return (
-      <GlassView style={style} glassEffectStyle="regular">
+      <GlassView
+        style={[styles.glassSurface, style]}
+        glassEffectStyle="regular"
+        colorScheme={palette.dark ? "dark" : "light"}
+        tintColor={palette.dark ? "#9ba9e51a" : "#ffffff30"}
+      >
         {children}
       </GlassView>
     )
   }
   return (
-    <View style={[style, { backgroundColor: palette.panel }]}>{children}</View>
+    <View
+      style={[
+        styles.glassSurface,
+        style,
+        {
+          backgroundColor:
+            reduceTransparency && Platform.OS === "ios"
+              ? palette.dark
+                ? "#242a41"
+                : "#ffffff"
+              : palette.panel,
+        },
+      ]}
+    >
+      {children}
+    </View>
+  )
+}
+
+export function GlassBackdrop() {
+  const p = usePalette()
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[StyleSheet.absoluteFill, { overflow: "hidden" }]}
+    >
+      <View
+        style={{
+          position: "absolute",
+          width: 360,
+          height: 460,
+          borderRadius: 180,
+          top: -190,
+          right: -120,
+          backgroundColor: p.dark ? "#343058" : "#d8d1f4",
+          transform: [{ rotate: "-25deg" }],
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          width: 330,
+          height: 430,
+          borderRadius: 180,
+          bottom: -180,
+          left: -160,
+          backgroundColor: p.dark ? "#16394b" : "#c7e9ed",
+          transform: [{ rotate: "35deg" }],
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          width: 180,
+          height: 180,
+          borderRadius: 90,
+          top: "42%",
+          right: -130,
+          backgroundColor: p.dark ? "#32345b" : "#e2ddfa",
+        }}
+      />
+    </View>
   )
 }
 
@@ -137,6 +205,15 @@ export function Button({
 }
 
 export const styles = StyleSheet.create({
+  glassSurface: {
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.36)",
+    borderRadius: 28,
+    shadowColor: "#25346b",
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 10 },
+  },
   screen: { flex: 1 },
   content: { padding: 22, gap: 16 },
   row: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
@@ -157,7 +234,7 @@ export const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderRadius: 14,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     justifyContent: "center",
     alignItems: "center",
@@ -166,7 +243,7 @@ export const styles = StyleSheet.create({
     padding: 12,
     minHeight: 44,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
+    borderRadius: 22,
     fontSize: 16,
   },
   title: { fontSize: 34, fontWeight: "700" },
@@ -242,6 +319,7 @@ export function Sheet({
       onRequestClose={close}
     >
       <View style={{ flex: 1, backgroundColor: p.background, paddingTop: 16 }}>
+        <GlassBackdrop />
         <View
           style={[
             styles.row,
