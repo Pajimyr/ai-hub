@@ -24,10 +24,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Tag v1.2.0 musí odpovídat "version": "1.2.0" v package.json.
+      # Tag v1.2.0 musí odpovídat verzi desktopového balíčku.
       - name: Check tag matches package.json version
         run: |
-          VERSION=$(node -p "require('./package.json').version")
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
           if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
             echo "Tag $GITHUB_REF_NAME neodpovídá package.json (v$VERSION)"
             exit 1
@@ -67,18 +67,19 @@ jobs:
         run: npm run dist:linux
 
       - name: Verify packaged server outside the build checkout
-        run: node scripts/test-standalone.mjs release/linux-unpacked/resources/app/dist/web release/linux-unpacked/ai-hub
+        run: npm run test:release-standalone
 
       - name: Install desktop runtime dependencies
         run: npx playwright-core install-deps chromium
 
       - name: Verify packaged desktop with unavailable Wayland
-        run: xvfb-run -a node scripts/test-packaged-desktop.mjs
+        run: xvfb-run -a npm run test:packaged
 
       # Publish the manifest together with the AppImage; the updater verifies its SHA-512.
       # Keep the release a draft until every asset is uploaded.
       - name: Create GitHub release
         run: |
+          cd apps/desktop
           test -s release/latest-linux.yml
           gh release create "$GITHUB_REF_NAME" release/*.AppImage release/latest-linux.yml --draft --generate-notes --verify-tag
           gh release edit "$GITHUB_REF_NAME" --draft=false

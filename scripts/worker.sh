@@ -132,7 +132,10 @@ AI_HUB_WORKSPACES="${AI_HUB_WORKSPACES:-}"
 mkdir -p -- "$(dirname "$app")" "$config" "$(dirname "$unit")"
 git clone --quiet https://github.com/Pajimyr/ai-hub.git "$app"
 git -C "$app" checkout --quiet "${AI_HUB_WORKER_REF:-main}"
-(cd "$app" && npm ci --omit=dev)
+# Older refs installed the worker from the repository root.
+worker_app="$app"
+if [[ -f "$app/apps/desktop/package-lock.json" ]]; then worker_app="$app/apps/desktop"; fi
+(cd "$worker_app" && npm ci --workspaces=false --omit=dev)
 for name in AI_HUB_WORKER_HOST AI_HUB_WORKER_PORT AI_HUB_WORKER_TOKEN AI_HUB_WORKER_DATA AI_HUB_WORKER_ROOTS AI_HUB_WORKSPACES AI_HUB_CAPACITY AI_HUB_WORKSPACE_ROOTS; do
   if [[ -v "$name" ]]; then printf 'export %s=%q\n' "$name" "${!name}"; fi
 done >"$config/env"
@@ -140,8 +143,8 @@ done >"$config/env"
 printf 'export PATH=%q\n' "$PATH" >>"$config/env"
 {
   printf '#!/usr/bin/env bash\nset -euo pipefail\n'
-  printf 'source %q\ncd %q\n' "$config/env" "$app"
-  printf 'exec %q %q src/server/worker.ts\n' "$(command -v node)" "$app/node_modules/tsx/dist/cli.mjs"
+  printf 'source %q\ncd %q\n' "$config/env" "$worker_app"
+  printf 'exec %q %q src/server/worker.ts\n' "$(command -v node)" "$worker_app/node_modules/tsx/dist/cli.mjs"
 } >"$config/run"
 chmod 700 "$config/run"
 # Escape systemd specifiers and quoted command-line characters.

@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "AI Hub",
+    "slug": "ai-hub",
+    "userInterfaceStyle": "automatic",
+    "orientation": "portrait",
+    "platforms": ["ios", "android"]
+  }
+}

@@ -23,7 +23,7 @@ Zabalená aplikace nepřebírá server, který už na jejím portu spustil jiný
 
 ## Vydání
 
-1. Změň `version` v `package.json` a lockfile na vyšší stabilní SemVer a dostaň změnu do `main`.
+1. Změň `version` v `apps/desktop/package.json` a obou lockfilech na vyšší stabilní SemVer a dostaň změnu do `main`.
 2. Vytvoř odpovídající tag `vX.Y.Z` na commitu z `main` a pushni jej.
 3. CD ověří tag, testy a sestavení. Po schválení prostředí `production` vytvoří AppImage.
 4. Workflow nahraje AppImage i `latest-linux.yml` do draft releasu. Až jsou oba soubory nahrané, release zveřejní. Teprve publikovaný release je nabízen klientům.
@@ -34,6 +34,6 @@ Zabalená aplikace nepřebírá server, který už na jejím portu spustil jiný
 
 - `npm run check`: typy, lint, testy včetně stavů updateru a DOM ovládání, web build.
 - `xvfb-run -a npm run test:updater -- --no-sandbox`: skutečný `electron-updater` proti dočasnému lokálnímu feedu. Test ověří detekci, odmítnutí špatného hashe, opakování, nahrazení a spuštění testovacího executable. Nikdy nepřepisuje skutečnou uživatelovu AppImage. Na desktopu s displejem lze vynechat `xvfb-run -a`; sandbox flag je jen pro testovací prostředí.
-- `npm run dist:linux`: AppImage, přibalené runtime závislosti, provider konfigurace a `latest-linux.yml` v `release/`.
+- `npm run dist:linux`: AppImage, přibalené runtime závislosti, provider konfigurace a `latest-linux.yml` v `apps/desktop/release/`.
 
 Lokální integrační test nepokrývá publikování do GitHubu ani skutečný upgrade mezi dvěma veřejnými AppImage releasy. Pro první vydání ověř tento poslední krok na kopiích dvou verzí v zapisovatelném testovacím adresáři.

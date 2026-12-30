@@ -2,7 +2,7 @@
 
 Nová záložka Workflows v nastavení workspace skládá uložené JSON definice z exportů Git pluginů. Orchestrace i spustitelný kód pluginů běží na jednom vybraném samostatném workeru. Hub přijímá události, ověřuje oprávnění a trvale ukládá požadavky k doručení.
 
-Implementace připíná `@mastra/core` na `1.89.0`, `@mastra/libsql` na `1.34.0`, Zod na `4.6.7` a `cron-parser` na `5.10.7`. Projekt vyžaduje Node podle `package.json`, aktuálně alespoň `24.20.0`, a na hubu i workeru dostupný Git. Produkční build obsahuje `dist/web/worker.js` a skutečně nainstalovaný strom runtime závislostí.
+Implementace připíná `@mastra/core` na `1.89.0`, `@mastra/libsql` na `1.34.0`, Zod na `4.6.7` a `cron-parser` na `5.10.7`. Projekt vyžaduje Node podle `package.json`, aktuálně alespoň `24.20.0`, a na hubu i workeru dostupný Git. Produkční build obsahuje `apps/desktop/dist/web/worker.js` a skutečně nainstalovaný strom runtime závislostí.
 
 ## První workflow
 
@@ -23,7 +23,7 @@ Pohledy Canvas a Formulář používají jeden rozpracovaný draft. Přepnutí a
 
 Plátno posouváš rolováním nebo tažením myší. Šipky přesouvají fokus mezi uzly, `+`/`−` mění zoom a `0` vrací 100 %. Tlačítko „Zvětšit“ otevře canvas přes celé okno s přizpůsobením šířce. Escape zavře jen velké zobrazení a vrátí do nastavení. Na úzkém displeji lze plátno posouvat dotykem. Polohy uzlů a zoom nejsou součástí uloženého workflow.
 
-Pro vlastní izolované demo spusť z checkoutu `node scripts/demo-workflows.mjs`. Skript připraví dočasný Git repozitář, skutečný server s Vite frontendem, samostatný worker, podpisový klíč, nainstalovaný plugin a ukázkovou definici. Vypíše přihlašovací URL a workspace URL a uloží je do `/tmp/ai-hub-workflow-demo.json`. Výchozí port je 5192; změníš jej pomocí `AI_HUB_DEMO_PORT`. Žádný AI provider se nevolá. Ctrl+C ukončí oba procesy a smaže dočasná serverová data. Nahrávání prohlížeče je samostatný krok a do produkčního balíčku nepatří.
+Pro vlastní izolované demo spusť z checkoutu `cd apps/desktop && node scripts/demo-workflows.mjs`. Skript připraví dočasný Git repozitář, skutečný server s Vite frontendem, samostatný worker, podpisový klíč, nainstalovaný plugin a ukázkovou definici. Vypíše přihlašovací URL a workspace URL a uloží je do `/tmp/ai-hub-workflow-demo.json`. Výchozí port je 5192; změníš jej pomocí `AI_HUB_DEMO_PORT`. Žádný AI provider se nevolá. Ctrl+C ukončí oba procesy a smaže dočasná serverová data. Nahrávání prohlížeče je samostatný krok a do produkčního balíčku nepatří.
 
 ## Plugin contract
 
